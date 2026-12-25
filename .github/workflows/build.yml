@@ -99,6 +99,12 @@ jobs:
             --rebuilt-dir work/rebuilt \
             --out dist/E900V22F-Suite-USB.img
 
+      - name: Use JDK 8 for the legacy AOSP signapk jar
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
       - name: Repack and sign update ZIP
         run: |
           set -euo pipefail
@@ -122,8 +128,8 @@ jobs:
             --usb dist/E900V22F-Suite-USB.img \
             --system-raw work/stock/system.raw \
             --vendor-raw work/stock/vendor.raw
-          jarsigner -verify dist/E900V22F-Suite-OTA.zip > work/jarsigner.txt
-          tail -n 5 work/jarsigner.txt
+          python3 scripts/verify_ota_signature.py \
+            dist/E900V22F-Suite-OTA.zip signing/testkey.x509.pem
 
       - name: Make checksum list and upload build artifacts
         run: |
@@ -158,10 +164,11 @@ jobs:
             - `apk/E900V22FSuite.apk`: custom Settings + voice assistant.
             - `SHA256SUMS.txt`: checksums for all four files.
 
-            The OTA ZIP is signed with the project's AOSP-format test key. Its
-            certificate is installed into `otacerts.zip` by the USB image, so
-            flash the USB image first. Unverified on physical hardware unless
-            the release notes say otherwise.
+            The OTA ZIP uses the same AOSP-format test key as the stock
+            package; the stock recovery `/res/keys` already trusts it. The USB
+            image is still recommended for a clean first install because it
+            also refreshes boot, recovery, bootloader and DTBs. Unverified on
+            physical hardware unless the release notes say otherwise.
           files: |
             dist/E900V22F-Suite-USB.img
             dist/E900V22F-Suite-OTA.zip

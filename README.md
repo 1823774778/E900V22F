@@ -18,8 +18,8 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `E900V22F-Suite-USB.img` | **首次安装必须用这个。** Amlogic USB Burning Tool 线刷包，已替换 system/vendor 并更新官方 boot/recovery/bootloader 等分区 |
-| `E900V22F-Suite-OTA.zip` | 给**已经刷过本套件 USB 包**的设备升级用 |
+| `E900V22F-Suite-USB.img` | **首次安装/救砖推荐。** Amlogic USB Burning Tool 完整线刷包，已替换 system/vendor 并更新官方 boot/recovery/bootloader 等分区 |
+| `E900V22F-Suite-OTA.zip` | recovery 升级包，可从原厂系统或已刷本套件的设备安装 |
 | `apk/E900V22FSuite.apk` | 自研设置 + 语音助手（已装入 USB/OTA system 镜像，APK 单独提供供检查） |
 | `apk/GenTV.apk` | 从 joyce677/GenTV 源码编译的桌面（已装入镜像） |
 | `SHA256SUMS.txt` | 以上文件的 SHA-256 |
@@ -33,10 +33,12 @@
    启用语音键捕获并把 GenTV 设为默认 Home。
 5. 遥控器**设置键**打开 E900 设置，**语音键/搜索键**唤起语音助手。设置页也能重新启用按键捕获。
 
-**为什么首次不能用 OTA ZIP？** 原厂 `otacerts.zip` 只信任创维证书，不信任本项目的 AOSP testkey。
-USB 包已经把原厂证书和本项目 testkey 一起写入 `otacerts.zip`；因此线刷一次之后，recovery 才能
-验证本项目签名的 OTA。OTA 包请按设备原厂 recovery 的升级方式使用（原厂脚本读取 U 盘根目录
-`update.zip`）。OTA 会格式化 data/cache，升级前请自行备份。
+**也可以从原厂 recovery 直接安装 OTA**：原厂 recovery 的 `/res/keys` 和原厂 OTA 签名用的都是
+AOSP testkey（已核对 modulus 与指纹），本项目沿用同一 testkey，因此不需要先线刷也能通过原厂
+recovery 的验签。把 `E900V22F-Suite-OTA.zip` 按原厂升级方式放到 U 盘根目录的 `update.zip`
+位置并执行升级。OTA 会格式化 data/cache，升级前请自行备份。首次安装仍推荐 USB 线刷包，
+因为它同时更新 boot、recovery、dtb 等完整分区，也更适合救砖。USB 包也会把原厂创维证书和
+testkey 一起写入 system 的 `otacerts.zip`，方便系统内的各类更新校验。
 
 USB 包保留官方 S905L3SB 的 `bootloader.img`，晶晨的 USB/DDR 初始化部分沿用已发布的
 S905L3SB 包；若线刷卡在 `BL2`/DDR，请先恢复原厂线刷包再反馈。
