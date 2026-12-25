@@ -1,0 +1,21 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="44dp" android:background="@color/bg">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="E900 语音助手" android:textColor="@color/accent" android:textSize="24sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="24dp" android:text="正在准备离线语音模型…" android:textColor="@color/text" android:textSize="30sp" android:textStyle="bold"/>
+    <TextView android:id="@+id/partial" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:layout_marginTop="16dp" android:gravity="center_vertical"
+        android:text="请按住遥控器语音键，然后说话\n试试说：“打开设置”“返回桌面”“音量加”" android:textColor="@color/muted" android:textSize="26sp"/>
+    <TextView android:id="@+id/result" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginBottom="20dp" android:textColor="@color/text" android:textSize="22sp"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <Button android:id="@+id/settingsBtn" android:layout_width="0dp" android:layout_height="68dp" android:layout_weight="1"
+            android:text="设置" android:textSize="20sp" android:textColor="@color/text" android:background="@color/card"/>
+        <Button android:id="@+id/homeBtn" android:layout_width="0dp" android:layout_height="68dp" android:layout_weight="1"
+            android:layout_marginStart="14dp" android:text="返回桌面" android:textSize="20sp" android:textColor="@color/text" android:background="@color/card"/>
+        <Button android:id="@+id/closeBtn" android:layout_width="0dp" android:layout_height="68dp" android:layout_weight="1"
+            android:layout_marginStart="14dp" android:text="关闭" android:textSize="20sp" android:textColor="@color/text" android:background="@color/card"/>
+    </LinearLayout>
+</LinearLayout>

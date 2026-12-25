@@ -1,0 +1,170 @@
+name: Build E900V22F custom firmware
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  STOCK_URL: https://github.com/1823774778/E900V22F/releases/download/stock-e900v22f-20240426/E900V22F-stock-20240426-update.zip
+  STOCK_SHA256: dc280bc916958786c726e28952201896a761d49ccdbe59d63ee577bcf928c293
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out source and GenTV submodule
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install image and compression tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y brotli e2fsprogs android-sdk-libsparse-utils zip unzip
+
+      - name: Build GenTV launcher from source (debug APK)
+        working-directory: gentv/launcher
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug -PgentvApiBaseUrl=https://api.gentv.app/tv/
+
+      - name: Stage GenTV launcher APK
+        run: |
+          mkdir -p dist/apk
+          cp gentv/launcher/app/build/outputs/apk/debug/app-debug.apk dist/apk/GenTV.apk
+          ls -l dist/apk/GenTV.apk
+
+      - name: Build E900V22F settings and voice assistant APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk dist/apk/E900V22FSuite.apk
+
+      - name: Download and checksum official stock OTA
+        run: |
+          set -euo pipefail
+          curl -fL --retry 5 --retry-all-errors -o stock.zip "$STOCK_URL"
+          echo "$STOCK_SHA256  stock.zip" | sha256sum -c -
+
+      - name: Rebuild official raw system images from block OTA
+        run: |
+          mkdir -p work
+          python3 scripts/stock_update.py unpack --zip stock.zip --out work/stock
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+
+          for name in ("system", "vendor", "odm", "product"):
+              image = Path(f"work/stock/{name}.raw")
+              with image.open("rb") as f:
+                  f.seek(1024 + 56)
+                  magic = struct.unpack("<H", f.read(2))[0]
+              if magic != 0xEF53:
+                  raise SystemExit(f"{image} has no ext4 superblock")
+              print(f"{image}: {image.stat().st_size} bytes, ext4 magic OK")
+          PY
+
+      - name: Replace stock launcher/settings and install suite in ext4 images
+        run: |
+          sudo -E bash scripts/patch_rootfs.sh \
+            work/stock/system.raw work/stock/vendor.raw \
+            dist/apk/E900V22FSuite.apk dist/apk/GenTV.apk \
+            "$PWD/work/rootfs"
+
+      - name: Convert final raw partitions to Android sparse images
+        run: |
+          mkdir -p work/rebuilt
+          for part in odm product system vendor; do
+            img2simg "work/stock/${part}.raw" "work/rebuilt/${part}.sparse" 4096
+          done
+
+      - name: Build Amlogic USB Burning Tool image
+        run: |
+          python3 scripts/build_usb.py \
+            --stock-dir work/stock \
+            --rebuilt-dir work/rebuilt \
+            --out dist/E900V22F-Suite-USB.img
+
+      - name: Repack and sign update ZIP
+        run: |
+          set -euo pipefail
+          python3 scripts/stock_update.py pack-ota \
+            --stock-dir work/stock \
+            --original-zip stock.zip \
+            --system work/stock/system.raw \
+            --vendor work/stock/vendor.raw \
+            --out work/unsigned-ota.zip \
+            --work work/otawork
+          java -jar signing/signapk.jar -w \
+            signing/testkey.x509.pem signing/testkey.pk8 \
+            work/unsigned-ota.zip dist/E900V22F-Suite-OTA.zip
+
+      - name: Verify outputs
+        run: |
+          set -euo pipefail
+          unzip -t dist/E900V22F-Suite-OTA.zip | tail -n 3
+          python3 scripts/verify_outputs.py \
+            --ota dist/E900V22F-Suite-OTA.zip \
+            --usb dist/E900V22F-Suite-USB.img \
+            --system-raw work/stock/system.raw \
+            --vendor-raw work/stock/vendor.raw
+          jarsigner -verify dist/E900V22F-Suite-OTA.zip > work/jarsigner.txt
+          tail -n 5 work/jarsigner.txt
+
+      - name: Make checksum list and upload build artifacts
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum \
+            E900V22F-Suite-OTA.zip E900V22F-Suite-USB.img \
+            apk/E900V22FSuite.apk apk/GenTV.apk > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+          ls -lh dist dist/apk
+        # Upload the immutable run artifacts even if release publishing is unavailable.
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: E900V22F-Suite-${{ github.run_number }}
+          path: dist/
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: suite-build-${{ github.run_number }}
+          name: E900V22F Suite build ${{ github.run_number }}
+          make_latest: true
+          fail_on_unmatched_files: true
+          body: |
+            E900V22F / S905L3SB custom firmware build ${{ github.run_number }} from ${{ github.sha }}.
+
+            - `E900V22F-Suite-USB.img`: Amlogic USB Burning Tool image (recommended for a clean first installation).
+            - `E900V22F-Suite-OTA.zip`: recovery update ZIP for a device already running this suite.
+            - `apk/GenTV.apk`: GenTV launcher built from the joyce677/GenTV source tree.
+            - `apk/E900V22FSuite.apk`: custom Settings + voice assistant.
+            - `SHA256SUMS.txt`: checksums for all four files.
+
+            The OTA ZIP is signed with the project's AOSP-format test key. Its
+            certificate is installed into `otacerts.zip` by the USB image, so
+            flash the USB image first. Unverified on physical hardware unless
+            the release notes say otherwise.
+          files: |
+            dist/E900V22F-Suite-USB.img
+            dist/E900V22F-Suite-OTA.zip
+            dist/SHA256SUMS.txt
+            dist/apk/GenTV.apk
+            dist/apk/E900V22FSuite.apk

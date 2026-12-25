@@ -1,0 +1,11 @@
+.work/
+.research/
+.gradle/
+build/
+**/build/
+dist/
+local.properties
+*.iml
+.idea/
+__pycache__/
+*.pyc

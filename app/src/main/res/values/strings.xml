@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">E900 设置</string>
+    <string name="accessibility_desc">捕获遥控器语音/搜索键，一键唤起 E900 语音助手。</string>
+</resources>
