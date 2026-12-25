@@ -148,30 +148,38 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: suite-build-${{ github.run_number }}
-          name: E900V22F Suite build ${{ github.run_number }}
-          make_latest: true
-          fail_on_unmatched_files: true
-          body: |
-            E900V22F / S905L3SB custom firmware build ${{ github.run_number }} from ${{ github.sha }}.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="suite-build-${GITHUB_RUN_NUMBER}"
+          cat > work/release-notes.md <<EOF
+          E900V22F / S905L3SB custom firmware build ${GITHUB_RUN_NUMBER} from ${GITHUB_SHA}.
 
-            - `E900V22F-Suite-USB.img`: Amlogic USB Burning Tool image (recommended for a clean first installation).
-            - `E900V22F-Suite-OTA.zip`: recovery update ZIP for a device already running this suite.
-            - `apk/GenTV.apk`: GenTV launcher built from the joyce677/GenTV source tree.
-            - `apk/E900V22FSuite.apk`: custom Settings + voice assistant.
-            - `SHA256SUMS.txt`: checksums for all four files.
+          - \`E900V22F-Suite-USB.img\`: Amlogic USB Burning Tool image (recommended for a clean first installation).
+          - \`E900V22F-Suite-OTA.zip\`: recovery update ZIP for a device already running this suite.
+          - \`apk/GenTV.apk\`: GenTV launcher built from the joyce677/GenTV source tree.
+          - \`apk/E900V22FSuite.apk\`: custom Settings + voice assistant.
+          - \`SHA256SUMS.txt\`: checksums for all four files.
 
-            The OTA ZIP uses the same AOSP-format test key as the stock
-            package; the stock recovery `/res/keys` already trusts it. The USB
-            image is still recommended for a clean first install because it
-            also refreshes boot, recovery, bootloader and DTBs. Unverified on
-            physical hardware unless the release notes say otherwise.
-          files: |
-            dist/E900V22F-Suite-USB.img
-            dist/E900V22F-Suite-OTA.zip
-            dist/SHA256SUMS.txt
-            dist/apk/GenTV.apk
+          The OTA ZIP uses the same AOSP-format test key as the stock
+          package; the stock recovery \`/res/keys\` already trusts it. The USB
+          image is still recommended for a clean first install because it
+          also refreshes boot, recovery, bootloader and DTBs. Unverified on
+          physical hardware unless the release notes say otherwise.
+          EOF
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+              --title "E900V22F Suite build ${GITHUB_RUN_NUMBER}" \
+              --notes-file work/release-notes.md
+          fi
+
+          gh release upload "$TAG" --clobber \
+            dist/E900V22F-Suite-USB.img \
+            dist/E900V22F-Suite-OTA.zip \
+            dist/SHA256SUMS.txt \
+            dist/apk/GenTV.apk \
             dist/apk/E900V22FSuite.apk
+
+          gh release edit "$TAG" --draft=false --latest
