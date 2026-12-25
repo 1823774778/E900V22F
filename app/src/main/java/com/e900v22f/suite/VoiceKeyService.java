@@ -13,7 +13,7 @@ public class VoiceKeyService extends AccessibilityService {
         int k = e.getKeyCode();
         boolean voice = k == KeyEvent.KEYCODE_VOICE_ASSIST || k == KeyEvent.KEYCODE_SEARCH
                 || k == KeyEvent.KEYCODE_ASSIST || k == KeyEvent.KEYCODE_BUTTON_3
-                || k == KeyEvent.KEYCODE_MICMUTE;
+                || k == KeyEvent.KEYCODE_MUTE;
         boolean settingsKey = k == KeyEvent.KEYCODE_SETTINGS;
         if (!voice && !settingsKey) return super.onKeyEvent(e);
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {

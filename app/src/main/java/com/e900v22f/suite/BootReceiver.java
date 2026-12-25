@@ -28,7 +28,11 @@ public class BootReceiver extends BroadcastReceiver {
         try {
             PackageManager pm = c.getPackageManager();
             if (c.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
-                pm.grantRuntimePermission(c.getPackageName(), permission, Process.myUserHandle());
+                // PackageManager.grantRuntimePermission is a @SystemApi and is not in the
+                // public android.jar, so invoke the real method on the privileged install.
+                java.lang.reflect.Method grant = pm.getClass().getMethod("grantRuntimePermission",
+                        String.class, String.class, android.os.UserHandle.class);
+                grant.invoke(pm, c.getPackageName(), permission, Process.myUserHandle());
                 Log.i(TAG, "granted " + permission);
             }
         } catch (Throwable t) { Log.w(TAG, "grant " + permission, t); }

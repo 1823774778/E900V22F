@@ -61,7 +61,7 @@ public class SettingsActivity extends Activity {
     @Override protected void onResume() { super.onResume(); if (!registered) { registerReceiver(scanReceiver, new IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)); registered = true; } refreshStatus(); refreshWifi(); }
     @Override protected void onPause() { if (registered) { try { unregisterReceiver(scanReceiver); } catch (Throwable ignored) {} registered = false; } super.onPause(); }
 
-    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
     private GradientDrawable shape(int color, float radius) { GradientDrawable g = new GradientDrawable(); g.setColor(color); g.setCornerRadius(dp(radius)); return g; }
     private GradientDrawable shape(int left, int right, float radius) { GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{left, right}); g.setCornerRadius(dp(radius)); return g; }
     private ViewGroup.MarginLayoutParams margins(int w, int h, int top, int bottom) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h); p.topMargin = dp(top); p.bottomMargin = dp(bottom); return p; }
