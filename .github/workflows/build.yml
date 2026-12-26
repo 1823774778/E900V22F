@@ -64,9 +64,11 @@ jobs:
           "$analyzer" manifest print dist/GenTV.apk > gentv-manifest.xml
           "$analyzer" manifest print dist/E900V22FSuite.apk > suite-manifest.xml
           python3 - <<'PY'
-          import xml.etree.ElementTree as ET
+          import os, xml.etree.ElementTree as ET
           a = '{http://schemas.android.com/apk/res/android}'
           gen, suite = [ET.parse(p + '-manifest.xml').getroot() for p in ('gentv', 'suite')]
+          assert int(suite.get(a+'versionCode'), 0) == int(os.environ['GITHUB_RUN_NUMBER'])
+          assert suite.get(a+'versionName') == '1.1.0'
           assert gen.get('package') == 'com.gentv.tv'
           main = next(e for e in gen.findall('application/activity') if e.get(a+'name') in ('.MainActivity', 'com.gentv.tv.MainActivity'))
           assert main.get(a+'exported') == 'true'

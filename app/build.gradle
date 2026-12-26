@@ -6,7 +6,7 @@ android {
         applicationId 'com.e900v22f.suite'
         minSdk 28
         targetSdk 34
-        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '10').toInteger()
+        versionCode = Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '10')
         versionName '1.1.0'
     }
     compileOptions {
