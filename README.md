@@ -87,7 +87,8 @@ adb -s <serial> logcat -b all -d -s E900Boot ActivityManager WindowManager Andro
 2. `scripts/stock_update.py` 解析 blockimg v4 `transfer.list` + `new.dat.br`，重建
    `system.raw`、`vendor.raw`、`odm.raw`、`product.raw` 四个 ext4 镜像。
 3. 编译 GenTV 和本套件 APK；`scripts/patch_rootfs.sh` 在 Linux 上 loop 挂载 system/vendor，
-   写入 APK、首选项、按键表、动画、privapp 白名单和 `otacerts.zip`，保留 SELinux 标签。只读复查启动契约并检查 ext4。
+   写入 APK、首选项、按键表、动画、privapp 白名单和 `otacerts.zip`，保留 SELinux 标签。只读复查启动契约。
+   卸载后运行 `python3 scripts/check_ext4.py`。只有完整检查报告仅含已知的 inode 位图填充问题时，才对构建目录中的临时镜像运行 `e2fsck -fp`。最终 `system` 和 `vendor` 均须通过 `e2fsck -fn`（退出码 0），否则停止打包。
 4. 用 Android `img2simg` 把修改后的四个分区转成稀疏镜像。
 5. `scripts/build_usb.py` 以已解出的 S905L3SB USB 包固定头部/校验项/分区项为骨架，重新打包
    27 项 AML USB 镜像。模板 0+1 等于 4（USB/SDC），7 独立写入 E900 GXLX3 `bootloader.img`，13 仍共享 2。按底包 `boot.img` 的 `androidboot.dtbo_idx=0` 保留 `dtbo.img` 并生成 VERIFY。与旧包的差异不代表已证明 DDR 或 DTBO 是实机黑屏原因。
@@ -100,7 +101,7 @@ adb -s <serial> logcat -b all -d -s E900Boot ActivityManager WindowManager Andro
 `suite-build-<run_number>` 标签的 GitHub Release，并上传 Actions artifact。
 
 本地复现需要 Linux（loop 挂载、brotli、e2fsprogs、android-sdk-libsparse-utils）、
-JDK 17 和约 10 GB 空间。Windows 无法执行 `patch_rootfs.sh`。
+JDK 17（应用编译）、JDK 8（OTA 签名）和约 10 GB 空间。Windows 无法执行 `patch_rootfs.sh`。
 
 ## 目录
 

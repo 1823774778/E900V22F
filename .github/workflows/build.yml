@@ -97,34 +97,8 @@ jobs:
           sudo -E bash scripts/patch_rootfs.sh \
             work/stock/system.raw work/stock/vendor.raw \
             dist/E900V22FSuite.apk dist/GenTV.apk \
-          "$PWD/work/rootfs"
-          for part in system vendor; do
-            report="work/e2fsck-${part}.txt"
-            rm -f "$report"
-            set +e
-            e2fsck -fn "work/stock/${part}.raw" >"$report" 2>&1
-            status=$?
-            set -e
-            cat "$report"
-            if [ "$status" -eq 0 ]; then
-              continue
-            fi
-            # The pinned base images have one benign ext4 padding-bit warning.
-            # Reject every other e2fsck finding instead of masking corruption.
-            unexpected="$(grep -Ev \
-              '^(e2fsck [0-9].*|Pass [1-5]: .*|$|Padding at end of inode bitmap is not set\\. Fix\\? no|work/stock/(system|vendor)\\.raw: \\*{10} WARNING: Filesystem still has errors \\*{10}|work/stock/(system|vendor)\\.raw: [0-9]+/[0-9]+ files \\([0-9.]+% non-contiguous\\), [0-9]+/[0-9]+ blocks)$' \
-              "$report" || true)"
-            if [ "$status" -ne 4 ] || [ -n "$unexpected" ]; then
-              while IFS= read -r line; do
-                [ -z "$line" ] || printf '::error title=e2fsck-%s::%s\\n' "$part" "$line"
-              done < "$report"
-              printf 'e2fsck failed for %s (status %s)\\n%s\\n' "$part" "$status" "$unexpected" >&2
-              failed=1
-              continue
-            fi
-            echo "Accepted pinned-base ext4 padding warning for $part"
-          done
-          exit "${failed:-0}"
+            "$PWD/work/rootfs"
+          python3 scripts/check_ext4.py
 
       - name: Upload ext4 fsck diagnostics
         if: always()
