@@ -4,38 +4,46 @@ import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.content.pm.PackageManager;
-import android.net.Uri;
-import android.os.Process;
+import android.os.UserManager;
 import android.provider.Settings;
 import android.util.Log;
 
-/** Runs on every boot: grants runtime permissions, enables the key filter and selects GenTV as Home. */
+/** This Android 9 build does not reliably issue an implicit HOME at cold boot. */
 public class BootReceiver extends BroadcastReceiver {
     private static final String TAG = "E900Boot";
+    private static final ComponentName GENTV = new ComponentName("com.gentv.tv", "com.gentv.tv.MainActivity");
+    private static final ComponentName MBOX = new ComponentName("com.droidlogic.mboxlauncher", "com.droidlogic.mboxlauncher.Launcher");
     public static final String VOICE_COMPONENT = "com.e900v22f.suite/com.e900v22f.suite.VoiceKeyService";
 
     @Override public void onReceive(Context c, Intent i) {
-        grant(c, android.Manifest.permission.RECORD_AUDIO);
-        grant(c, android.Manifest.permission.ACCESS_FINE_LOCATION);
-        grant(c, android.Manifest.permission.ACCESS_COARSE_LOCATION);
-        enableVoiceService(c);
-        setHome(c);
+        if (Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(i.getAction())) {
+            // On non-FBE builds the user can already be unlocked here.
+            if (!unlocked(c)) launch(c, MBOX);
+        } else if (Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) {
+            openHome(c);
+            enableVoiceService(c);
+        }
     }
 
-    private static void grant(Context c, String permission) {
+    private static boolean unlocked(Context c) {
+        return c.getSystemService(UserManager.class).isUserUnlocked();
+    }
+
+    private static boolean launch(Context c, ComponentName target) {
+        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .setComponent(target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
-            PackageManager pm = c.getPackageManager();
-            if (c.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
-                // PackageManager.grantRuntimePermission is a @SystemApi and is not in the
-                // public android.jar, so invoke the real method on the privileged install.
-                java.lang.reflect.Method grant = pm.getClass().getMethod("grantRuntimePermission",
-                        String.class, String.class, android.os.UserHandle.class);
-                grant.invoke(pm, c.getPackageName(), permission, Process.myUserHandle());
-                Log.i(TAG, "granted " + permission);
-            }
-        } catch (Throwable t) { Log.w(TAG, "grant " + permission, t); }
+            c.startActivity(intent);
+            Log.i(TAG, "Requested HOME " + target.flattenToShortString());
+            return true;
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Unavailable HOME " + target.flattenToShortString(), e);
+            return false;
+        }
+    }
+
+    static boolean openHome(Context c) {
+        return (unlocked(c) && launch(c, GENTV)) || launch(c, MBOX);
     }
 
     public static void enableVoiceService(Context c) {
@@ -50,18 +58,4 @@ public class BootReceiver extends BroadcastReceiver {
         } catch (Throwable t) { Log.w(TAG, "enable accessibility", t); }
     }
 
-    public static void setHome(Context c) {
-        try {
-            PackageManager pm = c.getPackageManager();
-            ComponentName home = new ComponentName("com.gentv.tv", "com.gentv.tv.MainActivity");
-            Intent homeIntent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setComponent(home);
-            // Only take over if GenTV is actually installed.
-            if (pm.resolveActivity(homeIntent, 0) == null) return;
-            IntentFilter filter = new IntentFilter(Intent.ACTION_MAIN);
-            filter.addCategory(Intent.CATEGORY_HOME);
-            filter.addCategory(Intent.CATEGORY_DEFAULT);
-            pm.clearPackagePreferredActivities("com.gentv.tv");
-            pm.addPreferredActivity(filter, IntentFilter.MATCH_CATEGORY_EMPTY, new ComponentName[]{home}, home);
-        } catch (Throwable t) { Log.w(TAG, "set home", t); }
-    }
 }

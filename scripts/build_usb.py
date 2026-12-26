@@ -13,27 +13,30 @@ from pathlib import Path
 
 ITEM_SIZE = 576
 TABLE_OFFSET = 64
-DATA_OFFSET = 0x3880
+TEMPLATE_COUNT = 25
+ITEM_COUNT = TEMPLATE_COUNT + 2  # dtbo and its VERIFY record
+DATA_OFFSET = TABLE_OFFSET + ITEM_COUNT * ITEM_SIZE
 SPARSE_MAGIC = b"\x3a\xff\x26\xed"
-ITEM_COUNT = 25
 
 # Items copied verbatim from the B860AV5.1-M2 / B860AV5.2M S905L3SB
-# USB-burning template. They are the two USB-boot stages, cache and platform
-# config respectively.
+# USB-burning template. Keep the two USB stages and their combined SDC image
+# together. None is the payload of the device's bootloader partition.
 BASE_FILES = {
     0: "item00.bin",
     1: "item01.bin",
+    4: "item04.bin",
     9: "item09.bin",
     16: "item16.bin",
 }
 
-# Items taken from the official E900V22F update archive.
+# Items taken from the pinned E900V22F update archive (GXLX3 only).
 STOCK_FILES = {
     2: "dt.img",
-    4: "bootloader.img",
     5: "boot.img",
+    7: "bootloader.img",
     11: "logo.img",
     19: "recovery.img",
+    25: "dtbo.img",
 }
 
 # Payloads rebuilt with the official partition sizes.
@@ -45,7 +48,6 @@ REBUILT_FILES = {
 }
 
 SHARED = {
-    7: 4,   # bootloader PARTITION -> aml_sdc_burn UBOOT (same image)
     13: 2,  # dtb/meson1 -> dtb PARTITION
 }
 
@@ -60,6 +62,7 @@ VERIFY_OF = {
     20: 19,
     22: 21,
     24: 23,
+    26: 25,
 }
 
 
@@ -116,14 +119,22 @@ def build(args: argparse.Namespace) -> None:
     stock = args.stock_dir.resolve()
 
     prefix = (template / "prefix.bin").read_bytes()
-    if len(prefix) != DATA_OFFSET:
-        raise ValueError(f"prefix.bin is {len(prefix)} bytes, expected {DATA_OFFSET}")
+    if len(prefix) != TABLE_OFFSET + TEMPLATE_COUNT * ITEM_SIZE:
+        raise ValueError(f"unexpected prefix size: {len(prefix)}")
     magic, version, item_align, count = _check_header(prefix[:64])
 
     records = [
         bytearray(prefix[TABLE_OFFSET + i * ITEM_SIZE : TABLE_OFFSET + (i + 1) * ITEM_SIZE])
-        for i in range(ITEM_COUNT)
+        for i in range(count)
     ]
+    # Record 7 in the donor template aliases item 4. Clear both backup fields,
+    # not the verify bit, before assigning an independent partition payload.
+    struct.pack_into('<HH', records[7], 548, 0, 0)
+    for kind in (b'PARTITION', b'VERIFY'):
+        record = bytearray(ITEM_SIZE)
+        struct.pack_into('<I', record, 0, len(records))
+        struct.pack_into('<256s256sI', record, 32, kind, b'dtbo', int(kind == b'PARTITION'))
+        records.append(record)
     for index, record in enumerate(records):
         item_id = struct.unpack_from("<I", record, 0)[0]
         if item_id != index:
@@ -138,6 +149,10 @@ def build(args: argparse.Namespace) -> None:
     missing = [f"{item_id}:{path}" for item_id, path in files.items() if not path.is_file()]
     if missing:
         raise FileNotFoundError("missing USB payloads:\n  " + "\n  ".join(missing))
+    if files[4].read_bytes() != files[0].read_bytes() + files[1].read_bytes():
+        raise ValueError('inconsistent USB/SDC loader stages')
+    if b'AML_LP5_PHY_GXLX3_' not in files[7].read_bytes():
+        raise ValueError('expected the GXLX3 bootloader, not the GXL variant')
 
     print("hashing payloads ...")
     digests = {item_id: sha1_file(path) for item_id, path in files.items()}
@@ -202,7 +217,7 @@ def build(args: argparse.Namespace) -> None:
 
         image_size = out.tell()
         out.seek(0)
-        out.write(struct.pack("<IIIQII", 0, version, magic, image_size, item_align, count))
+        out.write(struct.pack("<IIIQII", 0, version, magic, image_size, item_align, len(records)))
         out.seek(TABLE_OFFSET)
         for record in records:
             out.write(record)
@@ -232,7 +247,7 @@ def _check_header(data: bytes):
     if len(data) < 28:
         raise ValueError("truncated AML header")
     crc, version, magic, image_size, item_align, count = struct.unpack("<IIIQII", data[:28])
-    if version != 2 or magic != 0x27B51956 or item_align != 4 or count != ITEM_COUNT:
+    if version != 2 or magic != 0x27B51956 or item_align != 4 or count != TEMPLATE_COUNT:
         raise ValueError(
             f"unexpected AML template: version={version} magic=0x{magic:08x} "
             f"align={item_align} count={count}"

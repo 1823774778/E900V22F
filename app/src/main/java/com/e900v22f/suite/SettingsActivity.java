@@ -139,7 +139,13 @@ public class SettingsActivity extends Activity {
         root.addView(section("桌面与语音"));
         LinearLayout ac = card();
         Button gen = button("打开 GenTV 桌面"); gen.setOnClickListener(v -> { Intent i = getPackageManager().getLaunchIntentForPackage("com.gentv.tv"); if (i != null) startActivity(i); else Toast.makeText(this, "GenTV 未安装", Toast.LENGTH_SHORT).show(); }); ac.addView(gen);
-        Button home = button("把 GenTV 设为默认桌面"); home.setOnClickListener(v -> { BootReceiver.setHome(this); Toast.makeText(this, "已设置默认桌面", Toast.LENGTH_SHORT).show(); }); ac.addView(home);
+        Button home = button("检查系统默认桌面");
+        home.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            android.content.ComponentName resolved = intent.resolveActivity(getPackageManager());
+            Toast.makeText(this, resolved == null ? "未找到桌面" : "HOME 解析结果：" + resolved.flattenToShortString(), Toast.LENGTH_LONG).show();
+        });
+        ac.addView(home);
         Button voice = button("打开语音助手  ·  也可以直接按遥控器语音键"); voice.setOnClickListener(v -> startActivity(new Intent(this, VoiceAssistantActivity.class))); ac.addView(voice);
         Button fix = button("重新启用语音按键捕获"); fix.setOnClickListener(v -> { BootReceiver.enableVoiceService(this); refreshStatus(); Toast.makeText(this, "已写入无障碍服务设置", Toast.LENGTH_SHORT).show(); }); ac.addView(fix);
         root.addView(ac);

@@ -233,7 +233,7 @@ def pack_ota(
     output: Path,
     work: Path,
 ) -> None:
-    """Replace system/vendor blockimg data and strip two missing-file calls."""
+    """Replace system/vendor blockimg data and omit only missing images."""
     output.parent.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
 
@@ -254,10 +254,12 @@ def pack_ota(
 
     updater_source = stock_dir / "META-INF/com/google/android/updater-script"
     updater = updater_source.read_text()
-    # The stock package references both of these files, but does not ship them.
-    # The matching partitions keep their existing contents if these calls are
-    # omitted, which lets the rest of the official update run to completion.
+    # The pinned archive includes dtbo (selected by boot.img), but not vbmeta.
+    with zipfile.ZipFile(original_zip) as source:
+        entries = set(source.namelist())
     for missing in ("dtbo.img", "vbmeta.img"):
+        if missing in entries:
+            continue
         partition = missing[:-4]
         updater = updater.replace(f'ui_print("update {missing}...");\n', "")
         updater = updater.replace(

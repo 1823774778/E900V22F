@@ -44,23 +44,37 @@ jobs:
 
       - name: Stage GenTV launcher APK
         run: |
-          mkdir -p dist/apk
-          cp gentv/launcher/app/build/outputs/apk/debug/app-debug.apk dist/apk/GenTV.apk
-          ls -l dist/apk/GenTV.apk
+          mkdir -p dist
+          cp gentv/launcher/app/build/outputs/apk/debug/app-debug.apk dist/GenTV.apk
 
       - name: Build E900V22F settings and voice assistant APK
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk dist/apk/E900V22FSuite.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/E900V22FSuite.apk
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          "$analyzer" manifest print dist/GenTV.apk > gentv-manifest.xml
+          "$analyzer" manifest print dist/E900V22FSuite.apk > suite-manifest.xml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          a = '{http://schemas.android.com/apk/res/android}'
+          gen, suite = [ET.parse(p + '-manifest.xml').getroot() for p in ('gentv', 'suite')]
+          assert gen.get('package') == 'com.gentv.tv'
+          main = next(e for e in gen.findall('application/activity') if e.get(a+'name') in ('.MainActivity', 'com.gentv.tv.MainActivity'))
+          assert main.get(a+'exported') == 'true'
+          assert any(c.get(a+'name') == 'android.intent.category.HOME' for c in main.findall('intent-filter/category'))
+          boot = next(e for e in suite.findall('application/receiver') if e.get(a+'name').endswith('.BootReceiver'))
+          assert boot.get(a+'directBootAware') == 'true'
+          assert {e.get(a+'name') for e in boot.findall('intent-filter/action')} == {'android.intent.action.' + name for name in ('BOOT_COMPLETED', 'LOCKED_BOOT_COMPLETED')}
+          PY
 
-      - name: Download and checksum official stock OTA
+      - name: Download and checksum pinned base OTA
         run: |
           set -euo pipefail
           curl -fL --retry 5 --retry-all-errors -o stock.zip "$STOCK_URL"
           echo "$STOCK_SHA256  stock.zip" | sha256sum -c -
 
-      - name: Rebuild official raw system images from block OTA
+      - name: Rebuild raw system images from block OTA
         run: |
           mkdir -p work
           python3 scripts/stock_update.py unpack --zip stock.zip --out work/stock
@@ -78,12 +92,15 @@ jobs:
               print(f"{image}: {image.stat().st_size} bytes, ext4 magic OK")
           PY
 
-      - name: Replace stock launcher/settings and install suite in ext4 images
+      - name: Patch and verify boot configuration in ext4 images
         run: |
           sudo -E bash scripts/patch_rootfs.sh \
             work/stock/system.raw work/stock/vendor.raw \
-            dist/apk/E900V22FSuite.apk dist/apk/GenTV.apk \
+            dist/E900V22FSuite.apk dist/GenTV.apk \
             "$PWD/work/rootfs"
+          for part in system vendor; do
+            e2fsck -fn "work/stock/${part}.raw"
+          done
 
       - name: Convert final raw partitions to Android sparse images
         run: |
@@ -136,9 +153,8 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum \
             E900V22F-Suite-OTA.zip E900V22F-Suite-USB.img \
-            apk/E900V22FSuite.apk apk/GenTV.apk > SHA256SUMS.txt)
-          cat dist/SHA256SUMS.txt
-          ls -lh dist dist/apk
+            E900V22FSuite.apk GenTV.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+          ls -lh dist
         # Upload the immutable run artifacts even if release publishing is unavailable.
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
@@ -154,19 +170,14 @@ jobs:
           set -euo pipefail
           TAG="suite-build-${GITHUB_RUN_NUMBER}"
           cat > work/release-notes.md <<EOF
-          E900V22F / S905L3SB custom firmware build ${GITHUB_RUN_NUMBER} from ${GITHUB_SHA}.
+          E900V22F / S905L3SB (GXLX3) Android 9 启动修复测试版 ${GITHUB_RUN_NUMBER} · ${GITHUB_SHA}
 
-          - \`E900V22F-Suite-USB.img\`: Amlogic USB Burning Tool image (recommended for a clean first installation).
-          - \`E900V22F-Suite-OTA.zip\`: recovery update ZIP for a device already running this suite.
-          - \`apk/GenTV.apk\`: GenTV launcher built from the joyce677/GenTV source tree.
-          - \`apk/E900V22FSuite.apk\`: custom Settings + voice assistant.
-          - \`SHA256SUMS.txt\`: checksums for all four files.
+          **未通过真机验证，不是通用救砖包。** 第 4 版有黑屏反馈。请先确认板型，备份并准备匹配的原厂恢复包；不要盲目全擦。USB 会写 bootloader，OTA 会格式化 data 等分区；均有丢数据和变砖风险。使用公开测试签名，底包并非已鉴真的官方镜像。
 
-          The OTA ZIP uses the same AOSP-format test key as the stock
-          package; the stock recovery \`/res/keys\` already trusts it. The USB
-          image is still recommended for a clean first install because it
-          also refreshes boot, recovery, bootloader and DTBs. Unverified on
-          physical hardware unless the release notes say otherwise.
+          - 修复失效的桌面目标，恢复备用桌面和蓝牙配对，校正两份红外 HOME/返回映射。
+          - Android 动画为 E900V22F + 移动蓝条；若没有出现，请保留烧录日志和脱敏的冷启动串口日志。
+          - USB/OTA 包含底包的 dtbo，USB 烧录引导与设备 bootloader 分离。
+          - 附件：USB 线刷包、Recovery OTA、GenTV 和 E900V22FSuite 两个 APK。在同一目录用 \`sha256sum -c SHA256SUMS.txt\` 校验四个文件。
           EOF
 
           if ! gh release view "$TAG" >/dev/null 2>&1; then
@@ -179,7 +190,7 @@ jobs:
             dist/E900V22F-Suite-USB.img \
             dist/E900V22F-Suite-OTA.zip \
             dist/SHA256SUMS.txt \
-            dist/apk/GenTV.apk \
-            dist/apk/E900V22FSuite.apk
+            dist/GenTV.apk \
+            dist/E900V22FSuite.apk
 
           gh release edit "$TAG" --draft=false --latest

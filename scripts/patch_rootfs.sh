@@ -14,14 +14,13 @@ SYS_MNT="$WORK/system-root"
 VENDOR_MNT="$WORK/vendor-root"
 
 mkdir -p "$SYS_MNT" "$VENDOR_MNT"
-mount -o loop,rw "$SYSTEM_RAW" "$SYS_MNT"
-mount -o loop,rw "$VENDOR_RAW" "$VENDOR_MNT"
-
 cleanup() {
     mountpoint -q "$VENDOR_MNT" && umount "$VENDOR_MNT" || true
     mountpoint -q "$SYS_MNT" && umount "$SYS_MNT" || true
 }
 trap cleanup EXIT
+mount -o loop,rw "$SYSTEM_RAW" "$SYS_MNT"
+mount -o loop,rw "$VENDOR_RAW" "$VENDOR_MNT"
 
 python3 "$ROOT/scripts/patch_rootfs.py" \
     --system-mount "$SYS_MNT" \
@@ -32,6 +31,9 @@ python3 "$ROOT/scripts/patch_rootfs.py" \
     --otacerts "$ROOT/signing/otacerts.zip"
 
 sync
+mount -o remount,ro "$SYS_MNT"
+mount -o remount,ro "$VENDOR_MNT"
+python3 "$ROOT/scripts/verify_boot.py" "$SYS_MNT" "$VENDOR_MNT" "$SUITE_APK" "$GENTV_APK"
 umount "$VENDOR_MNT"
 umount "$SYS_MNT"
 trap - EXIT

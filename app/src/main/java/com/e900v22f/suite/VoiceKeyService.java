@@ -5,12 +5,29 @@ import android.content.Intent;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 
-/** Receives the remote's VOICE_ASSIST / SEARCH / SETTINGS keys globally. */
+/** Route HOME before the vendor policy dispatches it to the absent IPTV app. */
 public class VoiceKeyService extends AccessibilityService {
-    @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
+    private boolean factoryScreen;
+    private boolean homeHandled;
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.getPackageName() != null) {
+            String pkg = e.getPackageName().toString();
+            factoryScreen = "com.skyworth.hwauthplugin".equals(pkg) || "com.skyworth.autotest".equals(pkg);
+        }
+    }
 
     @Override public boolean onKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
+        if (k == KeyEvent.KEYCODE_HOME) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                homeHandled = !factoryScreen && !getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()
+                        && BootReceiver.openHome(this);
+            }
+            boolean handled = homeHandled;
+            if (e.getAction() == KeyEvent.ACTION_UP) homeHandled = false;
+            return handled;
+        }
         boolean voice = k == KeyEvent.KEYCODE_VOICE_ASSIST || k == KeyEvent.KEYCODE_SEARCH
                 || k == KeyEvent.KEYCODE_ASSIST || k == KeyEvent.KEYCODE_BUTTON_3
                 || k == KeyEvent.KEYCODE_MUTE;

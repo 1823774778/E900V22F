@@ -20,12 +20,24 @@ from stock_update import BLOCK_SIZE, decompress_brotli
 
 ITEM_SIZE = 576
 TABLE_OFFSET = 64
-DATA_OFFSET = 0x3880
 SPARSE_MAGIC = b"\x3a\xff\x26\xed"
+PARTITIONS = {2: '_aml_dtb', 5: 'boot', 7: 'bootloader', 9: 'cache', 11: 'logo',
+              14: 'odm', 17: 'product', 19: 'recovery', 21: 'system', 23: 'vendor', 25: 'dtbo'}
 
 
-def sha1_of(data: bytes) -> str:
-    return hashlib.sha1(data).hexdigest()
+def copy_item(handle, record, dest=None):
+    handle.seek(record['offset'])
+    remaining = record['size']
+    digest = hashlib.sha1()
+    while remaining:
+        chunk = handle.read(min(remaining, 4 * 1024 * 1024))
+        if not chunk:
+            raise ValueError(f"truncated item {record['id']}")
+        if dest is not None:
+            dest.write(chunk)
+        digest.update(chunk)
+        remaining -= len(chunk)
+    return digest.hexdigest()
 
 
 def sha256_file(path: Path) -> str:
@@ -87,8 +99,11 @@ def verify_ota(ota: Path, system_raw: Path, vendor_raw: Path, allow_unsigned: bo
         missing = [name for name in referenced if name not in names and not name.startswith("ctc.")]
         if missing:
             raise ValueError(f"updater-script references files absent from zip: {missing}")
-        if 'dtbo.img' in script or 'vbmeta.img' in script:
-            raise ValueError("the two missing stock files are still referenced")
+        if 'package_extract_file("dtbo.img", "/dev/block/dtbo");' not in script:
+            raise ValueError('missing dtbo installation')
+        for name in ('dtbo.img', 'dt.img', 'boot.img', 'bootloader.img', 'recovery.img'):
+            if archive.read(name) != (system_raw.parent / name).read_bytes():
+                raise ValueError(f'OTA changed {name}')
 
         for part, raw_path in (("system", system_raw), ("vendor", vendor_raw)):
             raw_size = raw_path.stat().st_size
@@ -111,7 +126,7 @@ def verify_ota(ota: Path, system_raw: Path, vendor_raw: Path, allow_unsigned: bo
     print("  OTA structure and block payloads: OK")
 
 
-def verify_usb(image: Path) -> None:
+def verify_usb(image: Path, stock: Path, system_raw: Path, vendor_raw: Path) -> None:
     print(f"verifying USB image {image} ...")
     total_size = image.stat().st_size
     with image.open("rb") as handle:
@@ -119,7 +134,7 @@ def verify_usb(image: Path) -> None:
         crc_stored, version, magic, image_size, item_align, count = struct.unpack(
             "<IIIQII", header[:28]
         )
-        if (version, magic, item_align, count) != (2, 0x27B51956, 4, 25):
+        if (version, magic, item_align, count) != (2, 0x27B51956, 4, 27):
             raise ValueError("unexpected AML image header")
         if image_size != total_size:
             raise ValueError(f"header size {image_size} != file size {total_size}")
@@ -132,6 +147,12 @@ def verify_usb(image: Path) -> None:
         handle.seek(TABLE_OFFSET)
         table = handle.read(count * ITEM_SIZE)
         records = []
+        end = TABLE_OFFSET + len(table)
+        expected = {0: ('USB', 'DDR'), 1: ('USB', 'UBOOT'), 4: ('UBOOT', 'aml_sdc_burn'),
+                    13: ('dtb', 'meson1'), 16: ('conf', 'platform')}
+        for index, name in PARTITIONS.items():
+            expected[index] = ('PARTITION', name)
+            expected[index + 1] = ('VERIFY', name)
         for index in range(count):
             record = table[index * ITEM_SIZE : (index + 1) * ITEM_SIZE]
             item_id, file_type, curoffset, offset, size = struct.unpack_from("<IIQQQ", record, 0)
@@ -139,8 +160,16 @@ def verify_usb(image: Path) -> None:
             sub = record[288:544].split(b"\0", 1)[0].decode("ascii", "replace")
             if item_id != index:
                 raise ValueError(f"item id {item_id} at position {index}")
-            if offset + size > total_size or offset < DATA_OFFSET:
+            if expected[index] != (main, sub) or curoffset != 0:
+                raise ValueError(f'unexpected item metadata at {index}')
+            if struct.unpack_from('<IHH', record, 544) != (int(index in PARTITIONS), int(index == 13), 2 if index == 13 else 0):
+                raise ValueError(f'wrong verify/backup fields on {sub}')
+            if not size or offset + size > total_size or offset < TABLE_OFFSET + len(table):
                 raise ValueError(f"item {index} has out-of-range offset/size")
+            if index != 13:
+                if offset != (end + 3) & ~3:
+                    raise ValueError(f'unexpected item alignment or overlap at {index}')
+                end = offset + size
             records.append(
                 {
                     "id": index,
@@ -154,35 +183,40 @@ def verify_usb(image: Path) -> None:
                     "backup_id": struct.unpack_from("<H", record, 550)[0],
                 }
             )
-        for record in records:
-            handle.seek(record["offset"])
-            data = handle.read(record["size"])
-            if len(data) != record["size"]:
-                raise ValueError(f"truncated data for item {record['id']}")
-            # Verify blobs are validated against their target below.
-            if record["type"] == 254 and not data.startswith(SPARSE_MAGIC):
-                raise ValueError(f"item {record['id']} declared sparse without sparse magic")
-
-        for record in records:
-            if record["main"] != "VERIFY":
+        if end != total_size or any(records[13][k] != records[2][k] for k in ('offset', 'size', 'type')):
+            raise ValueError('bad image end or DTB alias')
+        template = Path(__file__).resolve().parents[1] / 'usb-base'
+        sources = {i: template / f'item{i:02d}.bin' for i in (0, 1, 4, 9, 16)}
+        sources.update({2: stock / 'dt.img', 5: stock / 'boot.img', 7: stock / 'bootloader.img',
+                        11: stock / 'logo.img', 19: stock / 'recovery.img', 25: stock / 'dtbo.img'})
+        raws = {14: stock / 'odm.raw', 17: stock / 'product.raw', 21: system_raw, 23: vendor_raw}
+        for index, record in enumerate(records):
+            handle.seek(record['offset'])
+            sparse = index in raws or index == 9
+            if record['type'] != (254 if sparse else 0) or sparse and handle.read(4) != SPARSE_MAGIC:
+                raise ValueError(f'bad payload type at {index}')
+            if index in sources:
+                handle.seek(record['offset'])
+                if handle.read(record['size']) != sources[index].read_bytes():
+                    raise ValueError(f'wrong payload source for {index}')
+            if index not in PARTITIONS:
                 continue
-            if record["size"] != 48:
-                raise ValueError("verify item is not 48 bytes")
-            target = records[record["id"] - 1]
-            handle.seek(target["offset"])
-            target_data = handle.read(target["size"])
-            expected = f"sha1sum {sha1_of(target_data)}".encode("ascii")
-            handle.seek(record["offset"])
-            actual = handle.read(48)
-            if actual != expected:
-                raise ValueError(f"verify digest mismatch for item {record['id'] - 1}")
-
-        for record in records:
-            if record["backup"]:
-                source = records[record["backup_id"]]
-                if record["offset"] != source["offset"] or record["size"] != source["size"]:
-                    raise ValueError(f"backup item {record['id']} does not share its source data")
-    print("  AML header CRC, table, verification hashes: OK")
+            if index in raws:
+                with tempfile.TemporaryDirectory(prefix='e900-usb-') as td:
+                    packed, raw = Path(td) / 'item.sparse', Path(td) / 'item.raw'
+                    with packed.open('wb') as output:
+                        sha1 = copy_item(handle, record, output)
+                    subprocess.run(['simg2img', packed.name, raw.name], cwd=td, check=True)
+                    if sha256_file(raw) != sha256_file(raws[index]):
+                        raise ValueError(f'USB raw partition mismatch: {record["sub"]}')
+                    print(f'  USB expanded {record["sub"]} == {raws[index]}')
+            else:
+                sha1 = copy_item(handle, record)
+            verify = records[index + 1]
+            handle.seek(verify['offset'])
+            if verify['size'] != 48 or handle.read(48) != f'sha1sum {sha1}'.encode('ascii'):
+                raise ValueError(f'verify digest mismatch for item {index}')
+    print("  AML header CRC, table, verification hashes and source bytes: OK")
     for record in records:
         print(
             f"  {record['id']:2d} {record['main']:<10} {record['sub']:<18} "
@@ -199,7 +233,7 @@ def main(argv=None) -> int:
     parser.add_argument("--allow-unsigned", action="store_true")
     args = parser.parse_args(argv)
     verify_ota(args.ota, args.system_raw, args.vendor_raw, args.allow_unsigned)
-    verify_usb(args.usb)
+    verify_usb(args.usb, args.system_raw.parent, args.system_raw, args.vendor_raw)
     return 0
 
 
