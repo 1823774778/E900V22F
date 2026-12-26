@@ -115,6 +115,9 @@ jobs:
               '^(e2fsck [0-9].*|Pass [1-5]: .*|$|Padding at end of inode bitmap is not set\\. Fix\\? no|work/stock/(system|vendor)\\.raw: \\*{10} WARNING: Filesystem still has errors \\*{10}|work/stock/(system|vendor)\\.raw: [0-9]+/[0-9]+ files \\([0-9.]+% non-contiguous\\), [0-9]+/[0-9]+ blocks)$' \
               "$report" || true)"
             if [ "$status" -ne 4 ] || [ -n "$unexpected" ]; then
+              while IFS= read -r line; do
+                [ -z "$line" ] || printf '::error title=e2fsck-%s::%s\\n' "$part" "$line"
+              done < "$report"
               printf 'e2fsck failed for %s (status %s)\\n%s\\n' "$part" "$status" "$unexpected" >&2
               failed=1
               continue
