@@ -55,7 +55,7 @@ def install_app(
     owned(target_dir, 0o755)
     label(target_dir, dir_context)
     # Android 9 does not unpack compressed JNI libraries for bundled apps.
-    if directory == 'app/GenTV':
+    if directory in ('app/GenTV', 'priv-app/E900V22FSuite'):
         with zipfile.ZipFile(target_apk) as apk:
             for entry in apk.infolist():
                 if not re.fullmatch(r'lib/armeabi-v7a/[\w.+-]+\.so', entry.filename):
@@ -109,11 +109,31 @@ def fix_input(vendor: Path) -> None:
         if count != 1:
             raise ValueError(f'unexpected HOME mapping {table}')
         table.write_bytes(data)
-    # This base only contains two tables. Do not finish init with two failed loads.
+    # The board starts load_remote at boot. Keep each table independent, including
+    # diagnostics: failure to talk to logd must not prevent loading another table.
     script = vendor / 'bin/remotecfg.sh'
-    script.write_bytes(b'#!/vendor/bin/sh\nset -e\n' + b''.join(
-        f'/vendor/bin/remotecfg -t /vendor/etc/remote.tab{i} -c /vendor/etc/remote.cfg\n'.encode()
-        for i in (1, 2)))
+    script.write_bytes(b'''#!/vendor/bin/sh
+/vendor/bin/remotecfg -t /vendor/etc/remote.tab1 -c /vendor/etc/remote.cfg
+one=$?
+/vendor/bin/remotecfg -t /vendor/etc/remote.tab2 -c /vendor/etc/remote.cfg
+two=$?
+/vendor/bin/log -t E900IR "tab1=$one tab2=$two"
+[ "$one" = 0 ] && [ "$two" = 0 ]
+''')
+    init = vendor / 'etc/init/hw/init.amlogic.rc'
+    board_file = init.parent / 'init.amlogic.board.rc'
+    board = board_file.read_bytes()
+    legacy = b'service remotecfg /vendor/bin/remotecfg /vendor/etc/remote.conf'
+    data = init.read_bytes()
+    if (data.count(legacy) != 1 or (vendor / 'etc/remote.conf').exists() or
+            board.count(b'chmod 666 /vendor/bin/remotecfg.sh') != 1 or
+            not re.search(rb'(?m)^\s*start load_remote\s*$', board) or
+            b'service load_remote /vendor/bin/sh /vendor/bin/remotecfg.sh' not in board):
+        raise ValueError('unexpected IR services')
+    # The board runs the script via sh. Do not request a world-writable boot hook.
+    board_file.write_bytes(board.replace(b'chmod 666 /vendor/bin/remotecfg.sh', b'# load read-only IR tables'))
+    owned(script, 0o755)
+    init.write_bytes(data.replace(legacy, legacy + b'\n    disabled'))
 
 
 def clean_startup(system: Path) -> None:
@@ -144,6 +164,7 @@ def main(argv=None) -> int:
     parser.add_argument("--gentv-apk", type=Path, required=True)
     parser.add_argument("--permissions-xml", type=Path, required=True)
     parser.add_argument("--otacerts", type=Path, required=True)
+    parser.add_argument('--build', type=int, required=True)
     args = parser.parse_args(argv)
 
     system = args.system_mount.resolve()
@@ -194,10 +215,12 @@ def main(argv=None) -> int:
     owned(cert, 0o644)
 
     update_properties(system / 'build.prop', {
-        'sys.deflauncher.pkg': 'com.gentv.tv',
-        'sys.deflauncher.cls': 'com.gentv.tv.MainActivity',
+        'sys.deflauncher.pkg': 'com.e900v22f.suite',
+        'sys.deflauncher.cls': 'com.e900v22f.suite.HomeActivity',
         'debug.sf.nobootanimation': '0',
-        'ro.e900v22f.suite': '1.0.1',
+        'ro.e900v22f.suite': '1.1.0',
+        'ro.e900v22f.build': str(args.build),
+        'ro.e900v22f.channel': 'gxlx3-20240426',
     })
     update_properties(vendor / 'build.prop', {'service.adb.tcp.port': '-1'})
     write_animation(system / 'media/bootanimation.zip')

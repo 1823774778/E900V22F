@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <preferred-activities>
-    <item name="com.gentv.tv/.MainActivity" match="100000" always="true" set="0">
+    <item name="com.e900v22f.suite/.HomeActivity" match="100000" always="true" set="0">
         <filter>
             <action name="android.intent.action.MAIN"/>
             <cat name="android.intent.category.HOME"/>

@@ -16,7 +16,8 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from stock_update import BLOCK_SIZE, decompress_brotli
+from stock_update import BLOCK_SIZE, SIGNATURE_ENTRIES, decompress_brotli, new_transfer_list
+from ota_policy import BLOCKS, FIXED, METADATA, SCRIPT, control_files, fixed_files
 
 ITEM_SIZE = 576
 TABLE_OFFSET = 64
@@ -72,45 +73,60 @@ def decompressed_hash_with_cli(path: Path):
     return size, digest.hexdigest()
 
 
-def verify_ota(ota: Path, system_raw: Path, vendor_raw: Path, allow_unsigned: bool = False) -> None:
+def check_ota_entries(archive: zipfile.ZipFile, allow_unsigned: bool):
+    """Reject unsafe or ambiguous entries before decompressing any ZIP member."""
+    expected = set(FIXED) | {METADATA, SCRIPT}
+    if not allow_unsigned:
+        expected.update(SIGNATURE_ENTRIES)
+    for part in BLOCKS:
+        expected.update(part + suffix for suffix in ('.transfer.list', '.new.dat.br', '.patch.dat'))
+    names = set(archive.namelist())
+    if len(names) != len(archive.infolist()) or names != expected:
+        raise ValueError(f'duplicate or unexpected OTA entries: {names ^ expected}')
+    for info in archive.infolist():
+        name = info.filename
+        # ZipInfo may normalize a NUL suffix or platform separator. Recovery
+        # and the Android preflight must see exactly the same entry names.
+        if info.orig_filename != name or info.flag_bits & 1:
+            raise ValueError(f'invalid OTA entry: {name}')
+        if name.endswith('.new.dat.br'):
+            part = name.split('.')[0]
+            if info.compress_type != zipfile.ZIP_STORED or info.compress_size != info.file_size:
+                raise ValueError(f'compressed zip entry for {part} brotli payload')
+            if not 0 < info.file_size <= BLOCKS[part] * BLOCK_SIZE + (1 << 20):
+                raise ValueError(f'invalid {part} brotli payload size')
+        elif info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise ValueError(f'unsupported ZIP compression: {name}')
+        elif info.file_size > (2 << 20 if name in FIXED else 64 << 10):
+            raise ValueError(f'oversized OTA entry: {name}')
+
+
+def verify_ota(ota: Path, system_raw: Path, vendor_raw: Path, allow_unsigned: bool = False, build=None) -> None:
     print(f"verifying OTA {ota} ...")
     with zipfile.ZipFile(ota) as archive:
-        bad = archive.testzip()
-        if bad:
-            raise ValueError(f"zip CRC failure: {bad}")
-        names = set(archive.namelist())
-        required_entries = [
-            "META-INF/com/google/android/updater-script",
-            "system.transfer.list",
-            "system.new.dat.br",
-            "vendor.transfer.list",
-            "vendor.new.dat.br",
-        ]
+        check_ota_entries(archive, allow_unsigned)
+        # Reading every entry to EOF checks CRCs. Whole-file authentication
+        # remains a separate mandatory CI step in verify_ota_signature.py.
         if not allow_unsigned:
-            required_entries.extend(
-                ["META-INF/MANIFEST.MF", "META-INF/CERT.SF", "META-INF/CERT.RSA"]
-            )
-        for required in required_entries:
-            if required not in names:
-                raise ValueError(f"OTA is missing {required}")
-        script = archive.read("META-INF/com/google/android/updater-script").decode("utf-8")
-        referenced = sorted(set(re.findall(r'package_extract_file\("([^"\n]+)"', script)))
-        # The ctc branch is guarded by package_file_exist() and is optional.
-        missing = [name for name in referenced if name not in names and not name.startswith("ctc.")]
-        if missing:
-            raise ValueError(f"updater-script references files absent from zip: {missing}")
-        if 'package_extract_file("dtbo.img", "/dev/block/dtbo");' not in script:
-            raise ValueError('missing dtbo installation')
-        for name in ('dtbo.img', 'dt.img', 'boot.img', 'bootloader.img', 'recovery.img'):
-            if archive.read(name) != (system_raw.parent / name).read_bytes():
-                raise ValueError(f'OTA changed {name}')
+            for name in SIGNATURE_ENTRIES:
+                if not archive.read(name):
+                    raise ValueError(f'empty signature entry: {name}')
+        fixed_files(archive)
+        if build is None:
+            match = re.search(rb'(?m)^suite-build=([1-9][0-9]{1,9})$', archive.read(METADATA))
+            if not match:
+                raise ValueError('not a keep-data package')
+            build = int(match[1])
+        controls = control_files(build, system_raw, vendor_raw)
+        for part, blocks in BLOCKS.items():
+            controls[part + '.transfer.list'] = new_transfer_list(blocks).encode('ascii')
+            controls[part + '.patch.dat'] = b''
+        for name, data in controls.items():
+            if archive.getinfo(name).file_size != len(data) or archive.read(name) != data:
+                raise ValueError(f'keep-data policy mismatch: {name}')
 
         for part, raw_path in (("system", system_raw), ("vendor", vendor_raw)):
             raw_size = raw_path.stat().st_size
-            expected_blocks = raw_size // BLOCK_SIZE
-            transfer = archive.read(f"{part}.transfer.list").decode("ascii").splitlines()
-            if transfer != ["4", str(expected_blocks), "0", "0", f"new 2,0,{expected_blocks}"]:
-                raise ValueError(f"unexpected generated transfer list for {part}")
             with tempfile.TemporaryDirectory(prefix=f"e900-verify-{part}-") as td:
                 br_path = Path(td) / f"{part}.new.dat.br"
                 with archive.open(f"{part}.new.dat.br") as src, br_path.open("wb") as dst:
@@ -186,13 +202,16 @@ def verify_usb(image: Path, stock: Path, system_raw: Path, vendor_raw: Path) -> 
         if end != total_size or any(records[13][k] != records[2][k] for k in ('offset', 'size', 'type')):
             raise ValueError('bad image end or DTB alias')
         template = Path(__file__).resolve().parents[1] / 'usb-base'
-        sources = {i: template / f'item{i:02d}.bin' for i in (0, 1, 4, 9, 16)}
+        sources = {i: template / f'item{i:02d}.bin' for i in (0, 1, 4, 16)}
         sources.update({2: stock / 'dt.img', 5: stock / 'boot.img', 7: stock / 'bootloader.img',
                         11: stock / 'logo.img', 19: stock / 'recovery.img', 25: stock / 'dtbo.img'})
-        raws = {14: stock / 'odm.raw', 17: stock / 'product.raw', 21: system_raw, 23: vendor_raw}
+        raws = {9: stock / 'cache.raw', 14: stock / 'odm.raw', 17: stock / 'product.raw',
+                21: system_raw, 23: vendor_raw}
+        if raws[9].stat().st_size != 1 << 30:
+            raise ValueError('expected a fresh 1 GiB cache image')
         for index, record in enumerate(records):
             handle.seek(record['offset'])
-            sparse = index in raws or index == 9
+            sparse = index in raws
             if record['type'] != (254 if sparse else 0) or sparse and handle.read(4) != SPARSE_MAGIC:
                 raise ValueError(f'bad payload type at {index}')
             if index in sources:
@@ -207,7 +226,7 @@ def verify_usb(image: Path, stock: Path, system_raw: Path, vendor_raw: Path) -> 
                     with packed.open('wb') as output:
                         sha1 = copy_item(handle, record, output)
                     subprocess.run(['simg2img', packed.name, raw.name], cwd=td, check=True)
-                    if sha256_file(raw) != sha256_file(raws[index]):
+                    if raw.stat().st_size != raws[index].stat().st_size or sha256_file(raw) != sha256_file(raws[index]):
                         raise ValueError(f'USB raw partition mismatch: {record["sub"]}')
                     print(f'  USB expanded {record["sub"]} == {raws[index]}')
             else:
@@ -231,8 +250,9 @@ def main(argv=None) -> int:
     parser.add_argument("--system-raw", type=Path, required=True)
     parser.add_argument("--vendor-raw", type=Path, required=True)
     parser.add_argument("--allow-unsigned", action="store_true")
+    parser.add_argument('--build', type=int, required=True)
     args = parser.parse_args(argv)
-    verify_ota(args.ota, args.system_raw, args.vendor_raw, args.allow_unsigned)
+    verify_ota(args.ota, args.system_raw, args.vendor_raw, args.allow_unsigned, args.build)
     verify_usb(args.usb, args.system_raw.parent, args.system_raw, args.vendor_raw)
     return 0
 

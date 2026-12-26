@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reconstruct and repack the official E900V22F block-based OTA.
+"""Reconstruct the pinned repack and generate an independent keep-data OTA.
 
 Only the Python standard library plus the ``brotli`` command is required.
 The transfer lists in the stock package are Android blockimg version 4 files.
@@ -10,12 +10,13 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import zipfile
 from pathlib import Path
+
+from ota_policy import BLOCKS, control_files, fixed_files
 
 
 BLOCK_SIZE = 4096
@@ -28,7 +29,7 @@ SIGNATURE_ENTRIES = {
 
 
 def parse_transfer(text: str):
-    """Return (version, total_blocks, commands) for blockimg v4."""
+    """Return (version, total_blocks, stash, commands) for a full blockimg transfer."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if len(lines) < 4:
         raise ValueError("transfer list has fewer than four header lines")
@@ -48,7 +49,7 @@ def parse_transfer(text: str):
             raise ValueError(f"unsupported transfer command: {op!r}")
         values = [int(v) for v in encoded.split(",")]
         count = values[0]
-        if count % 2 or len(values) != count + 1:
+        if count <= 0 or count % 2 or len(values) != count + 1:
             raise ValueError(f"malformed rangeset in {line[:100]!r}")
         ranges = []
         for index in range(1, len(values), 2):
@@ -78,6 +79,8 @@ def decompress_brotli(compressed: Path, destination: Path) -> None:
             if not chunk:
                 break
             dst.write(decompressor.process(chunk))
+        if not decompressor.is_finished():
+            raise ValueError(f'truncated brotli stream: {compressed.name}')
 
 
 def compress_brotli(source: Path, destination: Path) -> None:
@@ -213,86 +216,48 @@ def unpack_zip(zip_path: Path, destination: Path) -> None:
 
 
 def new_transfer_list(blocks: int) -> str:
+    if type(blocks) is not int or blocks <= 0:
+        raise ValueError('expected a positive block count')
     return f"4\n{blocks}\n0\n0\nnew 2,0,{blocks}\n"
 
 
-def make_zipinfo(name: str, source: zipfile.ZipInfo, compression: int) -> zipfile.ZipInfo:
-    info = zipfile.ZipInfo(name, date_time=source.date_time)
-    info.compress_type = compression
-    info.external_attr = source.external_attr
-    info.internal_attr = source.internal_attr
-    info.create_system = source.create_system
-    return info
-
-
 def pack_ota(
-    stock_dir: Path,
+    build: int,
     original_zip: Path,
     system_raw: Path,
     vendor_raw: Path,
     output: Path,
     work: Path,
 ) -> None:
-    """Replace system/vendor blockimg data and omit only missing images."""
+    """Build from an allowlist, never inherit the stock updater or its erase paths."""
     output.parent.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
 
+    with zipfile.ZipFile(original_zip) as source:
+        files = fixed_files(source)
+    files.update(control_files(build, system_raw, vendor_raw))
     staged: dict[str, Path] = {}
     for part, raw in (("system", system_raw), ("vendor", vendor_raw)):
         raw = raw.resolve()
         size = raw.stat().st_size
-        if size == 0 or size % BLOCK_SIZE:
-            raise ValueError(f"{raw} is not a non-empty multiple of {BLOCK_SIZE}")
-        blocks = size // BLOCK_SIZE
-        transfer_path = work / f"{part}.transfer.list"
-        transfer_path.write_text(new_transfer_list(blocks), encoding="ascii")
+        blocks = BLOCKS[part]
+        if size != blocks * BLOCK_SIZE:
+            raise ValueError(f'wrong {part} size')
+        files[f"{part}.transfer.list"] = new_transfer_list(blocks).encode('ascii')
+        files[f"{part}.patch.dat"] = b''
         br_path = work / f"{part}.new.dat.br"
         print(f"brotli-compressing {part}.raw ({size} bytes, {blocks} blocks) ...")
         compress_brotli(raw, br_path)
-        staged[f"{part}.transfer.list"] = transfer_path
+        if not br_path.stat().st_size:
+            raise ValueError(f'empty {part} brotli payload')
         staged[f"{part}.new.dat.br"] = br_path
 
-    updater_source = stock_dir / "META-INF/com/google/android/updater-script"
-    updater = updater_source.read_text()
-    # The pinned archive includes dtbo (selected by boot.img), but not vbmeta.
-    with zipfile.ZipFile(original_zip) as source:
-        entries = set(source.namelist())
-    for missing in ("dtbo.img", "vbmeta.img"):
-        if missing in entries:
-            continue
-        partition = missing[:-4]
-        updater = updater.replace(f'ui_print("update {missing}...");\n', "")
-        updater = updater.replace(
-            f'package_extract_file("{missing}", "/dev/block/{partition}");\n', ""
-        )
-        if missing in updater:
-            raise ValueError(f"could not remove missing-file reference to {missing}")
-    updater_path = work / "updater-script"
-    updater_path.write_text(updater, encoding="utf-8")
-    staged["META-INF/com/google/android/updater-script"] = updater_path
-
-    if not original_zip.is_file():
-        raise FileNotFoundError(f"stock OTA zip not found: {original_zip}")
-
     temp_output = output.with_name(output.name + ".assembling")
-    with zipfile.ZipFile(original_zip) as src, zipfile.ZipFile(
-        temp_output, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True
-    ) as dst:
-        dst.comment = src.comment
-        for source_info in src.infolist():
-            name = source_info.filename
-            if name in SIGNATURE_ENTRIES:
-                continue
-            if name in staged:
-                replacement = staged[name]
-                compression = zipfile.ZIP_STORED if name.endswith(".br") else zipfile.ZIP_DEFLATED
-                info = make_zipinfo(name, source_info, compression)
-                with replacement.open("rb") as inp, dst.open(info, "w") as out:
-                    shutil.copyfileobj(inp, out, length=4 * 1024 * 1024)
-            else:
-                info = make_zipinfo(name, source_info, source_info.compress_type)
-                data = src.read(name)
-                dst.writestr(info, data)
+    with zipfile.ZipFile(temp_output, 'w', allowZip64=False) as dst:
+        for name, data in files.items():
+            dst.writestr(name, data)
+        for name, path in staged.items():
+            dst.write(path, name, compress_type=zipfile.ZIP_STORED)
     temp_output.replace(output)
     print(f"wrote unsigned OTA: {output} ({output.stat().st_size} bytes)")
 
@@ -306,7 +271,7 @@ def main(argv=None) -> int:
     unpack.add_argument("--out", type=Path, required=True)
 
     pack = sub.add_parser("pack-ota", help="write a replacement unsigned block OTA zip")
-    pack.add_argument("--stock-dir", type=Path, required=True)
+    pack.add_argument("--build", type=int, required=True)
     pack.add_argument("--original-zip", type=Path, required=True)
     pack.add_argument("--system", type=Path, required=True)
     pack.add_argument("--vendor", type=Path, required=True)
@@ -318,7 +283,7 @@ def main(argv=None) -> int:
         unpack_zip(args.zip, args.out)
     elif args.command == "pack-ota":
         pack_ota(
-            args.stock_dir,
+            args.build,
             args.original_zip,
             args.system,
             args.vendor,

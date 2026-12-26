@@ -25,7 +25,6 @@ BASE_FILES = {
     0: "item00.bin",
     1: "item01.bin",
     4: "item04.bin",
-    9: "item09.bin",
     16: "item16.bin",
 }
 
@@ -41,6 +40,7 @@ STOCK_FILES = {
 
 # Payloads rebuilt with the official partition sizes.
 REBUILT_FILES = {
+    9: "cache.sparse",  # create empty, never include the donor's recovery state
     14: "odm.sparse",
     17: "product.sparse",
     21: "system.sparse",
@@ -153,6 +153,11 @@ def build(args: argparse.Namespace) -> None:
         raise ValueError('inconsistent USB/SDC loader stages')
     if b'AML_LP5_PHY_GXLX3_' not in files[7].read_bytes():
         raise ValueError('expected the GXLX3 bootloader, not the GXL variant')
+    with files[9].open('rb') as handle:
+        header = handle.read(28)
+    if (len(header) != 28 or header[:4] != SPARSE_MAGIC or
+            struct.unpack_from('<II', header, 12) != (4096, 262144)):
+        raise ValueError('expected a fresh 1 GiB GXLX3 cache')
 
     print("hashing payloads ...")
     digests = {item_id: sha1_file(path) for item_id, path in files.items()}

@@ -36,6 +36,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y brotli e2fsprogs android-sdk-libsparse-utils zip unzip
 
+      - name: Exercise offline boot and keep-data regressions
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_*.py' -v
+          javac -encoding UTF-8 -d "$RUNNER_TEMP" app/src/main/java/com/e900v22f/suite/VoiceCommand.java tests/VoiceCommandTest.java
+          java -cp "$RUNNER_TEMP" com.e900v22f.suite.VoiceCommandTest
+          bash -n scripts/build_cache.sh
+          bash -n scripts/patch_rootfs.sh
+
       - name: Build GenTV launcher from source (debug APK)
         working-directory: gentv/launcher
         run: |
@@ -66,6 +74,13 @@ jobs:
           boot = next(e for e in suite.findall('application/receiver') if e.get(a+'name').endswith('.BootReceiver'))
           assert boot.get(a+'directBootAware') == 'true'
           assert {e.get(a+'name') for e in boot.findall('intent-filter/action')} == {'android.intent.action.' + name for name in ('BOOT_COMPLETED', 'LOCKED_BOOT_COMPLETED')}
+          home = next(e for e in suite.findall('application/activity') if e.get(a+'name').endswith('.HomeActivity'))
+          assert all(home.get(a+k) == 'true' for k in ('directBootAware', 'exported'))
+          assert home.get(a+'hardwareAccelerated') == 'false'
+          assert any(c.get(a+'name') == 'android.intent.category.HOME' for c in home.findall('intent-filter/category'))
+          for name in ('.UpdateActivity', '.VoiceAssistantActivity'):
+              assert next(e for e in suite.findall('application/activity') if e.get(a+'name').endswith(name)).get(a+'exported') == 'false'
+          assert not {p.get(a+'name') for p in suite.findall('uses-permission')} & {'android.permission.'+p for p in ('REBOOT','RECOVERY','ACCESS_CACHE_FILESYSTEM','INTERNET')}
           PY
 
       - name: Download and checksum pinned base OTA
@@ -97,8 +112,9 @@ jobs:
           sudo -E bash scripts/patch_rootfs.sh \
             work/stock/system.raw work/stock/vendor.raw \
             dist/E900V22FSuite.apk dist/GenTV.apk \
-            "$PWD/work/rootfs"
+            "$PWD/work/rootfs" "${GITHUB_RUN_NUMBER}"
           python3 scripts/check_ext4.py
+          bash scripts/build_cache.sh
 
       - name: Upload ext4 fsck diagnostics
         if: always()
@@ -111,7 +127,7 @@ jobs:
       - name: Convert final raw partitions to Android sparse images
         run: |
           mkdir -p work/rebuilt
-          for part in odm product system vendor; do
+          for part in cache odm product system vendor; do
             img2simg "work/stock/${part}.raw" "work/rebuilt/${part}.sparse" 4096
           done
 
@@ -132,10 +148,10 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/stock_update.py pack-ota \
-            --stock-dir work/stock \
             --original-zip stock.zip \
             --system work/stock/system.raw \
             --vendor work/stock/vendor.raw \
+            --build "${GITHUB_RUN_NUMBER}" \
             --out work/unsigned-ota.zip \
             --work work/otawork
           java -jar signing/signapk.jar -w \
@@ -150,16 +166,21 @@ jobs:
             --ota dist/E900V22F-Suite-OTA.zip \
             --usb dist/E900V22F-Suite-USB.img \
             --system-raw work/stock/system.raw \
-            --vendor-raw work/stock/vendor.raw
+            --vendor-raw work/stock/vendor.raw \
+            --build "${GITHUB_RUN_NUMBER}"
           python3 scripts/verify_ota_signature.py \
             dist/E900V22F-Suite-OTA.zip signing/testkey.x509.pem
+          javac -encoding UTF-8 -d "$RUNNER_TEMP" app/src/main/java/com/e900v22f/suite/OtaPreflight.java tests/OtaPreflightTest.java
+          ota=dist/E900V22F-Suite-OTA.zip
+          java -cp "$RUNNER_TEMP" com.e900v22f.suite.OtaPreflightTest "$ota" "$GITHUB_RUN_NUMBER" "$(sha256sum "$ota" | cut -d' ' -f1)"
 
       - name: Make checksum list and upload build artifacts
         run: |
           set -euo pipefail
+          cp work/rootfs/boot-contract.json dist/boot-contract.json
           (cd dist && sha256sum \
             E900V22F-Suite-OTA.zip E900V22F-Suite-USB.img \
-            E900V22FSuite.apk GenTV.apk > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+            E900V22FSuite.apk GenTV.apk boot-contract.json > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
           ls -lh dist
         # Upload the immutable run artifacts even if release publishing is unavailable.
       - name: Upload workflow artifacts
@@ -170,20 +191,21 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           TAG="suite-build-${GITHUB_RUN_NUMBER}"
           cat > work/release-notes.md <<EOF
-          E900V22F / S905L3SB (GXLX3) Android 9 启动修复测试版 ${GITHUB_RUN_NUMBER} · ${GITHUB_SHA}
+          E900V22F / S905L3SB (GXLX3) Android 9 诊断测试版 ${GITHUB_RUN_NUMBER} · ${GITHUB_SHA}
 
-          **未通过真机验证，不是通用救砖包。** 第 4 版有黑屏反馈。请先确认板型，备份并准备匹配的原厂恢复包；不要盲目全擦。USB 会写 bootloader，OTA 会格式化 data 等分区；均有丢数据和变砖风险。使用公开测试签名，底包并非已鉴真的官方镜像。
+          **第 4、9 版 USB 有黑屏和遥控失效反馈。本版未验真机，不是救砖包。第 9 版 OTA 会格式化 data，请勿用于保数据升级。** 未核对板号/芯片/内存、备份和准备匹配的恢复包前不要刷机。底包未经厂商鉴真，测试签名公开，不提供生产级信任。
 
-          - 修复失效的桌面目标，恢复备用桌面和蓝牙配对，校正两份红外 HOME/返回映射。
-          - Android 动画为 E900V22F + 移动蓝条；若没有出现，请保留烧录日志和脱敏的冷启动串口日志。
-          - USB/OTA 包含底包的 dtbo，USB 烧录引导与设备 bootloader 分离。
-          - 附件：USB 线刷包、Recovery OTA、GenTV 和 E900V22FSuite 两个 APK。在同一目录用 \`sha256sum -c SHA256SUMS.txt\` 校验四个文件。
+          - 本地首页、电视设置、离线语音；独立加载两份红外表。按 E900IR、E900Boot 日志及脱敏冷启动串口记录定位；首次绘制不证明 HDMI 有画面。
+          - USB 会写引导及多个分区，改用空白 cache。不要盲刷或全擦。
+          - 仅本版 Recovery OTA：适配同底包套件的 system/vendor 全分区更新，不格式化 data，不更新引导，不是增量包。非 A/B，断电可能无法启动；请先备份。
+          - 另含 GenTV 和 E900V22FSuite 两个 APK、静态启动报告 boot-contract.json。用 \`sha256sum -c SHA256SUMS.txt\` 核对五个文件。
           EOF
 
           if ! gh release view "$TAG" >/dev/null 2>&1; then
@@ -196,6 +218,7 @@ jobs:
             dist/E900V22F-Suite-USB.img \
             dist/E900V22F-Suite-OTA.zip \
             dist/SHA256SUMS.txt \
+            dist/boot-contract.json \
             dist/GenTV.apk \
             dist/E900V22FSuite.apk
 

@@ -1,0 +1,28 @@
+ui_print("E900V22F Suite @BUILD@ - full system and vendor only");
+getprop("ro.product.device") == "p291_iptv" || abort("E3004: Wrong device.");
+apply_patch_check("EMMC:/dev/block/boot:11438080:fc0c7bca07ea63865af5d2ed266e242c3078518c") || abort("E3005: Different boot image.");
+apply_patch_check("EMMC:/dev/block/recovery:18739200:678004640c11b7325ce64bb88dbce38cbb432f13") || abort("E3006: Different recovery.");
+range_sha1("/dev/block/system", "2,327679,327680") != "" || abort("E3007: Short system.");
+range_sha1("/dev/block/vendor", "2,81919,81920") != "" || abort("E3008: Short vendor.");
+!is_mounted("/vendor") || abort("E3009: Vendor busy.");
+!is_mounted("/system") || abort("E3010: System busy.");
+mount("ext4", "EMMC", "/dev/block/system", "/system") || abort("E3011: Cannot inspect source.");
+file_getprop("/system/build.prop", "ro.build.fingerprint") == "E900V22F/E900V22F/E900V22F:9/PPR1.180610.011/20240426:userdebug/test-keys" || abort("E3012: Different base.");
+if file_getprop("/system/build.prop", "ro.e900v22f.suite") == "1.0.1" then
+  file_getprop("/system/build.prop", "ro.e900v22f.build") == "" || abort("E3013: Invalid legacy build.");
+else
+  file_getprop("/system/build.prop", "ro.e900v22f.channel") == "gxlx3-20240426" || abort("E3014: Different channel.");
+  greater_than_int(file_getprop("/system/build.prop", "ro.e900v22f.build"), "9") || abort("E3015: Unknown build.");
+  less_than_int(file_getprop("/system/build.prop", "ro.e900v22f.build"), "@BUILD@") || abort("E3016: Not an upgrade.");
+endif;
+unmount("/system") || abort("E3017: Cannot release system.");
+ui_print("Writing vendor...");
+show_progress(0.20, 25);
+block_image_update("/dev/block/vendor", package_extract_file("vendor.transfer.list"), "vendor.new.dat.br", "vendor.patch.dat") || abort("E2001: Vendor write failed.");
+range_sha1("/dev/block/vendor", "2,0,81920") == "@VENDOR@" || abort("E2002: Vendor readback failed.");
+ui_print("Writing system...");
+show_progress(0.80, 90);
+block_image_update("/dev/block/system", package_extract_file("system.transfer.list"), "system.new.dat.br", "system.patch.dat") || abort("E1001: System write failed.");
+range_sha1("/dev/block/system", "2,0,327680") == "@SYSTEM@" || abort("E1002: System readback failed.");
+set_progress(1.0);
+ui_print("Completed. User data was not formatted.");
