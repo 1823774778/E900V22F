@@ -99,7 +99,27 @@ jobs:
             dist/E900V22FSuite.apk dist/GenTV.apk \
             "$PWD/work/rootfs"
           for part in system vendor; do
-            e2fsck -fn "work/stock/${part}.raw"
+            report="$(mktemp)"
+            set +e
+            e2fsck -fn "work/stock/${part}.raw" >"$report" 2>&1
+            status=$?
+            set -e
+            cat "$report"
+            if [ "$status" -eq 0 ]; then
+              rm -f "$report"
+              continue
+            fi
+            # The pinned base images have one benign ext4 padding-bit warning.
+            # Reject every other e2fsck finding instead of masking corruption.
+            unexpected="$(grep -Ev \
+              '^(e2fsck [0-9].*|Pass [1-5]: .*|$|Padding at end of inode bitmap is not set\\. Fix\\? no|work/stock/(system|vendor)\\.raw: \\*{10} WARNING: Filesystem still has errors \\*{10}|work/stock/(system|vendor)\\.raw: [0-9]+/[0-9]+ files \\([0-9.]+% non-contiguous\\), [0-9]+/[0-9]+ blocks)$' \
+              "$report" || true)"
+            rm -f "$report"
+            if [ "$status" -ne 4 ] || [ -n "$unexpected" ]; then
+              printf 'e2fsck failed for %s (status %s)\\n%s\\n' "$part" "$status" "$unexpected" >&2
+              exit 1
+            fi
+            echo "Accepted pinned-base ext4 padding warning for $part"
           done
 
       - name: Convert final raw partitions to Android sparse images
