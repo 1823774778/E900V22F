@@ -57,21 +57,34 @@ key BACK BACK DPAD_RIGHT DPAD_CENTER
 shot about
 key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN
 shot scrolled
-adb shell settings put secure location_mode 0
+# On P, Settings.Secure maps LOCATION_MODE to the GPS/network provider list.
+# Reading the raw location_mode database key can give a stale result.
+location_state() {
+  local providers
+  providers=$(adb shell settings get secure location_providers_allowed | tr -d '\r')
+  echo "Android 9 providers: $providers"
+  case ",$providers," in
+    *,gps,*|*,network,*) test "$1" = on ;;
+    *) test "$1" = off ;;
+  esac
+}
+adb shell settings put secure location_providers_allowed -gps
+adb shell settings put secure location_providers_allowed -network
+location_state off
 start LOCATION_SOURCE_SETTINGS
 shot location
 key DPAD_CENTER
 shot location-prompt
 key DPAD_CENTER
-test "$(adb shell settings get secure location_mode | tr -d '\r')" = 0
+location_state off
 key DPAD_CENTER DPAD_RIGHT DPAD_CENTER
 sleep 2
 shot location-on
-test "$(adb shell settings get secure location_mode | tr -d '\r')" -gt 0
+location_state on
 key DPAD_CENTER DPAD_RIGHT DPAD_CENTER
 sleep 2
 shot location-off
-test "$(adb shell settings get secure location_mode | tr -d '\r')" = 0
+location_state off
 start WIRELESS_SETTINGS
 shot network
 start MANAGE_ALL_APPLICATIONS_SETTINGS

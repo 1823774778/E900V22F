@@ -41,9 +41,10 @@ def check(root):
 
     def volume(screen):
         # The page position uses double spaces. Match the volume only.
-        match = re.search(r'(?m)^(\d+) / (\d+)$', trees[screen])
-        assert match, (screen, trees[screen])
-        return int(match[1])
+        matches = re.findall(r'(?m)^(\d+) / (\d+)$', trees[screen])
+        assert matches, (screen, trees[screen])
+        # UIAutomator may include the underlying list before the modal's preview value.
+        return int(matches[-1][0])
     baseline = volume('sound')
     assert volume('volume') == volume('cancel') == baseline
     assert volume('adjust') == baseline + 2 and volume('save') == baseline + 1

@@ -43,6 +43,23 @@ def properties(data, updates):
         f'{k}={v}\n'.encode() for k, v in updates.items())
 
 
+def check_settings(aapt, app):
+    """Inspect the merged manifest and all DEX files, including dependencies."""
+    with zipfile.ZipFile(app) as apk:
+        require(not any(k.startswith('lib/x86') for k in apk.namelist()), 'emulator build cannot ship')
+        require(not any(k.startswith('assets/ota/') for k in apk.namelist()), 'unexpected OTA assets')
+        tree = subprocess.check_output([aapt, 'dump', 'xmltree', app, 'AndroidManifest.xml'])
+        for denied in ('UpdateActivity', 'SYSTEM_UPDATE_SETTINGS', 'android.permission.RECOVERY',
+                       'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM',
+                       'android.permission.INTERNET'):
+            require(denied.encode() not in tree, 'retired updater component or permission: ' + denied)
+        for key in apk.namelist():
+            if re.fullmatch(r'classes\d*\.dex', key):
+                dex = apk.read(key)
+                require(all(ref not in dex for ref in (b'Landroid/os/RecoverySystem;', b'/UpdateActivity;',
+                        b'/UpdateTransfer;', b'gh-proxy.com/')), 'updater code in settings APK')
+
+
 def check_apks(suite, gentv, tools, build):
     for app, package, version in [(suite, remote.SUITE, SUITE_VERSION), (gentv, remote.GENTV, '3.7.37')]:
         result = subprocess.check_output(['java', '-jar', tools / 'lib/apksigner.jar', 'verify', '--min-sdk-version',
@@ -68,18 +85,7 @@ def check_apks(suite, gentv, tools, build):
                         if source.is_file():
                             name = 'assets/' + model + '/' + source.relative_to(root).as_posix()
                             require(apk.read(name) == source.read_bytes(), 'missing or changed model file: ' + name)
-                require(not any(k.startswith('lib/x86') for k in apk.namelist()), 'emulator build cannot ship')
-                require(not any(k.startswith('assets/ota/') for k in apk.namelist()), 'unexpected OTA assets')
-                tree = subprocess.check_output([aapt, 'dump', 'xmltree', app, 'AndroidManifest.xml'])
-                for denied in ('UpdateActivity', 'SYSTEM_UPDATE_SETTINGS', 'android.permission.RECOVERY',
-                               'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM',
-                               'android.permission.INTERNET'):
-                    require(denied.encode() not in tree, 'retired updater component or permission: ' + denied)
-                for key in apk.namelist():
-                    if re.fullmatch(r'classes\d*\.dex', key):
-                        dex = apk.read(key)
-                        require(all(ref not in dex for ref in (b'Landroid/os/RecoverySystem;', b'/UpdateActivity;',
-                                b'/UpdateTransfer;', b'gh-proxy.com/')), 'updater code in settings APK')
+                check_settings(aapt, app)
         print(f'{package} {version}, APK signature and ABI checked')
 
 

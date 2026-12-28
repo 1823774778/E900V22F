@@ -32,11 +32,11 @@ jobs:
           set -euo pipefail
           # Versions 14 and 15 were used by local 8188 validation builds.
           build=$((GITHUB_RUN_NUMBER + 3))
-          test "$build" -ge 16
+          test "$build" -ge 20
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "SUITE_BUILD=$build" >> "$GITHUB_ENV"
           echo "TOOLS=$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_ENV"
-          mkdir -p dist work/firmware work/classes
+          mkdir -p dist work/firmware
 
       - uses: actions/setup-java@v4
         with:
@@ -52,18 +52,9 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-34' 'build-tools;34.0.0'
           fi
           command -v e2fsck debugfs openssl
-          curl -fsSL --retry 4 -o work/json.jar https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
-          echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  work/json.jar' | sha256sum -c -
 
-      - name: Run settings, remote, voice and image policy tests
-        run: |
-          set -euo pipefail
-          python -m unittest discover -s scripts -p 'test_*.py' -v
-          src=app/src/main/java/com/e900v22f/suite
-          javac --release 8 -encoding UTF-8 -cp work/json.jar -d work/classes "$src"/{VoiceCommand,VoiceAppMatch,VoiceText,Dictation,FirmwareIdentity}.java tests/*.java
-          for test in VoiceCommandTest VoiceTextTest FirmwareIdentityTest; do
-            java -cp work/classes:work/json.jar "com.e900v22f.suite.$test"
-          done
+      - name: Run settings, voice, image and release regression tests
+        run: bash scripts/check_suite.sh
 
       - name: Build GenTV and Suite from source
         run: |
@@ -129,8 +120,12 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  settings:
+    if: github.ref == 'refs/heads/main' && github.repository == '1823774778/E900V22F'
+    uses: ./.github/workflows/settings-preview.yml
+
   publish:
-    needs: build
+    needs: [build, settings]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

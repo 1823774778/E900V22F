@@ -4,12 +4,13 @@ on:
   push:
     branches: ['codex/settings-*']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: settings-preview-${{ github.ref }}
+  group: settings-preview-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -25,6 +26,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exercise release and voice checks before merging
+        if: github.ref != 'refs/heads/main'
+        run: bash scripts/check_suite.sh
       - name: Boot a landscape Android 9 emulator
         run: |
           set -euo pipefail
@@ -46,8 +53,16 @@ jobs:
       - name: Stage launcher and build debug APK from the same sources
         run: |
           python3 scripts/prepare_gentv.py
-          chmod +x gradlew
+          chmod +x gradlew gentv/launcher/gradlew
           ./gradlew --no-daemon :app:assembleDebug -PtvPreview=true
+      - name: Check the staged launcher and release manifest before merging
+        if: github.ref != 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          export E900_GENTV_JAVA="$GITHUB_WORKSPACE/work/gentv-java"
+          (cd gentv/launcher && ./gradlew --no-daemon -I "$GITHUB_WORKSPACE/scripts/gentv-distribution.gradle" :app:assembleSuite -PgentvApiBaseUrl=https://api.gentv.app/tv/)
+          ./gradlew --no-daemon :app:assembleRelease
+          PYTHONPATH=scripts python3 -c 'from pathlib import Path; from build_8188 import check_settings; import os; check_settings(Path(os.environ["ANDROID_HOME"]) / "build-tools/34.0.0/aapt", Path("app/build/outputs/apk/release/app-release-unsigned.apk"))'
       - name: Exercise the remote on Android 9
         run: bash scripts/settings-preview.sh
       - name: Collect the screen captures and diagnostics
