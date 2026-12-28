@@ -5,6 +5,7 @@ android {
     defaultConfig {
         applicationId 'com.e900v22f.suite'
         minSdk 28
+        testInstrumentationRunner 'com.e900v22f.suite.RemoteTest'
         targetSdk 34
         versionCode = Integer.parseInt(System.getenv('SUITE_BUILD') ?: '20')
         versionName '1.5.0'

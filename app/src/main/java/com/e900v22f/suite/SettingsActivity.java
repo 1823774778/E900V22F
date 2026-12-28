@@ -99,7 +99,7 @@ public final class SettingsActivity extends Activity {
         else if (SystemRoutes.ETHERNET.equals(action)) focus("有线网络");
     }
 
-    private void focus(String... labels) {
+    void focus(String... labels) {
         for (String label : labels) for (int i = 0; i < rows.size(); i++) {
             if (rows.get(i).title.contains(label)) {
                 ui.show(page, page.title, rows, i);
