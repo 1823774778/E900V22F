@@ -192,6 +192,10 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
 
     void closePanel() { select(mode); }
 
+    @Override public void onSource(String label) {
+        if (!active || processing) return;
+        stage.listening(label);
+    }
     @Override public void onLevel(float level) {
         if (!active || processing) return;
         speaking = true;

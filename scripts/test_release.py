@@ -65,7 +65,11 @@ class UsbReleaseTest(unittest.TestCase):
     def test_apk_and_privapp_policy(self):
         path = release.ROOT/'rootfs/privapp-permissions-e900-suite.xml'
         self.assertEqual({p.get('name') for p in ET.parse(path).iter('permission')},
-                         {'android.permission.WRITE_SECURE_SETTINGS', 'android.permission.PACKAGE_USAGE_STATS'})
+                         {'android.permission.WRITE_SECURE_SETTINGS', 'android.permission.PACKAGE_USAGE_STATS',
+                          'android.permission.BLUETOOTH_PRIVILEGED'})
+        gentv = release.ROOT/'rootfs/privapp-permissions-gentv.xml'
+        self.assertNotIn('android.permission.BLUETOOTH_PRIVILEGED', {p.get('name') for p in ET.parse(gentv).iter('permission')})
+        grants = b'android.permission.BLUETOOTH_PRIVILEGED android.permission.RECORD_AUDIO'
         app = self.root/'suite.apk'
         for manifest, name, data in [(b'android.settings.SYSTEM_UPDATE_SETTINGS', 'classes.dex', b''),
                                      (b'android.permission.RECOVERY', 'classes.dex', b''),
@@ -74,7 +78,7 @@ class UsbReleaseTest(unittest.TestCase):
                                      (b'', 'lib/x86/libvosk.so', b'')]:
             with self.subTest(entry=name), zipfile.ZipFile(app, 'w') as archive:
                 archive.writestr(name, data)
-            with patch('build_8188.subprocess.check_output', return_value=manifest), self.assertRaises(ValueError):
+            with patch('build_8188.subprocess.check_output', return_value=grants + manifest), self.assertRaises(ValueError):
                 check_settings('aapt', app)
 
 

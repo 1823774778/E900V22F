@@ -53,6 +53,8 @@ def check_settings(aapt, app):
                        'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM',
                        'android.permission.INTERNET'):
             require(denied.encode() not in tree, 'retired updater component or permission: ' + denied)
+        require(b'android.permission.BLUETOOTH_PRIVILEGED' in tree and b'android.permission.RECORD_AUDIO' in tree,
+                'missing Bluetooth HID or microphone permission')
         for key in apk.namelist():
             if re.fullmatch(r'classes\d*\.dex', key):
                 dex = apk.read(key)
@@ -108,6 +110,8 @@ def install(tx, apk, name, permissions, package):
     grant = ET.parse(xml).getroot().find('privapp-permissions')
     require(grant.get('package') == package, 'permission label mismatch')
     expected = {'WRITE_SECURE_SETTINGS', 'PACKAGE_USAGE_STATS'}
+    if package == remote.SUITE:
+        expected.add('BLUETOOTH_PRIVILEGED')
     require({p.get('name') for p in grant.findall('permission')} == {'android.permission.'+p for p in expected},
             'unexpected privileged permissions')
     tx.write('/etc/permissions/' + permissions, xml)

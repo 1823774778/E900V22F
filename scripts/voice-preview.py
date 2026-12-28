@@ -76,8 +76,22 @@ def run(hid):
     with (OUT/'voice-button.png').open('wb') as f:
         subprocess.run(['adb', 'exec-out', 'screencap', '-p'], stdout=f, check=True, timeout=10)
     shell('input', 'keyevent', 'BACK')
+    wait_for(lambda: 'capture closed' in logs(), 'back did not release microphone')
+    shell('input', 'keyevent', 'BACK')
+    wait_for(lambda: not focused('VoiceAssistantActivity'), 'assistant did not finish')
+    adb('logcat', '-c')
+    # An external intent must never stand in for a physical button press.
+    shell('am', 'start', '-W', '-a', 'android.intent.action.VOICE_ASSIST', '-n', PACKAGE + '/.VoiceEntryActivity',
+          '--ez', PACKAGE + '.AUTO_START', 'true')
+    wait_for(lambda: focused('VoiceAssistantActivity'), 'missing manual assistant screen')
+    time.sleep(.65)
+    assert 'capture source=' not in logs(), 'untrusted intent started recording'
+    shell('input', 'keyevent', 'DPAD_CENTER')
+    wait_for(lambda: 'capture source=' in logs(), 'manual record did not open microphone')
+    shell('input', 'keyevent', 'HOME')
+    wait_for(lambda: 'capture closed' in logs(), 'background session left microphone open')
     assert PACKAGE not in adb('logcat', '-d', '-b', 'crash')
-    print('Passed real HID dispatch, keyboard isolation, single-tap wake and start of capture')
+    print('Passed real HID dispatch, keyboard isolation, single-tap wake, manual capture, trusted start and background cleanup')
 
 
 if __name__ == '__main__':

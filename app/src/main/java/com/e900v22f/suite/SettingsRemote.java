@@ -12,8 +12,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.media.AudioDeviceInfo;
-import android.media.AudioManager;
 import android.os.Handler;
 import android.os.UserManager;
 import android.provider.Settings;
@@ -162,15 +160,7 @@ final class SettingsRemote {
             host.select(REMOTE);
             host.focus(RemoteKeys.connected ? "学习语音键" : "遥控按键服务");
         });
-        AudioManager audio = host.getSystemService(AudioManager.class);
-        if (audio != null) {
-            List<String> sources = new ArrayList<>();
-            for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
-                String source = d.getProductName() + "  ·  类型 " + d.getType();
-                if (!sources.contains(source)) sources.add(source);
-            }
-            if (!sources.isEmpty()) host.row("音频输入", TextUtils.join("、", sources), null);
-        }
+        host.row("音频输入", VoiceCapture.summary(host), () -> host.info("音频输入", VoiceCapture.details(host)));
     }
 
     private void toggleService(boolean enabled) {
