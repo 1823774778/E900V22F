@@ -9,10 +9,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
-
-import static com.e900v22f.suite.UpdateManifest.require;
 
 /** Read only immutable firmware files. An APK update in /data must never change the ROM build. */
 final class FirmwareIdentity {
@@ -37,7 +33,9 @@ final class FirmwareIdentity {
             int count;
             while ((count = in.read(buffer)) != -1) hash.update(buffer, 0, count);
         }
-        return legacy(OtaPreflight.hex(hash.digest()));
+        StringBuilder hex = new StringBuilder(64);
+        for (byte b : hash.digest()) hex.append(Character.forDigit((b >> 4) & 15, 16)).append(Character.forDigit(b & 15, 16));
+        return legacy(hex.toString());
     }
 
     static long legacy(String digest) throws IOException {
@@ -62,18 +60,17 @@ final class FirmwareIdentity {
                 require(props.put(k, line.substring(cut + 1).trim()) == null, "系统标识字段重复");
             }
         }
-        require(OtaPreflight.CHANNEL.equals(props.get(CHANNEL)), "固件通道不匹配");
-        require(OtaPreflight.RECOVERY.equals(props.get(RECOVERY)), "Recovery 标识不匹配");
-        return OtaPreflight.decimal(props.get(BUILD), "当前构建号");
+        require("fh8188-v1".equals(props.get(CHANNEL)), "固件通道不匹配");
+        require("84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e".equals(props.get(RECOVERY)),
+                "Recovery 标识不匹配");
+        String value = props.get(BUILD);
+        require(value != null && value.matches("[1-9][0-9]{0,9}"), "构建号无效");
+        long build = Long.parseLong(value);
+        require(build >= 14 && build <= 2100000000L, "构建号超出范围");
+        return build;
     }
 
-    static void verifyTrust(File file) throws Exception {
-        try (ZipFile trust = new ZipFile(file)) {
-            ZipEntry entry = trust.getEntry("ota.x509.pem");
-            require(trust.size() == 1 && entry != null, "系统更新证书缺失或不唯一");
-            byte[] key = UpdateTransfer.read(trust.getInputStream(entry), 4096);
-            require(OtaPreflight.CERT_SHA.equals(OtaPreflight.hex(MessageDigest.getInstance("SHA-256").digest(key))),
-                    "系统更新证书不匹配");
-        }
+    private static void require(boolean valid, String message) throws IOException {
+        if (!valid) throw new IOException(message);
     }
 }

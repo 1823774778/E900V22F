@@ -29,7 +29,7 @@ abstract class TvPage extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(px(66), px(26), px(66), px(26));
         body.setBackgroundColor(BG);
-        // Leave enough room for multiline OTA results even with navigation bars
+        // Leave enough room for multiline status messages even with navigation bars
         // or a different output aspect ratio. Keep HOME centred when it fits.
         ScrollView page = new ScrollView(this);
         page.setFillViewport(true);

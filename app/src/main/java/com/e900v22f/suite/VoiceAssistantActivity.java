@@ -288,10 +288,6 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
                     if (BootReceiver.launch(this, BootReceiver.GENTV)) finish();
                     else stage.show(phrase, "GenTV 暂时无法打开", true);
                     return;
-                case UPDATE:
-                    // No URI, package, install flag or extras from speech may reach the updater.
-                    launch(new Intent(this, UpdateActivity.class));
-                    return;
                 case SETTINGS: settings(Settings.ACTION_SETTINGS); return;
                 case WIFI: settings(Settings.ACTION_WIFI_SETTINGS); return;
                 case BLUETOOTH:

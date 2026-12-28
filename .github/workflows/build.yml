@@ -32,11 +32,11 @@ jobs:
           set -euo pipefail
           # Versions 14 and 15 were used by local 8188 validation builds.
           build=$((GITHUB_RUN_NUMBER + 3))
-          test "$build" -ge 16
+          test "$build" -ge 20
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "SUITE_BUILD=$build" >> "$GITHUB_ENV"
           echo "TOOLS=$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_ENV"
-          mkdir -p dist work/firmware work/classes
+          mkdir -p dist work/firmware
 
       - uses: actions/setup-java@v4
         with:
@@ -45,11 +45,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.5'
-          cache: false
-
       - name: Verify host tools and test dependencies
         run: |
           set -euo pipefail
@@ -57,22 +52,9 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-34' 'build-tools;34.0.0'
           fi
           command -v e2fsck debugfs openssl
-          curl -fsSL --retry 4 -o work/json.jar https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
-          echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  work/json.jar' | sha256sum -c -
 
-      - name: Run settings, remote, update and Recovery regression tests
-        run: |
-          set -euo pipefail
-          python -m unittest discover -s scripts -p 'test_*.py' -v
-          src=app/src/main/java/com/e900v22f/suite
-          javac --release 8 -encoding UTF-8 -cp work/json.jar -d work/classes "$src"/{VoiceCommand,VoiceAppMatch,VoiceText,Dictation,FirmwareIdentity,UpdateManifest,UpdateTransfer,OtaPreflight}.java tests/*.java
-          for test in VoiceCommandTest VoiceTextTest FirmwareIdentityTest UpdateTransferTest; do
-            java -cp work/classes:work/json.jar "com.e900v22f.suite.$test"
-          done
-          cd recovery
-          go test -count=1 -v ./...
-          GOOS=linux GOARCH=arm GOARM=7,softfloat CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -buildid=' -o ../work/update-binary .
-          file ../work/update-binary
+      - name: Run settings, voice, image and release regression tests
+        run: bash scripts/check_suite.sh
 
       - name: Build GenTV and Suite from source
         run: |
@@ -112,28 +94,11 @@ jobs:
           python -u scripts/build_8188.py --base work/base.img --suite dist/E900V22FSuite.apk --gentv dist/GenTV.apk \
             --tools "$TOOLS" --work work/firmware --output dist --build "$SUITE_BUILD"
 
-      - name: Produce the signed full OTA and GitHub release index
-        env:
-          OTA: ${{ secrets.E900_OTA_PK8_B64 }}
-          FEED: ${{ secrets.E900_FEED_PK8_B64 }}
+      - name: Verify the USB-only release and generate GitHub notes
         run: |
           set -euo pipefail
-          umask 077
-          keys=$(mktemp -d)
-          trap 'rm -f "$keys/ota.pk8" "$keys/feed.pk8"; rmdir "$keys"' EXIT
-          printf %s "$OTA" | base64 -d > "$keys/ota.pk8"
-          printf %s "$FEED" | base64 -d > "$keys/feed.pk8"
-          unset OTA FEED
-          python -u scripts/build_ota.py --work work/firmware --updater work/update-binary --build "$SUITE_BUILD" --key "$keys/ota.pk8"
-          python scripts/release.py --build "$SUITE_BUILD" --commit "$GITHUB_SHA" --key "$keys/feed.pk8" --notes work/release-notes.md
-
-      - name: Verify the client, signed upgrade and simulated userdata preservation
-        run: |
-          set -euo pipefail
+          python scripts/release.py --build "$SUITE_BUILD" --commit "$GITHUB_SHA" --notes work/release-notes.md
           (cd dist && sha256sum -c SHA256SUMS.txt)
-          java -cp work/classes:work/json.jar com.e900v22f.suite.OtaPreflightTest dist "$SUITE_BUILD"
-          export E900_TEST_OTA="$PWD/dist/E900V22F-Suite-OTA.zip"
-          (cd recovery && go test -count=1 -v ./...)
 
       - name: Save filesystem check logs
         if: always()
@@ -155,8 +120,12 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+  settings:
+    if: github.ref == 'refs/heads/main' && github.repository == '1823774778/E900V22F'
+    uses: ./.github/workflows/settings-preview.yml
+
   publish:
-    needs: build
+    needs: [build, settings]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -174,6 +143,8 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS.txt)
+          printf '%s\n' CHANGELOG.md E900V22F-Suite-USB.img E900V22FSuite.apk GenTV-Licenses.zip GenTV.apk SHA256SUMS.txt boot-contract.json | sort > allowed
+          find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff -u allowed -
           tag="suite-build-$SUITE_BUILD"
           test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
           if gh release view "$tag" --json isDraft,targetCommitish > status.json 2>/dev/null; then

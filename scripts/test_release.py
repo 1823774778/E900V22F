@@ -1,0 +1,82 @@
+"""Exercise the published file set independently of the gigabyte-scale image build."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+import zipfile
+from unittest.mock import patch
+
+from build_8188 import check_settings
+from fh8188 import contract, media, recovery
+import release
+
+
+class UsbReleaseTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.dist = self.root / 'dist'
+        self.dist.mkdir()
+        for name in (release.USB, 'GenTV.apk', 'E900V22FSuite.apk'):
+            (self.dist/name).write_bytes(name.encode('ascii'))
+        self.commit = '1' * 40
+        self.report = dict(build=20, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
+                           recovery_sha256=recovery.RELEASE_SHA256, online_ota=False,
+                           image_checks=dict(readable_ota_identity=contract.MARKER, identity_matches_build_prop=True),
+                           sha256=media.sha256(self.dist/release.USB),
+                           suite_sha256=media.sha256(self.dist/'E900V22FSuite.apk'),
+                           gentv_sha256=media.sha256(self.dist/'GenTV.apk'))
+        self.notes = self.root/'notes.md'
+
+    def publish(self):
+        (self.dist/'boot-contract.json').write_text(json.dumps(self.report), encoding='utf8')
+        release.publish(self.dist, 20, self.commit, self.notes, release.ROOT/'gentv')
+
+    def test_only_usb_apks_and_documentation(self):
+        self.publish()
+        expected = {'GenTV.apk', 'E900V22FSuite.apk', 'E900V22F-Suite-USB.img', 'boot-contract.json',
+                    'CHANGELOG.md', 'GenTV-Licenses.zip'}
+        self.assertEqual({p.name for p in self.dist.iterdir()}, expected | {'SHA256SUMS.txt'})
+        self.assertEqual((self.dist/'SHA256SUMS.txt').read_text().splitlines(),
+                         [media.sha256(self.dist/name) + '  ' + name for name in sorted(expected)])
+        notes = self.notes.read_text(encoding='utf8')
+        self.assertIn('停止在线 OTA', notes)
+        self.assertIn(self.commit, notes)
+
+    def test_block_old_feed_or_installation_package_in_staging(self):
+        for filename in ('latest.json', 'latest.json.sig', 'E900V22F-Suite-OTA.zip'):
+            with self.subTest(name=filename):
+                (self.dist/filename).write_bytes(b'old')
+                with self.assertRaisesRegex(ValueError, 'unexpected release files'):
+                    self.publish()
+                (self.dist/filename).unlink()
+
+    def test_block_mismatched_or_ambiguous_image(self):
+        for fields in ({'online_ota': True}, {'online_ota': 0}, {'build': 19}, {'suite_sha256': '0'*64},
+                       {'sha256': '1'*64}, {'image_checks': {}}):
+            with self.subTest(fields=fields), patch.dict(self.report, fields), self.assertRaises(ValueError):
+                self.publish()
+        del self.report['online_ota']
+        with self.assertRaises(ValueError):
+            self.publish()
+
+    def test_apk_and_privapp_policy(self):
+        path = release.ROOT/'rootfs/privapp-permissions-e900-suite.xml'
+        self.assertEqual({p.get('name') for p in ET.parse(path).iter('permission')},
+                         {'android.permission.WRITE_SECURE_SETTINGS', 'android.permission.PACKAGE_USAGE_STATS'})
+        app = self.root/'suite.apk'
+        for manifest, name, data in [(b'android.settings.SYSTEM_UPDATE_SETTINGS', 'classes.dex', b''),
+                                     (b'android.permission.RECOVERY', 'classes.dex', b''),
+                                     (b'', 'classes2.dex', b'Landroid/os/RecoverySystem;'),
+                                     (b'', 'assets/ota/release-public.der', b''),
+                                     (b'', 'lib/x86/libvosk.so', b'')]:
+            with self.subTest(entry=name), zipfile.ZipFile(app, 'w') as archive:
+                archive.writestr(name, data)
+            with patch('build_8188.subprocess.check_output', return_value=manifest), self.assertRaises(ValueError):
+                check_settings('aapt', app)
+
+
+if __name__ == '__main__':
+    unittest.main()

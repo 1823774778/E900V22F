@@ -1,9 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
-    <uses-permission android:name="android.permission.INTERNET"/>
-    <uses-permission android:name="android.permission.RECOVERY"/>
-    <uses-permission android:name="android.permission.REBOOT"/>
-    <uses-permission android:name="android.permission.ACCESS_CACHE_FILESYSTEM"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
@@ -23,7 +19,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
-    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
+    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:banner="@drawable/settings_banner"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:hardwareAccelerated="true" android:usesCleartextTraffic="false" android:allowBackup="false">
         <activity android:name=".HomeActivity" android:exported="true" android:directBootAware="true"
@@ -36,8 +32,6 @@
         </activity>
         <activity android:name=".HomeDispatchActivity" android:exported="true" android:noHistory="true"
             android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay"/>
-        <activity android:name=".UpdateActivity" android:exported="false" android:launchMode="singleTop"
-            android:configChanges="keyboard|keyboardHidden|navigation" android:screenOrientation="landscape"/>
         <activity android:name=".SettingsActivity" android:exported="true" android:launchMode="singleTop"
             android:configChanges="keyboard|keyboardHidden|navigation" android:screenOrientation="landscape">
             <intent-filter>
@@ -56,7 +50,6 @@
                 <action android:name="android.settings.APPLICATION_SETTINGS"/>
                 <action android:name="android.settings.MANAGE_APPLICATIONS_SETTINGS"/>
                 <action android:name="android.settings.DEVICE_INFO_SETTINGS"/>
-                <action android:name="android.settings.SYSTEM_UPDATE_SETTINGS"/>
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
             <intent-filter android:priority="999">

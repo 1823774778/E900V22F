@@ -55,7 +55,7 @@ final class LocationAccess {
                 new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))) return;
         boolean provider = supportedMode(host) != Settings.Secure.LOCATION_MODE_OFF;
         String status = on ? "已开启" : "已关闭";
-        host.row("位置信息", status + (provider ? "  ·  用于扫描附近的无线设备" : "  ·  仅控制扫描，未检测到定位服务"),
+        host.toggle("位置信息", status + (provider ? "  ·  用于扫描附近的无线设备" : "  ·  仅控制扫描，未检测到定位服务"), on,
                 () -> change(host, !scanEnabled(host), null));
     }
 

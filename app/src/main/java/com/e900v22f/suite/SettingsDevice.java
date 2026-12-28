@@ -94,10 +94,9 @@ final class SettingsDevice {
                     host.tip(item.equals(SystemRoutes.resolvedHome(host)) ? "已设为默认桌面" : "桌面选择未生效");
                     host.refresh();
                 }) : () -> open(item);
-                try { host.iconRow(title, details, pm.getApplicationIcon(pkg), action); }
-                catch (PackageManager.NameNotFoundException ignored) { }
+                host.iconRow(title, details, pkg, action);
             }
-            if (options.isEmpty()) host.row("暂无可用桌面", "返回上一级", host::backToRail);
+            if (options.isEmpty()) host.row("暂无可用桌面", "返回上一级", host::backOneLevel);
         });
     }
 
@@ -149,6 +148,9 @@ final class SettingsDevice {
     }
 
     void media() {
+        AudioManager audio = host.getSystemService(AudioManager.class);
+        if (audio != null) audioRows(audio);
+        else host.row("媒体音量", "设备未提供音频服务", null);
         Display display = host.getWindowManager().getDefaultDisplay();
         String mode = mode(display.getMode());
         host.row("当前显示模式", mode, () -> {
@@ -158,13 +160,14 @@ final class SettingsDevice {
         });
         host.routeRow("分辨率设置", "使用系统支持的输出模式", SystemRoutes.fh(host, "RESOLUTION"));
         host.routeRow("画面设置", "打开设备自带的显示选项", SystemRoutes.fh(host, "DISPLAY"), new Intent(Settings.ACTION_DISPLAY_SETTINGS));
-        AudioManager audio = host.getSystemService(AudioManager.class);
-        if (audio == null) return;
+    }
+
+    private void audioRows(AudioManager audio) {
         if (SystemRoutes.adjustableVolume(host)) {
             int current = audio.getStreamVolume(MUSIC), max = audio.getStreamMaxVolume(MUSIC);
             boolean muted = audio.isStreamMute(MUSIC) || current == 0;
-            host.row("媒体音量", current + " / " + max + (muted ? "  ·  已静音" : ""), () -> volume(audio));
-            host.row(muted ? "取消静音" : "静音", muted ? "恢复媒体声音" : "仅关闭媒体声音", () -> {
+            host.meter("媒体音量", current + " / " + max + (muted ? "  ·  已静音" : ""), current, max, () -> volume(audio));
+            host.toggle("静音", muted ? "已静音  ·  按确定恢复声音" : "关闭媒体声音，保留原有音量", muted, () -> {
                 audio.adjustStreamVolume(MUSIC, muted ? AudioManager.ADJUST_UNMUTE : AudioManager.ADJUST_MUTE, 0);
                 if (muted && audio.getStreamVolume(MUSIC) == 0) audio.setStreamVolume(MUSIC, Math.max(1, max / 4), 0);
                 if (audio.isStreamMute(MUSIC) == muted) host.tip("设备未切换静音状态");
@@ -195,16 +198,19 @@ final class SettingsDevice {
     private void volume(AudioManager audio) {
         LinearLayout panel = host.ui.box(true);
         SettingsUi.Modal d = host.ui.dialog("媒体音量", panel);
-        TextView current = host.ui.text("", 19, CYAN, false);
+        TextView current = host.ui.text("", 26, CYAN, true);
         panel.addView(current, -1, host.px(45));
         SeekBar level = new SeekBar(host);
+        android.content.res.ColorStateList accent = android.content.res.ColorStateList.valueOf(CYAN);
+        level.setProgressTintList(accent);
+        level.setThumbTintList(accent);
         level.setMax(audio.getStreamMaxVolume(MUSIC));
         level.setMin(audio.getStreamMinVolume(MUSIC));
         level.setProgress(audio.getStreamVolume(MUSIC));
         level.setKeyProgressIncrement(1);
         level.setFocusable(true);
         level.setFocusableInTouchMode(true);
-        Runnable update = () -> current.setText(level.getProgress() + " / " + level.getMax() + "     左右调整，确定保存，返回取消");
+        Runnable update = () -> current.setText(level.getProgress() + " / " + level.getMax());
         update.run();
         level.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar view, int progress, boolean user) { update.run(); }
@@ -212,7 +218,8 @@ final class SettingsDevice {
             @Override public void onStopTrackingTouch(SeekBar view) { }
         });
         panel.addView(level, -1, host.px(52));
-        TextView save = host.ui.action("保存", () -> {
+        panel.addView(host.ui.description("左右调整音量，按确定保存，按返回取消。"), -1, -2);
+        TextView save = host.ui.action("保存音量", () -> {
             int value = level.getProgress();
             audio.setStreamVolume(MUSIC, value, 0);
             if (audio.getStreamVolume(MUSIC) != value) host.tip("设备限制了音量，已读取实际值");
@@ -228,24 +235,18 @@ final class SettingsDevice {
             return d.confirm(event, save);
         });
         host.ui.open(d);
-        level.requestFocus();
-    }
-
-    private void updateRow() {
-        host.row("系统更新", "检查在线更新、查看版本和安装条件",
-                () -> host.launch(new Intent(host, UpdateActivity.class)));
+        save.requestFocus();
     }
 
     void system() {
-        updateRow();
-        host.row("存储与内存", storageSummary(), this::storage);
+        storageRow("存储与内存", this::storage);
         if (SystemRoutes.secure(host) && !AccessibilityAccess.installed(host).isEmpty())
             host.row("无障碍服务", "管理遥控按键与已安装的辅助服务", this::accessibility);
         else host.routeRow("无障碍服务", "管理已安装的辅助服务", new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         host.routeRow("使用情况访问权限", "在系统中管理应用使用记录的访问权限", new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
         host.routeRow("通知使用权", "在系统中管理通知监听权限", new Intent(SystemRoutes.NOTIFICATION));
         LocationAccess.row(host);
-        host.row("日期与时间", DateFormat.getDateFormat(host).format(new Date()) + "  ·  " + TimeZone.getDefault().getDisplayName(), this::date);
+        host.row("日期与时间", DateFormat.format("yyyy年M月d日", new Date()) + "  ·  " + TimeZone.getDefault().getDisplayName(Locale.CHINA), this::date);
         InputMethodManager input = host.getSystemService(InputMethodManager.class);
         if (input != null) {
             List<InputMethodInfo> list = input.getEnabledInputMethodList();
@@ -279,7 +280,7 @@ final class SettingsDevice {
                 String title = action + "「" + label + "」";
                 String notice = item.packageName + "\n" + (enabled ? "关闭后，该服务提供的辅助操作将停止。" :
                         "无障碍服务可能读取屏幕内容、接收按键或控制操作。仅为你信任的应用启用此权限。");
-                host.row(label, (enabled ? "已启用" : "未启用") + "  ·  " + host.label(item.packageName), () ->
+                host.toggle(label, (enabled ? "已启用" : "未启用") + "  ·  " + host.label(item.packageName), enabled, () ->
                         host.confirm(title, notice, action, () -> {
                             if (!AccessibilityAccess.set(host, target, !enabled)) host.tip("系统未接受这项修改");
                             else if (target.equals(new ComponentName(host, VoiceKeyService.class))) BootReceiver.keysConfigured(host);
@@ -293,11 +294,11 @@ final class SettingsDevice {
     void date() {
         host.push("日期与时间", () -> {
             Date now = new Date();
-            host.row("本地时间", DateFormat.getDateFormat(host).format(now) + "   " + DateFormat.getTimeFormat(host).format(now)
+            host.row("本地时间", DateFormat.format("yyyy年M月d日", now) + "   " + DateFormat.getTimeFormat(host).format(now)
                     + "  ·  " + TimeZone.getDefault().getID(), null);
             if (SystemRoutes.secure(host)) {
                 int auto = Settings.Global.getInt(resolver, Settings.Global.AUTO_TIME, 1);
-                host.row("自动设置时间", auto == 1 ? "已开启" : "已关闭", () -> {
+                host.toggle("自动设置时间", auto == 1 ? "已开启" : "已关闭", auto == 1, () -> {
                     if (!Settings.Global.putInt(resolver, Settings.Global.AUTO_TIME, 1 - auto)
                             || Settings.Global.getInt(resolver, Settings.Global.AUTO_TIME, auto) == auto) host.tip("系统未更改自动时间");
                     host.refresh();
@@ -305,7 +306,7 @@ final class SettingsDevice {
             }
             if (Settings.System.canWrite(host)) {
                 boolean twentyFour = DateFormat.is24HourFormat(host);
-                host.row("时钟格式", twentyFour ? "24 小时制" : "12 小时制", () -> {
+                host.toggle("24 小时制", twentyFour ? "已开启" : "使用 12 小时制", twentyFour, () -> {
                     if (!Settings.System.putString(resolver, Settings.System.TIME_12_24, twentyFour ? "12" : "24")) host.tip("系统未接受时钟格式");
                     host.refresh();
                 });
@@ -315,19 +316,22 @@ final class SettingsDevice {
     }
 
     private String bytes(long count) { return Formatter.formatShortFileSize(host, count); }
-    private String storageSummary() {
+    private void storageRow(String title, Runnable action) {
         StatFs disk = new StatFs(Environment.getDataDirectory().getAbsolutePath());
-        return "可用 " + bytes(disk.getAvailableBytes()) + "  /  共 " + bytes(disk.getTotalBytes());
+        long available = disk.getAvailableBytes(), total = disk.getTotalBytes();
+        host.meter(title, "已用 " + bytes(total - available) + "  /  共 " + bytes(total) + "  ·  可用 " + bytes(available),
+                total - available, total, action);
     }
 
     void storage() {
         host.push("存储与内存", () -> {
-            host.row("内部存储", storageSummary(), null);
+            storageRow("内部存储", null);
             ActivityManager activity = host.getSystemService(ActivityManager.class);
             if (activity != null) {
                 ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
                 activity.getMemoryInfo(memory);
-                host.row("运行内存", "可用 " + bytes(memory.availMem) + "  /  共 " + bytes(memory.totalMem), null);
+                host.meter("运行内存", "已用 " + bytes(memory.totalMem - memory.availMem) + "  /  共 " + bytes(memory.totalMem)
+                        + "  ·  可用 " + bytes(memory.availMem), memory.totalMem - memory.availMem, memory.totalMem, null);
             }
             host.routeRow("管理存储空间", "打开设备自带的空间管理工具", SystemRoutes.fh(host, "SPACEMANAGER"), new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS));
             host.row("刷新", "重新读取存储和运行内存", host::refresh);
@@ -335,18 +339,18 @@ final class SettingsDevice {
     }
 
     void about() {
-        updateRow();
         host.row("设备型号", Build.MANUFACTURER + "  ·  " + Build.MODEL, () -> host.info("设备信息",
                 "型号  " + Build.MODEL + "\n设备  " + Build.DEVICE + "\n主板  " + Build.BOARD + "\n硬件  " + Build.HARDWARE + "\n\n" + Build.FINGERPRINT));
         host.routeRow("系统信息", "查看厂商提供的硬件和版本信息", SystemRoutes.fh(host, "INFORMATION"));
         host.row("Android 版本", Build.VERSION.RELEASE + "  ·  API " + Build.VERSION.SDK_INT, null);
-        host.row("固件版本", Build.DISPLAY, null);
+        long version = host.ui.firmware();
+        host.row("固件版本", (version > 0 ? "构建 " + version + "  ·  " : "") + Build.DISPLAY, null);
         if (!TextUtils.isEmpty(Build.VERSION.SECURITY_PATCH)) host.row("安全补丁", Build.VERSION.SECURITY_PATCH, null);
         host.row("设置与语音助手", host.version(host.getPackageName()), null);
         if (SystemRoutes.available(host, BootReceiver.GENTV)) host.row("GenTV 桌面", host.version(GEN), () -> host.appDetails(GEN));
         long minutes = SystemClock.elapsedRealtime() / 60000;
         host.row("运行时间", minutes / 60 + " 小时 " + minutes % 60 + " 分钟", null);
         host.row("启动与按键记录", "仅保存在本机的最近 24 条事件", () -> host.info("启动与按键记录", BootTrace.read(host)));
-        host.row("许可与隐私", "离线识别和开源组件", () -> host.info("许可与隐私", "语音识别在本机完成，不保存或上传录音。按键测试不上传数据。手动检查系统更新时会连接 GitHub，下载清单和你选择的固件。\n\nVosk 语音识别组件  ·  Apache License 2.0\nJNA  ·  Apache License 2.0 / LGPL 2.1"));
+        host.row("许可与隐私", "离线识别和开源组件", () -> host.info("许可与隐私", "语音识别在本机完成，不保存或上传录音。按键测试不上传数据。\n\nVosk 语音识别组件  ·  Apache License 2.0\nJNA  ·  Apache License 2.0 / LGPL 2.1"));
     }
 }

@@ -23,7 +23,6 @@ public class BootReceiver extends BroadcastReceiver {
         if (!unlocked(c)) return;
         SystemRoutes.publish(c);
         if (!SystemRoutes.system(c.getApplicationInfo())) return;
-        if (boot) UpdateActivity.afterBoot(c);
         // Provision only once on the box. A service explicitly turned off stays off across reboots.
         SharedPreferences prefs = c.getSharedPreferences("first-start", Context.MODE_PRIVATE);
         ComponentName service = new ComponentName(c, VoiceKeyService.class);
