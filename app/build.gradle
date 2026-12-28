@@ -8,7 +8,7 @@ android {
         targetSdk 34
         versionCode = Integer.parseInt(System.getenv('SUITE_BUILD') ?: '19')
         versionName '1.4.1'
-        ndk { abiFilters 'armeabi-v7a' }
+        ndk { abiFilters (project.hasProperty('tvPreview') ? 'x86' : 'armeabi-v7a') }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
