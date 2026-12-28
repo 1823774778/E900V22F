@@ -17,7 +17,6 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.view.InputDevice;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -36,8 +35,7 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
     private static final int CONNECT = 1, DISCOVER = 2, READ = 3, SUBSCRIBE = 4, COMMAND = 5;
     private static final int OK = BluetoothGatt.GATT_SUCCESS;
     private final ArrayBlockingQueue<Reply> responses = new ArrayBlockingQueue<>(8);
-    private final ArrayBlockingQueue<byte[]> reports = new ArrayBlockingQueue<>(120);
-    private final RemoteFrames frames = new RemoteFrames();
+    private final RemoteAudio receiver = new RemoteAudio();
     private final Context context;
     private final BooleanSupplier cancelled;
     private final AppOpsManager ops;
@@ -45,9 +43,8 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
     private BluetoothGatt connection;
     private BluetoothGattCharacteristic command;
     private volatile BluetoothGattCharacteristic stream;
-    private volatile boolean receiving, disconnected, overrun, commandPending;
-    private boolean requested, recording, decoderReady;
-    private int corrupt, received;
+    private volatile boolean receiving, disconnected, commandPending;
+    private boolean requested, recording;
     private long deadline, nextPermissionCheck;
     private String problem = "蓝牙语音连接未建立";
 
@@ -94,9 +91,6 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
         BluetoothDevice peer = peer();
         if (peer == null) { problem = "没有唯一匹配的已配对语音遥控器"; return false; }
         if (cancelled.getAsBoolean() || !allowed()) return false;
-        // Keep the decoder off the key dispatch thread, including first library load.
-        RemoteDecoder.reset();
-        decoderReady = true;
         deadline = SystemClock.elapsedRealtime() + 4500;
         connection = peer.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE);
         if (connection == null || !await(CONNECT, null, 2000)) return false;
@@ -117,6 +111,7 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
                 != AppOpsManager.MODE_ALLOWED) throw new SecurityException("recording denied");
         recording = true;
         if (cancelled.getAsBoolean() || !allowed()) return false;
+        receiver.start();
         receiving = true;
         problem = "遥控器未响应开麦指令";
         commandPending = true;
@@ -182,28 +177,14 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
             if (!allowed()) return -1;
             nextPermissionCheck = now + 200;
         }
-        try {
-            byte[] value = reports.poll(18, TimeUnit.MILLISECONDS);
-            if (value == null) return 0;
-            byte[] frame = frames.offer(value);
-            Arrays.fill(value, (byte)0);
-            if (frame == null) return 0;
-            int status = RemoteDecoder.decode(frame, pcm);
-            Arrays.fill(frame, (byte)0);
-            if (status != 1) {
-                corrupt++;
-                if (received == 0) return corrupt > 15 ? -1 : 0;
-                if (status < 0) return -1;
-            } else received++;
-            return 320;
-        } catch (InterruptedException e) { Thread.currentThread().interrupt(); return -1; }
+        return receiver.read(pcm);
     }
 
-    @Override public boolean damaged() { return overrun || frames.dropped > 0 || corrupt > 0 || disconnected; }
+    @Override public boolean damaged() { return receiver.damaged() || disconnected; }
     String status() {
-        if (received > 0) return "已解码 " + received + " 帧" + (damaged() ? "，传输有中断" : "");
+        if (receiver.received() > 0) return "已解码 " + receiver.received() + " 帧" + (damaged() ? "，传输有中断" : "");
         if (disconnected) return "蓝牙语音连接已断开";
-        return corrupt > 0 || frames.dropped > 0 ? "语音帧不完整或格式不匹配" : problem;
+        return receiver.damaged() ? "语音帧不完整或格式不匹配" : problem;
     }
 
     @Override public void close() {
@@ -237,10 +218,7 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
             try { ops.finishOp(AppOpsManager.OPSTR_RECORD_AUDIO, Process.myUid(), context.getPackageName()); }
             catch (RuntimeException ignored) { }
         }
-        if (decoderReady) RemoteDecoder.reset();
-        frames.clear();
-        byte[] data;
-        while ((data = reports.poll()) != null) Arrays.fill(data, (byte)0);
+        receiver.close();
     }
 
     private static final class Reply {
@@ -270,7 +248,6 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
     }
     @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
         if (!receiving || c != stream) return;
-        byte[] data = c.getValue();
-        if (data == null || data.length != 20 || !reports.offer(data.clone())) overrun = true;
+        receiver.offer(c.getValue());
     }
 }

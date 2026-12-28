@@ -9,6 +9,8 @@ import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 
+import java.util.Arrays;
+
 /** Runs only in the test APK, with two Android HID fixtures connected by voice-preview.py. */
 public final class RemoteTest extends Instrumentation {
     @Override public void onCreate(Bundle arguments) {
@@ -38,6 +40,41 @@ public final class RemoteTest extends Instrumentation {
         return result;
     }
 
+    private static final class Take implements VoiceSignal.Source, VoiceSignal.Sink {
+        final RemoteAudio audio = new RemoteAudio();
+        long time;
+        int voice, level;
+        boolean closed, damaged;
+        public boolean open() {
+            audio.start();
+            for (String hex : new String[]{"b04e00003ef5e2471e90aff1858056244d553e54",
+                    "b04e01005f272620baed0fd15a8e2d607315fe80", "b04e0200c6464611c5fa49551d00010000000000"}) {
+                byte[] part = bytes(hex);
+                audio.offer(part);
+                Arrays.fill(part, (byte) 0);  // The Bluetooth stack can reuse callback storage.
+            }
+            return true;
+        }
+        public String label() { return "CMCC"; }
+        public int read(short[] pcm) {
+            time += 7;
+            return time <= 21 ? audio.read(pcm) : -1;
+        }
+        public boolean damaged() { return audio.damaged(); }
+        public void close() { audio.close(); closed = true; }
+        public boolean stopped() { return false; }
+        public boolean finished() { return false; }
+        public boolean hasAudio() { return voice != 0; }
+        public void interrupted() { damaged = true; }
+        public void listening(String label) { require("CMCC".equals(label), "wrong mic label"); }
+        public void append(short[] pcm, int count) {
+            if (count == 3200) return;
+            require(count == 320, "wrong PCM block size");
+            for (short sample : pcm) if (sample != 0) voice++;
+        }
+        public void level(float value) { if (value > 0) level++; }
+    }
+
     private void receiver() {
         // One public 20 ms receiver compatibility vector from 10RemoteHub issue 34,
         // v1/crates/core/src/protocols.rs. Only the frame data is used here.
@@ -54,6 +91,18 @@ public final class RemoteTest extends Instrumentation {
         for (short value : samples) peak = Math.max(peak, Math.abs((int) value));
         require(peak > 0, "receiver returned only silence");
         RemoteDecoder.reset();
+        Take take = new Take();
+        require(VoiceSignal.receive(take, take, 9, true, () -> take.time), "no CMCC audio");
+        require(take.closed && take.hasAudio() && take.level == 1 && take.audio.received() == 1,
+                "lost samples between Bluetooth and recognition");
+        require(take.damaged && !take.audio.damaged(), "short audio may not execute commands");
+        take.audio.offer(new byte[20]);
+        require(take.audio.read(samples) == 0, "callback accepted after close");
+        try (RemoteAudio loss = new RemoteAudio()) {
+            loss.start();
+            for (int i = 0; i <= 120; ++i) loss.offer(new byte[20]);
+            require(loss.damaged(), "overrun not reported");
+        }
         Log.i("E900RemoteTest", "G.722.1 receiver produced 320 PCM samples");
     }
 

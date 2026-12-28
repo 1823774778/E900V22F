@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 
 PACKAGE = 'com.e900v22f.suite'
 OUT = Path('work/screens')
@@ -38,6 +39,39 @@ def focused(name):
     return any('mCurrentFocus=' in line and name in line for line in shell('dumpsys', 'window', 'windows').splitlines())
 
 
+def screenshot(name):
+    time.sleep(.65)  # Let the activity transition reach the display, not just the focus manager.
+    with (OUT / (name + '.png')).open('wb') as f:
+        subprocess.run(['adb', 'exec-out', 'screencap', '-p'], stdout=f, check=True, timeout=10)
+
+
+def tree():
+    shell('uiautomator', 'dump', '/sdcard/voice.xml')
+    return ET.fromstring(adb('exec-out', 'cat', '/sdcard/voice.xml'))
+
+
+def learn(hid):
+    shell('am', 'start', '-W', '-n', PACKAGE + '/.SettingsActivity', '-a', 'android.settings.BLUETOOTH_SETTINGS')
+    for _ in range(5):
+        nodes = tree()
+        if any(n.get('focused') == 'true' and n.get('content-desc', '').startswith('学习语音键')
+               for n in nodes.iter('node')):
+            break
+        shell('input', 'keyevent', 'DPAD_DOWN')
+    else:
+        raise AssertionError('learning row not reachable')
+    shell('input', 'keyevent', 'DPAD_CENTER')
+    time.sleep(.4)
+    press(hid, 1, 0x3e)
+    screenshot('voice-confirm')
+    content = '\n'.join(n.get('text', '') for n in tree().iter('node'))
+    assert all(x in content for x in ('使用此键唤醒语音助手', 'CMCC_Voice_Remote', '63')), content
+    assert 'capture source=' not in logs(), 'learning triggered microphone'
+    shell('input', 'keyevent', 'DPAD_RIGHT', 'DPAD_CENTER')
+    assert any('清除自定义按键' in n.get('content-desc', '') for n in tree().iter('node')), 'did not save binding'
+    print('Passed HID key learning with the global service enabled')
+
+
 def report(hid, n, cmd, **args):
     hid.stdin.write(json.dumps(dict(id=n, command=cmd, **args)) + '\n')
     hid.stdin.flush()
@@ -63,6 +97,7 @@ def run(hid):
     shell('settings', 'put', 'secure', 'enabled_accessibility_services', PACKAGE + '/.VoiceKeyService')
     shell('settings', 'put', 'secure', 'accessibility_enabled', '1')
     wait_for(lambda: 'voice_service  connected' in logs(), 'remote service was not bound')
+    learn(hid)
     shell('am', 'start', '-W', '-a', 'android.settings.SETTINGS', '-p', 'com.android.settings')
     wait_for(lambda: focused('com.android.settings/'), 'expected a different foreground app')
     press(hid, 2, 0x45)  # Desktop F12
@@ -73,10 +108,15 @@ def run(hid):
     wait_for(lambda: focused('VoiceAssistantActivity'), 'single press did not open assistant')
     wait_for(lambda: 'capture source=' in logs(), 'no capture attempt after releasing the mic button')
     assert logs().count('remote_key  KEYCODE_F5/63') == 1, logs()
-    with (OUT/'voice-button.png').open('wb') as f:
-        subprocess.run(['adb', 'exec-out', 'screencap', '-p'], stdout=f, check=True, timeout=10)
+    screenshot('voice-button')
     shell('input', 'keyevent', 'BACK')
     wait_for(lambda: 'capture closed' in logs(), 'back did not release microphone')
+    adb('logcat', '-c')
+    press(hid, 1, 0x3e)
+    wait_for(lambda: 'capture source=' in logs(), 'foreground mic key did not restart capture')
+    assert 'remote_key' not in logs(), 'global service should delegate to the foreground assistant'
+    shell('input', 'keyevent', 'BACK')
+    wait_for(lambda: 'capture closed' in logs(), 'foreground mic was not released')
     shell('input', 'keyevent', 'BACK')
     wait_for(lambda: not focused('VoiceAssistantActivity'), 'assistant did not finish')
     adb('logcat', '-c')
