@@ -94,8 +94,7 @@ final class SettingsDevice {
                     host.tip(item.equals(SystemRoutes.resolvedHome(host)) ? "已设为默认桌面" : "桌面选择未生效");
                     host.refresh();
                 }) : () -> open(item);
-                try { host.iconRow(title, details, pm.getApplicationIcon(pkg), action); }
-                catch (PackageManager.NameNotFoundException ignored) { }
+                host.iconRow(title, details, pkg, action);
             }
             if (options.isEmpty()) host.row("暂无可用桌面", "返回上一级", host::backOneLevel);
         });
@@ -167,7 +166,7 @@ final class SettingsDevice {
         if (SystemRoutes.adjustableVolume(host)) {
             int current = audio.getStreamVolume(MUSIC), max = audio.getStreamMaxVolume(MUSIC);
             boolean muted = audio.isStreamMute(MUSIC) || current == 0;
-            host.row("媒体音量", current + " / " + max + (muted ? "  ·  已静音" : ""), () -> volume(audio));
+            host.meter("媒体音量", current + " / " + max + (muted ? "  ·  已静音" : ""), current, max, () -> volume(audio));
             host.toggle("静音", muted ? "已静音  ·  按确定恢复声音" : "关闭媒体声音，保留原有音量", muted, () -> {
                 audio.adjustStreamVolume(MUSIC, muted ? AudioManager.ADJUST_UNMUTE : AudioManager.ADJUST_MUTE, 0);
                 if (muted && audio.getStreamVolume(MUSIC) == 0) audio.setStreamVolume(MUSIC, Math.max(1, max / 4), 0);
@@ -236,18 +235,18 @@ final class SettingsDevice {
             return d.confirm(event, save);
         });
         host.ui.open(d);
-        level.requestFocus();
+        save.requestFocus();
     }
 
     void system() {
-        host.row("存储与内存", storageSummary(), this::storage);
+        storageRow("存储与内存", this::storage);
         if (SystemRoutes.secure(host) && !AccessibilityAccess.installed(host).isEmpty())
             host.row("无障碍服务", "管理遥控按键与已安装的辅助服务", this::accessibility);
         else host.routeRow("无障碍服务", "管理已安装的辅助服务", new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         host.routeRow("使用情况访问权限", "在系统中管理应用使用记录的访问权限", new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
         host.routeRow("通知使用权", "在系统中管理通知监听权限", new Intent(SystemRoutes.NOTIFICATION));
         LocationAccess.row(host);
-        host.row("日期与时间", DateFormat.getDateFormat(host).format(new Date()) + "  ·  " + TimeZone.getDefault().getDisplayName(), this::date);
+        host.row("日期与时间", DateFormat.format("yyyy年M月d日", new Date()) + "  ·  " + TimeZone.getDefault().getDisplayName(Locale.CHINA), this::date);
         InputMethodManager input = host.getSystemService(InputMethodManager.class);
         if (input != null) {
             List<InputMethodInfo> list = input.getEnabledInputMethodList();
@@ -295,7 +294,7 @@ final class SettingsDevice {
     void date() {
         host.push("日期与时间", () -> {
             Date now = new Date();
-            host.row("本地时间", DateFormat.getDateFormat(host).format(now) + "   " + DateFormat.getTimeFormat(host).format(now)
+            host.row("本地时间", DateFormat.format("yyyy年M月d日", now) + "   " + DateFormat.getTimeFormat(host).format(now)
                     + "  ·  " + TimeZone.getDefault().getID(), null);
             if (SystemRoutes.secure(host)) {
                 int auto = Settings.Global.getInt(resolver, Settings.Global.AUTO_TIME, 1);
@@ -317,19 +316,22 @@ final class SettingsDevice {
     }
 
     private String bytes(long count) { return Formatter.formatShortFileSize(host, count); }
-    private String storageSummary() {
+    private void storageRow(String title, Runnable action) {
         StatFs disk = new StatFs(Environment.getDataDirectory().getAbsolutePath());
-        return "可用 " + bytes(disk.getAvailableBytes()) + "  /  共 " + bytes(disk.getTotalBytes());
+        long available = disk.getAvailableBytes(), total = disk.getTotalBytes();
+        host.meter(title, "已用 " + bytes(total - available) + "  /  共 " + bytes(total) + "  ·  可用 " + bytes(available),
+                total - available, total, action);
     }
 
     void storage() {
         host.push("存储与内存", () -> {
-            host.row("内部存储", storageSummary(), null);
+            storageRow("内部存储", null);
             ActivityManager activity = host.getSystemService(ActivityManager.class);
             if (activity != null) {
                 ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
                 activity.getMemoryInfo(memory);
-                host.row("运行内存", "可用 " + bytes(memory.availMem) + "  /  共 " + bytes(memory.totalMem), null);
+                host.meter("运行内存", "已用 " + bytes(memory.totalMem - memory.availMem) + "  /  共 " + bytes(memory.totalMem)
+                        + "  ·  可用 " + bytes(memory.availMem), memory.totalMem - memory.availMem, memory.totalMem, null);
             }
             host.routeRow("管理存储空间", "打开设备自带的空间管理工具", SystemRoutes.fh(host, "SPACEMANAGER"), new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS));
             host.row("刷新", "重新读取存储和运行内存", host::refresh);

@@ -3,13 +3,12 @@ package com.e900v22f.suite;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.drawable.Drawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.widget.ImageView;
 import android.widget.Toast;
 
 import java.util.ArrayDeque;
@@ -235,14 +234,19 @@ public final class SettingsActivity extends Activity {
 
     void row(String title, String detail, Runnable action) { row(title, detail, false, action); }
     void row(String title, String detail, boolean warning, Runnable action) {
-        rows.add(new SettingsUi.Row(title, detail, warning, null, null, action));
+        rows.add(new SettingsUi.Row(title, detail, warning, null, null, -1, action));
     }
-    void iconRow(String title, String detail, Drawable icon, Runnable action) {
-        rows.add(new SettingsUi.Row(title, detail, false, icon, null, action));
+    void iconRow(String title, String detail, String pkg, Runnable action) {
+        rows.add(new SettingsUi.Row(title, detail, false, pkg, null, -1, action));
     }
     void toggle(String title, String detail, boolean checked, Runnable action) {
-        rows.add(new SettingsUi.Row(title, detail, false, null, checked, action));
+        rows.add(new SettingsUi.Row(title, detail, false, null, checked, -1, action));
     }
+    void meter(String title, String detail, long used, long total, Runnable action) {
+        float fraction = total <= 0 ? -1 : Math.max(0, Math.min(1f, (float) used / total));
+        rows.add(new SettingsUi.Row(title, detail, false, null, null, fraction, action));
+    }
+    void bindIcon(ImageView view, String pkg) { apps.bindIcon(view, pkg); }
     boolean routeRow(String title, String detail, Intent... routes) {
         for (Intent request : routes) {
             if (request == null) continue;

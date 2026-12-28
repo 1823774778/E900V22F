@@ -7,7 +7,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
@@ -18,6 +17,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.AbsListView;
 import android.widget.BaseAdapter;
@@ -36,14 +36,14 @@ import static com.e900v22f.suite.SettingsActivity.*;
 /** TV layout in a 960 x 540 safe frame, with one shared back stack and in-window dialogs. */
 final class SettingsUi {
     enum Page {
-        NETWORK("网络连接", "有线网络与 Wi-Fi", "连接无线网络，查看网络状态与地址。", R.drawable.symbol_network, 0xff73d7ff),
-        MEDIA("显示与声音", "画面与音量", "调节媒体音量，查看音频输出和显示模式。", R.drawable.symbol_media, 0xff90beff),
-        REMOTE("遥控与蓝牙", "配件与按键", "配对蓝牙设备，测试遥控器或设置语音键。", R.drawable.symbol_remote, 0xffc0acff),
-        APPS("应用管理", "应用与权限", "查看已安装的应用、权限和空间占用。", R.drawable.symbol_apps, 0xff77e2c2),
-        HOME("桌面与屏保", "默认桌面与外观", "选择开机桌面，管理壁纸和屏幕保护。", R.drawable.symbol_home, 0xffffbe92),
-        VOICE("语音助手", "离线控制与听写", "用语音打开应用，听写中文、字母和数字。", R.drawable.symbol_voice, 0xffffa8ce),
-        SYSTEM("系统与权限", "存储、时间与位置", "管理存储、时间、位置信息与无障碍服务。", R.drawable.symbol_system, 0xff83e1ea),
-        ABOUT("关于设备", "型号与版本", "查看设备型号、固件版本和运行记录。", R.drawable.symbol_about, 0xffa8b9ff);
+        NETWORK("网络连接", "有线网络与 Wi-Fi", "连接 Wi-Fi 或有线网络，\n查看 IP 地址和联网状态。", R.drawable.symbol_network, 0xff73d7ff),
+        MEDIA("显示与声音", "画面与音量", "调整音量和画面，\n查看当前音频输出。", R.drawable.symbol_media, 0xff90beff),
+        REMOTE("遥控与蓝牙", "配件与按键", "配对蓝牙设备，\n测试按键或设置语音键。", R.drawable.symbol_remote, 0xffc0acff),
+        APPS("应用管理", "应用与权限", "管理已安装的应用，\n查看权限和空间占用。", R.drawable.symbol_apps, 0xff77e2c2),
+        HOME("桌面与屏保", "默认桌面与外观", "选择开机桌面，\n设置壁纸和屏幕保护。", R.drawable.symbol_home, 0xffffbe92),
+        VOICE("语音助手", "离线控制与听写", "用语音控制盒子，\n听写中文、字母和数字。", R.drawable.symbol_voice, 0xffffa8ce),
+        SYSTEM("系统与权限", "存储、时间与位置", "查看存储与时间，\n管理位置和无障碍服务。", R.drawable.symbol_system, 0xff83e1ea),
+        ABOUT("关于设备", "型号与版本", "查看设备型号、固件版本\n和本机运行记录。", R.drawable.symbol_about, 0xffa8b9ff);
         final String title, caption, description;
         final int symbol, accent;
         Page(String title, String caption, String description, int symbol, int accent) {
@@ -59,13 +59,15 @@ final class SettingsUi {
         final String title, detail;
         final Runnable action;
         final boolean warning;
-        final Drawable icon;
+        final String pkg;
+        final float fraction;
         final Boolean checked;
-        Row(String title, String detail, boolean warning, Drawable icon, Boolean checked, Runnable action) {
+        Row(String title, String detail, boolean warning, String pkg, Boolean checked, float fraction, Runnable action) {
             this.title = title;
             this.detail = detail;
             this.warning = warning;
-            this.icon = icon;
+            this.pkg = pkg;
+            this.fraction = fraction;
             this.checked = checked;
             this.action = action;
         }
@@ -79,6 +81,7 @@ final class SettingsUi {
     private final FrameLayout root, stage, details;
     private final SettingsOverview home;
     private final View scrim;
+    private final Twilight sky;
     private Modal modal;
     private final ListView list;
     private final TextView header, crumb, subtitle, position;
@@ -103,12 +106,14 @@ final class SettingsUi {
         window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         stage = new FrameLayout(host);
-        stage.addView(new Twilight(host), -1, -1);
+        sky = new Twilight(host);
+        stage.addView(sky, -1, -1);
         scrim = new View(host);
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0x7a0a1227, 0xb90a142b, 0xe70a142b}));
+                new int[]{0x500a1227, 0xb90a142b, 0xe70a142b}));
         stage.addView(scrim, -1, -1);
         root = new FrameLayout(host);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         stage.addView(root, new FrameLayout.LayoutParams(px(960), px(540), Gravity.CENTER));
         home = new SettingsOverview(host, this);
         root.addView(home, -1, -1);
@@ -219,6 +224,7 @@ final class SettingsUi {
         pressedRow = null;
         selected = 0;
         details.setVisibility(View.GONE);
+        sky.setDetail(false);
         scrim.setVisibility(View.GONE);
         items.clear();
         adapter.notifyDataSetChanged();
@@ -242,6 +248,7 @@ final class SettingsUi {
         int offset = old != null ? Math.max(0, old.getTop()) : Math.min(3, index) * (px(HEIGHT) + px(GAP));
         current = page;
         home.setVisibility(View.GONE);
+        sky.setDetail(true);
         scrim.setVisibility(View.VISIBLE);
         details.setVisibility(View.VISIBLE);
         if (!sameScreen) {
@@ -342,12 +349,13 @@ final class SettingsUi {
             cell.label.setText(row.title);
             cell.value.setText(row.detail);
             cell.warning = row.warning;
-            cell.icon.setImageDrawable(row.icon);
-            cell.icon.setVisibility(row.icon == null ? View.GONE : View.VISIBLE);
+            host.bindIcon(cell.icon, row.pkg);
+            cell.icon.setVisibility(row.pkg == null ? View.GONE : View.VISIBLE);
+            cell.meter.setVisibility(row.fraction < 0 ? View.GONE : View.VISIBLE);
+            cell.meter.fraction = row.fraction;
             cell.next.setVisibility(row.action == null || row.checked != null ? View.GONE : View.VISIBLE);
             cell.toggle.setVisibility(row.checked == null ? View.GONE : View.VISIBLE);
             cell.toggle.on = Boolean.TRUE.equals(row.checked);
-            cell.toggle.setContentDescription(cell.toggle.on ? "已开启" : "已关闭");
             cell.setActivated(list.hasFocus() && selected == index);
             cell.paintState();
             return cell;
@@ -358,6 +366,7 @@ final class SettingsUi {
         final TextView label, value;
         final ImageView icon, next;
         final ToggleMark toggle;
+        final Meter meter;
         boolean warning;
         Cell(Context context) {
             super(context);
@@ -379,10 +388,23 @@ final class SettingsUi {
             titles.addView(value, -1, px(22));
             titles.setPadding(0, 0, px(10), 0);
             addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+            meter = new Meter(context);
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(px(96), px(7));
+            mp.rightMargin = px(12);
+            addView(meter, mp);
             next = image(R.drawable.symbol_chevron, MIST);
             addView(next, px(18), px(18));
             toggle = new ToggleMark(context);
             addView(toggle, px(36), px(20));
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setSelected(isActivated());
+            if (toggle.getVisibility() == VISIBLE) {
+                info.setCheckable(true);
+                info.setChecked(toggle.on);
+            }
         }
 
         @Override public void setActivated(boolean active) {
@@ -397,6 +419,21 @@ final class SettingsUi {
             value.setTextColor(active ? SLATE : MIST);
             next.setColorFilter(active ? BLUE : MIST);
             toggle.invalidate();
+            meter.setActivated(active);
+            meter.invalidate();
+        }
+    }
+
+    private static final class Meter extends View {
+        private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float fraction;
+        Meter(Context context) { super(context); }
+        @Override protected void onDraw(Canvas canvas) {
+            float r = getHeight() / 2f;
+            pen.setColor(isActivated() ? 0xffcfddf1 : 0xff465977);
+            canvas.drawRoundRect(0, 0, getWidth(), getHeight(), r, r, pen);
+            pen.setColor(isActivated() ? BLUE : CYAN);
+            canvas.drawRoundRect(0, 0, getWidth() * fraction, getHeight(), r, r, pen);
         }
     }
 

@@ -44,13 +44,14 @@ final class SettingsOverview extends FrameLayout {
     private final TextView device;
     private final ImageView connection, bluetooth;
     private Page selected = Page.NETWORK;
-    private boolean queued;
+    private boolean queued, pending;
 
     SettingsOverview(SettingsActivity host, SettingsUi ui) {
         super(host);
         this.host = host;
         this.ui = ui;
         setClipChildren(false);
+        setLayoutDirection(LAYOUT_DIRECTION_LTR);
         LinearLayout top = ui.box(false);
         top.setGravity(Gravity.CENTER_VERTICAL);
         device = ui.text("", 15, 0xffdae7ff, true);
@@ -74,7 +75,13 @@ final class SettingsOverview extends FrameLayout {
         TextView title = ui.text("系统设置", 36, WHITE, true);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setLetterSpacing(.035f);
-        addView(title, at(47, 69, 390, 54));
+        ImageView mark = new ImageView(host);
+        mark.setImageResource(R.mipmap.ic_launcher);
+        mark.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        mark.setBackground(ui.color(0xffffffff, 0, 0, 12));
+        mark.setClipToOutline(true);
+        addView(mark, at(49, 76, 42, 42));
+        addView(title, at(104, 69, 390, 54));
         for (Page page : PAGES) {
             int i = page.ordinal();
             Tile card = new Tile(page);
@@ -94,8 +101,8 @@ final class SettingsOverview extends FrameLayout {
         hint(hints, "退出");
         addView(hints, at(49, 477, 600, 35));
         TextClock date = new TextClock(host);
-        date.setFormat12Hour("M月d日  EEEE");
-        date.setFormat24Hour("M月d日  EEEE");
+        date.setFormat12Hour("yyyy年M月d日");
+        date.setFormat24Hour("yyyy年M月d日");
         date.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         date.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(14));
         date.setTextColor(MIST);
@@ -122,7 +129,7 @@ final class SettingsOverview extends FrameLayout {
     }
 
     private void showDevice() {
-        device.setText(firmware > 0 ? "E900V22F    ·    构建 " + firmware : Build.MODEL + "    ·    Android " + Build.VERSION.RELEASE);
+        device.setText(firmware > 0 ? "E900V22F    ·    构建 " + firmware : "Android " + Build.VERSION.RELEASE);
     }
 
     long firmware() { return firmware; }
@@ -160,15 +167,18 @@ final class SettingsOverview extends FrameLayout {
 
     /** Coalesce connectivity broadcasts without moving focus or rebuilding the eight tiles. */
     void refresh() {
-        if (queued || io.isShutdown()) return;
+        if (io.isShutdown()) return;
+        if (queued) { pending = true; return; }
         queued = true;
         postDelayed(() -> {
-            queued = false;
-            if (io.isShutdown() || getVisibility() != VISIBLE) return;
+            pending = false;
+            if (io.isShutdown() || getVisibility() != VISIBLE) { queued = false; return; }
             io.execute(() -> {
                 Summary values = new Summary(host);
                 host.runOnUiThread(() -> {
                     if (io.isShutdown()) return;
+                    queued = false;
+                    if (pending && getVisibility() == VISIBLE) refresh();
                     for (Page page : PAGES) cards[page.ordinal()].summary(values.text[page.ordinal()]);
                     bluetooth.setVisibility(values.bluetoothOn ? VISIBLE : GONE);
                     connection.setVisibility(values.networkIcon != 0 ? VISIBLE : GONE);
@@ -252,6 +262,7 @@ final class SettingsOverview extends FrameLayout {
             paint(false);
         }
         void summary(String value) {
+            if (value.contentEquals(detail.getText()) && getContentDescription() != null) return;
             detail.setText(value);
             setContentDescription(page.title + "，" + value);
         }

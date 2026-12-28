@@ -11,7 +11,11 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PermissionInfo;
 import android.content.pm.ResolveInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
+import android.util.LruCache;
+import android.widget.ImageView;
 import android.net.Uri;
 import android.os.Process;
 import android.os.UserManager;
@@ -31,25 +35,62 @@ final class SettingsApps {
     private final SettingsActivity host;
     private final PackageManager pm;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    // Cache only small, display-sized thumbnails. A long list must not retain an APK's original drawables.
+    private final LruCache<String, Bitmap> icons = new LruCache<>(24);
     private List<Entry> installed;
     private boolean loading, requested;
     private int generation;
     private static final class Entry {
         final String pkg, title;
         final boolean system, enabled;
-        final Drawable icon;
         Entry(ApplicationInfo app, PackageManager pm) {
             pkg = app.packageName;
             system = SystemRoutes.system(app);
             enabled = app.enabled;
             title = app.loadLabel(pm).toString();
-            icon = app.loadIcon(pm);
         }
     }
 
     SettingsApps(SettingsActivity host) { this.host = host; pm = host.getPackageManager(); }
-    void resume() { if (requested && !loading) load(); }
-    void close() { generation++; io.shutdownNow(); }
+    void resume() {
+        if (requested && !loading) {
+            if (host.showing(SettingsUi.Page.APPS)) load();
+            else installed = null;
+        }
+    }
+    void close() { generation++; io.shutdownNow(); icons.evictAll(); }
+
+    private static final class Request { volatile boolean cancelled; }
+    void bindIcon(ImageView view, String pkg) {
+        Object old = view.getTag();
+        if (old instanceof Request) ((Request) old).cancelled = true;
+        view.setTag(null);
+        view.setImageDrawable(null);
+        if (pkg == null || io.isShutdown()) return;
+        Bitmap cached = icons.get(pkg);
+        if (cached != null) { view.setImageBitmap(cached); return; }
+        Request request = new Request();
+        view.setTag(request);
+        int size = Math.min(host.px(36), 144);
+        int token = generation;
+        io.execute(() -> {
+            if (request.cancelled) return;
+            try {
+                Drawable icon = pm.getApplicationIcon(pkg);
+                if (request.cancelled || Thread.currentThread().isInterrupted()) return;
+                Bitmap bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                icon.setBounds(0, 0, size, size);
+                icon.draw(new Canvas(bitmap));
+                host.runOnUiThread(() -> {
+                    if (token != generation || io.isShutdown()) return;
+                    icons.put(pkg, bitmap);
+                    if (view.getTag() == request) view.setImageBitmap(bitmap);
+                });
+            } catch (PackageManager.NameNotFoundException | RuntimeException unavailable) {
+                // Package disappeared or its resources are invalid. The label and action still work.
+            }
+        });
+    }
 
     void populate() {
         if (installed == null) load();
@@ -71,6 +112,7 @@ final class SettingsApps {
         requested = true;
         if (loading || io.isShutdown()) return;
         loading = true;
+        icons.evictAll();
         int token = ++generation;
         io.execute(() -> {
             List<Entry> result = new ArrayList<>();
@@ -108,7 +150,7 @@ final class SettingsApps {
                 if (user && entry.system) continue;
                 count++;
                 String type = !entry.enabled ? "已停用" : entry.system ? "系统" : "用户";
-                host.iconRow(entry.title, type + "  ·  " + entry.pkg, entry.icon, () -> details(entry.pkg));
+                host.iconRow(entry.title, type + "  ·  " + entry.pkg, entry.pkg, () -> details(entry.pkg));
             }
             if (count == 0) host.row("没有应用", "按确定重新读取", this::load);
         });
@@ -123,7 +165,7 @@ final class SettingsApps {
             }
             ApplicationInfo app = info.applicationInfo;
             String version = info.versionName == null ? "" : "版本 " + info.versionName + "  ·  ";
-            host.iconRow(host.label(pkg), version + pkg, app.loadIcon(pm), () -> host.info(host.label(pkg),
+            host.iconRow(host.label(pkg), version + pkg, pkg, () -> host.info(host.label(pkg),
                     pkg + "\n" + version + info.getLongVersionCode() + "\n" + (SystemRoutes.system(app) ? "系统应用" : "用户应用")
                             + (app.enabled ? "  ·  已启用" : "  ·  已停用") + "\n目标 API  " + app.targetSdkVersion));
             Intent open = launchIntent(pkg);

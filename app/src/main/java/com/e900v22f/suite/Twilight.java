@@ -15,6 +15,13 @@ import java.util.Random;
 /** Static landscape, recorded once. No bitmap decoding, per-frame paths, blur or animation. */
 final class Twilight extends View {
     private final Picture picture = new Picture();
+    private boolean detail;
+
+    void setDetail(boolean detail) {
+        if (this.detail == detail) return;
+        this.detail = detail;
+        invalidate();
+    }
 
     Twilight(Context context) {
         super(context);
@@ -27,6 +34,11 @@ final class Twilight extends View {
     @Override protected void onDraw(Canvas canvas) {
         canvas.save();
         canvas.scale(getWidth() / 960f, getHeight() / 540f);
+        if (detail) {
+            // Reframe the sunset over the left column, clear of the list and the page heading.
+            canvas.translate(960, 0);
+            canvas.scale(-1.12f, 1.12f);
+        }
         canvas.drawPicture(picture);
         canvas.restore();
     }
