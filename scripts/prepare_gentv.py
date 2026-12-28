@@ -38,7 +38,9 @@ def prepare(launcher, destination):
     }
 
 ''', '')
-    edit('QuickSettingsActivity', '    private View updateDot;\n', '')
+    edit('QuickSettingsActivity', '''    /** The red dot on Software update while a newer GenTV is known (TvCloud.updateAvailable). */
+    private View updateDot;
+''', '')
     edit('QuickSettingsActivity', '        if (updateDot != null) updateDot.setVisibility(TvCloud.updateAvailable(this) ? View.VISIBLE : View.GONE);\n', '')
     edit('QuickSettingsActivity', '''        LinearLayout update = utilityItem(r4, R.drawable.ic_qs_update, R.string.cloud_settings,
                 () -> launch(new Intent(this, CloudSettingsActivity.class)));
