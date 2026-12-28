@@ -12,8 +12,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.media.AudioDeviceInfo;
-import android.media.AudioManager;
 import android.os.Handler;
 import android.os.UserManager;
 import android.provider.Settings;
@@ -134,13 +132,13 @@ final class SettingsRemote {
         if (SystemRoutes.secure(host)) host.row("遥控按键服务", state, !RemoteKeys.connected, () -> toggleService(enabled));
         else host.routeRow("遥控按键服务", state, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         host.row("按键测试", "查看键值、扫描码和输入设备，按返回结束", () -> inspect(false));
-        if (RemoteKeys.connected || enabled) {
-            boolean bound = !RemoteKeys.custom(host).isEmpty();
-            host.row("学习语音键", bound ? "已保存自定义按键，按确定重新学习" : "语音键无反应时，可绑定遥控器的专用按键", () -> inspect(true));
-            if (bound) host.row("清除自定义按键", "保留固件内置的语音键映射", () -> host.confirm("清除自定义按键", "仅移除本机学习的语音按键。", "清除", () -> {
-                RemoteKeys.bind(host, ""); refresh();
-            }));
-        }
+        boolean bound = !RemoteKeys.custom(host).isEmpty();
+        String learn = bound ? "已保存自定义按键，按确定重新学习" : RemoteKeys.cmccDevice() != null
+                ? "已识别移动语音遥控器，点按麦克风键即可说话" : "可绑定遥控器的专用按键";
+        host.row("学习语音键", enabled || RemoteKeys.connected ? learn : "可在此绑定，启用遥控按键服务后可全局唤醒", () -> inspect(true));
+        if (bound) host.row("清除自定义按键", "保留固件内置的语音键映射", () -> host.confirm("清除自定义按键", "仅移除本机学习的语音按键。", "清除", () -> {
+            RemoteKeys.bind(host, ""); refresh();
+        }));
         List<String> inputs = new ArrayList<>();
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
@@ -158,16 +156,11 @@ final class SettingsRemote {
                 host.launch(new Intent(host, VoiceAssistantActivity.class).putExtra("dictate", true)));
         host.row("常用说法", "查看控制指令和混合听写示例", () -> host.info("常用说法",
                 "控制盒子\n“打开声音设置”  “音量调到三十”  “返回桌面”\n\n打开应用\n说“打开”加上应用名称，例如“打开 GenTV”。\n\n语音听写\n选择混合模式，先说中文，再逐个念出字母和数字。也可以分段追加，确认后复制文字。"));
-        host.row("遥控器语音键", "检查按键服务或学习自定义按键", () -> host.select(REMOTE));
-        AudioManager audio = host.getSystemService(AudioManager.class);
-        if (audio != null) {
-            List<String> sources = new ArrayList<>();
-            for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
-                String source = d.getProductName() + "  ·  类型 " + d.getType();
-                if (!sources.contains(source)) sources.add(source);
-            }
-            if (!sources.isEmpty()) host.row("音频输入", TextUtils.join("、", sources), null);
-        }
+        host.row("遥控器语音键", "检查按键服务或学习自定义按键", () -> {
+            host.select(REMOTE);
+            host.focus(RemoteKeys.connected ? "学习语音键" : "遥控按键服务");
+        });
+        host.row("音频输入", VoiceCapture.summary(host), () -> host.info("音频输入", VoiceCapture.details(host)));
     }
 
     private void toggleService(boolean enabled) {
@@ -284,17 +277,22 @@ final class SettingsRemote {
             InputDevice d = event.getDevice();
             String desc = KeyEvent.keyCodeToString(key) + "  ·  " + key + "\n扫描码  " + event.getScanCode()
                     + "\n输入设备  " + (d == null ? "未知" : d.getName());
-            text.setText(desc + (learn ? "\n此键不能绑定，请尝试专用按键" : "\n按返回结束测试"));
-            if (!learn || !RemoteKeys.canLearn(event)) return;
+            if (!learn || !RemoteKeys.canLearn(event)) {
+                text.setText(desc + (learn ? "\n此键不能绑定，请尝试专用按键" : "\n按返回结束测试"));
+                return;
+            }
             String signature = RemoteKeys.signature(event);
             dialog.dismiss();
-            host.confirm("使用此键唤醒语音助手", desc + "\n绑定后，按下此设备的该键会启动一次离线收音。", "绑定", () -> {
-                RemoteKeys.bind(host, signature); refresh();
+            String note = RemoteKeys.connected ? "点按一次开始收音，无需长按。" : "绑定后请启用遥控按键服务，才能全局唤醒。";
+            host.confirm("使用此键唤醒语音助手", desc + "\n" + note, "绑定", () -> {
+                RemoteKeys.bind(host, signature);
+                host.tip(RemoteKeys.connected ? "语音键已绑定，点按一次即可说话" : "已绑定，请检查遥控按键服务");
+                refresh();
             });
         };
         dialog.setOnKeyListener((dlg, key, event) -> {
             if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE) return false;
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && RemoteKeys.inspector != null)
+            if (event.getAction() == KeyEvent.ACTION_DOWN && !event.isCanceled() && event.getRepeatCount() == 0 && RemoteKeys.inspector != null)
                 RemoteKeys.inspector.accept(event);
             return true;
         });

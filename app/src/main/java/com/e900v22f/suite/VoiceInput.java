@@ -2,13 +2,8 @@ package com.e900v22f.suite;
 
 import android.content.Context;
 import android.content.res.AssetManager;
-import android.media.AudioDeviceInfo;
-import android.media.AudioFormat;
-import android.media.AudioRecord;
-import android.media.MediaRecorder;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.util.Log;
 
 import org.json.JSONException;
@@ -29,6 +24,7 @@ import static com.e900v22f.suite.VoiceText.Mode;
 /** Capture and inference overlap. Only the decoder worker owns native Vosk resources. */
 final class VoiceInput {
     interface Listener {
+        void onSource(String label);
         void onLevel(float level);
         void onPartial(String text);
         void onProcessing();
@@ -37,7 +33,7 @@ final class VoiceInput {
     }
 
     private static final String TAG = "E900Voice";
-    private static final int RATE = 16000;
+    private static final int RATE = VoiceSignal.RATE;
     private static final ExecutorService AUDIO = Executors.newSingleThreadExecutor(r -> new Thread(r, "e900-mic"));
     private static final ExecutorService DECODER = Executors.newSingleThreadExecutor(r -> new Thread(r, "e900-vosk"));
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -52,10 +48,11 @@ final class VoiceInput {
         this.listener = listener;
     }
 
-    private final class Session {
+    private final class Session implements VoiceSignal.Sink {
         final int id = ++generation;
         final Mode mode;
         final short[] pcm;
+        final int seconds;
         volatile boolean finish;
         boolean interrupted;
         int size;
@@ -64,10 +61,16 @@ final class VoiceInput {
         Session(Mode mode) {
             this.mode = mode;
             // Leave enough time to spell all 26 letters, including pauses between them.
-            int seconds = mode == Mode.SPELL ? 30 : mode == Mode.CONTROL ? 9 : 15;
-            pcm = new short[RATE * seconds];
+            seconds = duration(mode);
+            pcm = new short[RATE * seconds + RATE / 5];
         }
-        synchronized void append(short[] samples, int n) {
+        @Override public boolean stopped() { return generation != id || finish || closed; }
+        @Override public boolean finished() { return finish; }
+        @Override public boolean hasAudio() { return size > 0; }
+        @Override public void interrupted() { interrupted = true; }
+        @Override public void listening(String label) { post(id, () -> listener.onSource(label)); }
+        @Override public void level(float value) { post(id, () -> listener.onLevel(value)); }
+        @Override public synchronized void append(short[] samples, int n) {
             if (closed || generation != id) return;
             int count = Math.min(n, pcm.length - size);
             System.arraycopy(samples, 0, pcm, size, count);
@@ -84,6 +87,8 @@ final class VoiceInput {
             return Math.min(chunk, size - offset);
         }
     }
+
+    static int duration(Mode mode) { return mode == Mode.SPELL ? 30 : mode == Mode.CONTROL ? 9 : 15; }
 
     void start(Mode mode) {
         cancel();
@@ -238,94 +243,13 @@ final class VoiceInput {
     private void record(Session s) {
         String error = null;
         try {
-            capture(s);
-        } catch (SecurityException denied) {
-            error = "请在应用权限中允许使用麦克风";
-        } catch (RuntimeException unavailable) {
-            error = s.size > 0 ? "音频中断，本次未执行，请重新说话" : "没有收到音频，请配对语音遥控器或连接麦克风";
+            error = new VoiceCapture(context, s, s.seconds, s.mode == Mode.CONTROL).run();
+        } catch (RuntimeException | LinkageError unavailable) {
+            Log.w(TAG, "Audio capture failed: " + unavailable.getClass().getSimpleName());
+            error = s.size > 0 ? "收音中断，本次未执行，请重新说话" : "麦克风不可用，请在设置中查看音频输入";
         } finally {
-            if (s.size > 0) post(s.id, listener::onProcessing);
+            if (s.size > 0 && !s.closed) post(s.id, listener::onProcessing);
             s.close(error);
-        }
-    }
-
-    private void capture(Session s) {
-        int channel = AudioFormat.CHANNEL_IN_MONO, format = AudioFormat.ENCODING_PCM_16BIT;
-        int min = AudioRecord.getMinBufferSize(RATE, channel, format);
-        if (min <= 0) throw new IllegalStateException("unsupported audio format");
-        int[] sources = {MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC};
-        for (int source : sources) {
-            if (generation != s.id || s.finish) return;
-            AudioRecord mic = null;
-            try {
-                mic = new AudioRecord(source, RATE, channel, format, Math.max(min, RATE * 2));
-                if (mic.getState() != AudioRecord.STATE_INITIALIZED) continue;
-                mic.startRecording();
-                if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) continue;
-                Log.i(TAG, "capture source=" + source + " routed=" + routedName(mic));
-                short[] pcm = new short[RATE / 20];
-                long start = SystemClock.elapsedRealtime(), last = start;
-                int voiced = 0, quiet = 0;
-                int endpoint = s.mode == Mode.CONTROL ? RATE : RATE * 3 / 2;
-                while (generation == s.id && !s.finish && s.size < s.pcm.length) {
-                    int n = mic.read(pcm, 0, pcm.length, AudioRecord.READ_NON_BLOCKING);
-                    long now = SystemClock.elapsedRealtime();
-                    if (n < 0 || (n == 0 && now - last > 1800)) {
-                        // Some Bluetooth remotes close the stream when their talk key is released.
-                        if (s.size == 0) break;
-                        if (voiced < RATE / 10) throw new IllegalStateException("read error");
-                        s.interrupted = true;
-                        break;
-                    }
-                    if (now - start >= 1000L * s.pcm.length / RATE) break;
-                    if (n == 0) {
-                        SystemClock.sleep(16);
-                        continue;
-                    }
-                    last = now;
-                    double sum = 0;
-                    for (int i = 0; i < n; i++) sum += pcm[i] * (double)pcm[i];
-                    if (s.size == 0 && sum == 0) {
-                        if (now - start >= 2200) break;
-                        SystemClock.sleep(8);
-                        continue;
-                    }
-                    if (s.size == 0) s.append(new short[RATE / 5], RATE / 5);
-                    double rms = Math.sqrt(sum / n);
-                    float level = (float)Math.min(1, Math.log1p(rms / 80) / 4.5);
-                    post(s.id, () -> listener.onLevel(level));
-                    s.append(pcm, n);
-                    if (rms > 110) { voiced += n; quiet = 0; } else quiet += n;
-                    if (voiced >= RATE / 10 && quiet >= endpoint) break;
-                }
-                if (s.size > 0) {
-                    // A command cut off by the time limit might be part of a longer sentence.
-                    if (!s.finish && quiet < endpoint && generation == s.id) s.interrupted = true;
-                    return;
-                }
-            } catch (SecurityException denied) {
-                throw denied;
-            } catch (RuntimeException e) {
-                if (s.size != 0) throw e;
-                Log.w(TAG, "Audio input failed for source " + source);
-            } finally {
-                if (mic != null) {
-                    try {
-                        if (mic.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) mic.stop();
-                    } finally { mic.release(); }
-                }
-            }
-        }
-        throw new IllegalStateException("no audio input");
-    }
-
-    private String routedName(AudioRecord record) {
-        try {
-            AudioDeviceInfo device = record.getRoutedDevice();
-            if (device == null) return "none";
-            return Integer.toString(device.getType());
-        } catch (RuntimeException e) {
-            return "unknown";
         }
     }
 

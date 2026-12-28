@@ -281,7 +281,7 @@ final class VoiceStage extends LinearLayout {
     void prepare() {
         focusTalk();
         busy(true);
-        show("请说话", "正在连接麦克风，按返回取消", false);
+        show("正在连接麦克风", "看到“请说话”后直接说，无需按住语音键", false);
         talk.setText("取消");
     }
 
@@ -302,12 +302,16 @@ final class VoiceStage extends LinearLayout {
         talk.setText("按确定说话");
     }
 
+    void listening(String label) {
+        status.setText(label + "  ·  收音中");
+        status.setTextColor(AMBER);
+        show("请说话", "无需按住语音键，说完停顿即可。按返回取消", false);
+    }
+
     void level(float amplitude) {
         if (!recording) {
             recording = true;
-            status.setText("离线收音中");
-            status.setTextColor(AMBER);
-            show("请说话", "说完停顿或按确定结束，最长 " + (mode == Mode.CONTROL ? 9 : 15) + " 秒", false);
+            show("请说话", "说完停顿或按确定结束，最长 " + VoiceInput.duration(mode) + " 秒", false);
             talk.setText("说完了");
         }
         meter.push(amplitude);

@@ -50,11 +50,13 @@ jobs:
           adb start-server
           nohup "$ANDROID_HOME/emulator/emulator" -avd tv -skin 1280x720 -no-window -no-boot-anim -no-audio \
             -no-snapshot -accel on -cores 2 -memory 2048 -gpu swiftshader_indirect >work/emulator.log 2>&1 </dev/null &
+      - name: Test and build the offline remote microphone decoder
+        run: bash scripts/build_remote_voice.sh preview
       - name: Stage launcher and build debug APK from the same sources
         run: |
           python3 scripts/prepare_gentv.py
           chmod +x gradlew gentv/launcher/gradlew
-          ./gradlew --no-daemon :app:assembleDebug -PtvPreview=true
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -PtvPreview=true
       - name: Check the staged launcher and release manifest before merging
         if: github.ref != 'refs/heads/main'
         run: |
@@ -65,10 +67,12 @@ jobs:
           PYTHONPATH=scripts python3 -c 'from pathlib import Path; from build_8188 import check_settings; import os; check_settings(Path(os.environ["ANDROID_HOME"]) / "build-tools/34.0.0/aapt", Path("app/build/outputs/apk/release/app-release-unsigned.apk"))'
       - name: Exercise the remote on Android 9
         run: bash scripts/settings-preview.sh
+      - name: Exercise physical HID keys and the offline voice session
+        run: python3 scripts/voice-preview.py
       - name: Collect the screen captures and diagnostics
         if: always()
         run: |
-          timeout 8 adb logcat -d -s AndroidRuntime:E E900Settings:W ActivityManager:W >work/settings.log || true
+          timeout 8 adb logcat -d -s AndroidRuntime:E E900Settings:W E900Boot:I E900Voice:I E900RemoteTest:I ActivityManager:W >work/settings.log || true
           timeout 8 adb emu kill || true
           tail -n 40 work/emulator.log || true
           tail -n 40 work/settings.log || true

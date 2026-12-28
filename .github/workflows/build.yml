@@ -56,6 +56,8 @@ jobs:
       - name: Run settings, voice, image and release regression tests
         run: bash scripts/check_suite.sh
 
+      - name: Test and build the offline remote microphone decoder
+        run: bash scripts/build_remote_voice.sh arm
       - name: Build GenTV and Suite from source
         run: |
           set -euo pipefail

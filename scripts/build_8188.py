@@ -53,6 +53,8 @@ def check_settings(aapt, app):
                        'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM',
                        'android.permission.INTERNET'):
             require(denied.encode() not in tree, 'retired updater component or permission: ' + denied)
+        require(b'android.permission.BLUETOOTH_PRIVILEGED' in tree and b'android.permission.RECORD_AUDIO' in tree,
+                'missing Bluetooth HID or microphone permission')
         for key in apk.namelist():
             if re.fullmatch(r'classes\d*\.dex', key):
                 dex = apk.read(key)
@@ -77,7 +79,9 @@ def check_apks(suite, gentv, tools, build):
             require(apk.testzip() is None, 'damaged APK')
             if app == suite:
                 require(all(name in apk.namelist() for name in ('lib/armeabi-v7a/libvosk.so',
-                        'lib/armeabi-v7a/libjnidispatch.so', 'assets/model-cn/am/final.mdl', 'assets/model-spell/am/final.mdl',
+                        'lib/armeabi-v7a/libjnidispatch.so', 'lib/armeabi-v7a/libe900voice.so',
+                        'assets/licenses/remote-voice/codec-g7221/COPYING.LGPLv2.1',
+                        'assets/licenses/remote-voice/codec-g7221/src/lib.rs', 'assets/model-cn/am/final.mdl', 'assets/model-spell/am/final.mdl',
                         'assets/model-spell/graph/words.txt', 'assets/licenses/VOICE-NOTICE.txt', 'assets/licenses/Apache-2.0.txt', 'classes.dex')), 'missing voice assets')
                 for model in ('model-cn', 'model-spell'):
                     root = ROOT / 'app/src/main/assets' / model
@@ -106,6 +110,8 @@ def install(tx, apk, name, permissions, package):
     grant = ET.parse(xml).getroot().find('privapp-permissions')
     require(grant.get('package') == package, 'permission label mismatch')
     expected = {'WRITE_SECURE_SETTINGS', 'PACKAGE_USAGE_STATS'}
+    if package == remote.SUITE:
+        expected.add('BLUETOOTH_PRIVILEGED')
     require({p.get('name') for p in grant.findall('permission')} == {'android.permission.'+p for p in expected},
             'unexpected privileged permissions')
     tx.write('/etc/permissions/' + permissions, xml)
@@ -165,6 +171,10 @@ def vendor(work):
         mic = tx.reader.file(template)
         require(b'audio.mic = 1' in mic, 'inconsistent HBG microphone configuration')
         tx.write(template.replace('c082', 'c081'), mic, template=template)
+        # Physical mic capability only. Do not remap scan 63 on unrelated keyboards
+        # or change the HBG-specific binder service, audio policy or vendor IDs.
+        require(tx.reader.find(remote.CMCC_IDC) is None, 'unexpected existing CMCC microphone profile')
+        tx.write(remote.CMCC_IDC, remote.CMCC_MIC, template=template)
         hbg = tx.reader.file('/etc/remote.txt')
         require(all(v in hbg for v in (b'VENDOR_ID:0x1d5a', b'PRODUCT_ID:0xc081', b'AUDIOKEY_VALUE:0x0221',
                 b'DYNAMIC_BLE:1', b'DEBUG_LOG:1')), 'unexpected HBG remote')
@@ -198,7 +208,7 @@ def main():
     system(work, args.suite, args.gentv, args.build, recovery_id)
     vendor(work)
     handoff = contract.verify(args.base, items, work, args.build)
-    print('Verified Recovery paths, partition sizes, OTA access rules and ARM kernel requirements')
+    print('Verified remote mic profile, Suite Bluetooth grant, ARM decoder and platform image checks')
     for i in (media.SYSTEM, media.VENDOR):
         media.encode(work / (items[i].sub + '.raw'), parts[i])
     candidate = work / (USB + '.building')

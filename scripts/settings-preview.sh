@@ -49,7 +49,9 @@ key BACK
 shot return
 key DPAD_DOWN DPAD_CENTER
 shot voice
-key BACK DPAD_RIGHT DPAD_CENTER
+key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER
+shot voice-input
+key BACK BACK DPAD_RIGHT DPAD_CENTER
 shot system
 key DPAD_CENTER
 shot storage

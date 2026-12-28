@@ -30,17 +30,46 @@ final class RemoteKeys {
         return BootReceiver.unlocked(c) && (lock == null || !lock.isKeyguardLocked());
     }
 
+    // The Skyworth CMCC remote advertises a full keyboard (including gamepad keys).
+    // Match the physical device AND its mic scan. Never treat desktop F12/F5 as speech.
+    static boolean cmcc(String name) {
+        return name != null && "CMCC_Voice_Remote".equalsIgnoreCase(name.trim().replace(' ', '_').replace('-', '_'));
+    }
+
+    static InputDevice cmccDevice() {
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d != null && !d.isVirtual() && cmcc(d.getName())) return d;
+        }
+        return null;
+    }
+
+    private static boolean cmccMic(KeyEvent event) {
+        if (event.getScanCode() != 63) return false;
+        int key = event.getKeyCode();
+        // 8188 maps 63 to F12. A generic layout maps it to F5. Some versions
+        // already have a targeted STEM_3 layout or pass the raw scancode.
+        if (key != KeyEvent.KEYCODE_F12 && key != KeyEvent.KEYCODE_F5
+                && key != KeyEvent.KEYCODE_STEM_3 && key != KeyEvent.KEYCODE_UNKNOWN) return false;
+        InputDevice d = event.getDevice();
+        return d != null && !d.isVirtual() && cmcc(d.getName());
+    }
+
     static String signature(KeyEvent event) {
         InputDevice d = event.getDevice();
         if (d == null || d.isVirtual()) return "";
         String device = d.getVendorId() + "/" + d.getProductId();
+        // Keep a learned mic across layout changes and Bluetooth reconnects.
+        if (cmccMic(event)) return "cmcc/" + device + "/63";
         if (d.getProductId() == 0 && d.getVendorId() == 0) device = "input/" + d.getDescriptor().hashCode();
         return device + "/" + event.getKeyCode() + "/" + event.getScanCode();
     }
 
     static boolean canLearn(KeyEvent e) {
         int key = e.getKeyCode();
-        if (signature(e).isEmpty() || keyboardOrGamepad(e) || reserved(key)) return false;
+        if (reserved(key) || signature(e).isEmpty()) return false;
+        if (cmccMic(e)) return true;
+        if (keyboardOrGamepad(e)) return false;
         return key != KeyEvent.KEYCODE_UNKNOWN || e.getScanCode() > 0;
     }
 
@@ -68,6 +97,7 @@ final class RemoteKeys {
     static boolean voice(Context c, KeyEvent e) {
         int key = e.getKeyCode();
         if (reserved(key)) return false;
+        if (cmccMic(e)) return true;
         if (key == KeyEvent.KEYCODE_VOICE_ASSIST || key == KeyEvent.KEYCODE_ASSIST
                 || key == KeyEvent.KEYCODE_STEM_3) return true;
         if (keyboardOrGamepad(e)) return false;
@@ -93,6 +123,6 @@ final class RemoteKeys {
 
     static boolean foreground(Context c, KeyEvent e) {
         if (inspector != null || !voice(c, e)) return false;
-        return e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() != 0 || launch(c, true);
+        return e.getAction() != KeyEvent.ACTION_DOWN || e.isCanceled() || e.getRepeatCount() != 0 || launch(c, true);
     }
 }
