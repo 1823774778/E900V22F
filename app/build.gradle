@@ -6,8 +6,8 @@ android {
         applicationId 'com.e900v22f.suite'
         minSdk 28
         targetSdk 34
-        versionCode = Integer.parseInt(System.getenv('SUITE_BUILD') ?: '18')
-        versionName '1.4.0'
+        versionCode = Integer.parseInt(System.getenv('SUITE_BUILD') ?: '19')
+        versionName '1.4.1'
         ndk { abiFilters 'armeabi-v7a' }
     }
     compileOptions {

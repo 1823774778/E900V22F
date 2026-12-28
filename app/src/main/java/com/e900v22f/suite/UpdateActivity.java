@@ -49,6 +49,7 @@ public final class UpdateActivity extends Activity {
     private Future<?> pending;
     private boolean confirm, committing, resumed;
     private UpdateManifest release;
+    private boolean accelerated = true;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -64,7 +65,7 @@ public final class UpdateActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 setDevice(status);
                 idle(status.canInstall() ? "检查系统更新" : "当前仅可查看版本",
-                        status.canInstall() ? "从 GitHub 获取最新版本和更新日志。完整 OTA 仅更新系统和厂商分区，保留用户数据。\n\n下载完成后由你确认重启安装。请提前备份重要数据，安装期间不要断电。"
+                        status.canInstall() ? "加速线路不可用时会自动直连 GitHub。完整 OTA 仅更新系统和厂商分区，保留用户数据。\n\n下载完成后由你确认重启安装。请提前备份重要数据，安装期间不要断电。"
                                 : "仍可查看项目发布的版本与更新日志。条件满足前不会下载或安装固件。");
             });
         });
@@ -172,9 +173,10 @@ public final class UpdateActivity extends Activity {
     private void idle(String heading, String body) {
         release = null;
         boolean writable = device.canInstall();
-        page(heading, writable ? "GitHub Releases  ·  8188 完整系统包" : "安装条件未满足  ·  仅查看发布信息",
+        page(heading, writable ? "默认使用 gh-proxy.com 加速" : "仅查看发布信息  ·  默认使用 gh-proxy.com 加速",
                 writable ? body : device.issue + "\n\n" + body);
-        button("检查更新", this::checkOnline);
+        button("检查更新", () -> checkOnline(true));
+        button("GitHub 直连", () -> checkOnline(false));
         if (!writable) {
             button("重新检测本机", this::inspectDevice);
             return;
@@ -194,8 +196,11 @@ public final class UpdateActivity extends Activity {
         progress.setIndeterminate(true);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         button("取消", this::cancel);
-        UpdateTransfer transfer = new UpdateTransfer();
+        UpdateTransfer transfer = new UpdateTransfer(accelerated);
         job = transfer;
+        transfer.onRoute(proxy -> runOnUiThread(() -> {
+            if (job == transfer) detail.setText((proxy ? "gh-proxy.com 加速" : "GitHub 直连") + "\n\n" + body);
+        }));
         pending = IO.submit(() -> {
             try {
                 Runnable result = action.run(transfer);
@@ -241,7 +246,8 @@ public final class UpdateActivity extends Activity {
     }
     private static String size(long bytes) { return String.format(Locale.ROOT, "%.1f MiB", bytes / 1048576.0); }
     private File archive() { return new File(getNoBackupFilesDir(), "ota-" + release.sha256 + ".zip"); }
-    private void checkOnline() {
+    private void checkOnline(boolean useProxy) {
+        accelerated = useProxy;
         work("正在检查更新", "正在验证发布签名、机型和系统通道。", transfer -> {
             byte[] key = UpdateTransfer.read(getAssets().open("ota/release-public.der"), 1024);
             UpdateManifest found = transfer.latest(key, OtaPreflight.CHANNEL);
@@ -273,6 +279,10 @@ public final class UpdateActivity extends Activity {
                 "下载中断后可续传。校验完成前不会安装。", transfer -> {
             require(UpdateDevice.ready(this, current), "设备环境已变化，请重新检查更新");
             cleanup(this, file);
+            if (file.length() == target.size) {
+                verifyPackage(transfer, target, file, true);
+                return this::ready;
+            }
             int[] last = {-1};
             transfer.download(target, file, (bytes, total) -> {
                 int percent = (int)(bytes * 100 / total);
@@ -280,16 +290,18 @@ public final class UpdateActivity extends Activity {
                     last[0] = percent;
                     meter(transfer, size(bytes) + " / " + size(total), percent);
                 }
-            });
-            verify(transfer, target, file);
+            }, (bytes, total) -> meter(transfer, "校验文件摘要", (int)(bytes * 100 / total)));
+            verifyPackage(transfer, target, file, false);
             return this::ready;
         });
     }
-    private void verify(UpdateTransfer transfer, UpdateManifest target, File file) throws Exception {
+    private void verifyPackage(UpdateTransfer transfer, UpdateManifest target, File file, boolean recheckDigest) throws Exception {
         require(UpdateDevice.ready(this, current), "设备环境已变化，请重新检查更新");
         try {
             transfer.check();
-            transfer.verify(file, target, (bytes, total) -> meter(transfer, "校验文件摘要", (int)(bytes * 100 / total)));
+            // New downloads are hashed as part of route selection. Recheck cached files and every install.
+            if (recheckDigest) transfer.verify(file, target,
+                    (bytes, total) -> meter(transfer, "校验文件摘要", (int)(bytes * 100 / total)));
             transfer.check();
             OtaPreflight.inspect(file, current, target.build, false);
             transfer.check();
@@ -316,7 +328,7 @@ public final class UpdateActivity extends Activity {
             File file = archive();
             UpdateManifest target = release;
             work("安装前复核", "复核通过后将自动重启。此时仍可取消。", transfer -> {
-                verify(transfer, target, file);
+                verifyPackage(transfer, target, file, true);
                 return () -> handoff(file);
             });
         });

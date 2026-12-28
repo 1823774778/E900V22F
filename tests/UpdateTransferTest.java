@@ -58,15 +58,17 @@ final class UpdateTransferTest {
             t.cancel();
             reject(t::check);
         } finally { Files.deleteIfExists(cache.toPath()); }
-        System.out.println("Transfer, matching and cancellation checks: " + checks);
+        UpdateProxyTest.run();
+        System.out.println("Transfer, proxy fallback, matching and cancellation checks: " + checks);
         if (args.length > 0 && "--live".equals(args[0])) {
             UpdateTransfer online = new UpdateTransfer();
+            online.onRoute(proxy -> System.out.println(proxy ? "gh-proxy.com" : "GitHub direct"));
             UpdateManifest found = online.latest(Files.readAllBytes(Paths.get("app/src/main/assets/ota/release-public.der")), OtaPreflight.CHANNEL);
             check(found.build == Long.parseLong(args[1]));
             System.out.println("GitHub signed release #" + found.build + " " + found.sha256);
             if (args.length == 3) {
                 File dest = new File(args[2]);
-                online.download(found, dest, (n, total) -> {});
+                online.download(found, dest, (n, total) -> {}, (n, total) -> {});
                 online.verify(dest, found);
                 check(OtaPreflight.inspect(dest, found.build - 1, found.build, true) == found.build);
                 System.out.println("Verified public download via the app transfer code");
