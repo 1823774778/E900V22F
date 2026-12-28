@@ -48,8 +48,12 @@ def screenshot(name):
 def saved_binding():
     # Only the test APK is debuggable, on the disposable AVD. Check the actual
     # saved key without using UIAutomator, which would disconnect the service.
-    body = shell('run-as', PACKAGE, 'cat', 'shared_prefs/remote.xml')
-    return ET.fromstring(body).findtext("string[@name='custom-voice-key']", '')
+    read = subprocess.run(['adb', 'shell', 'run-as', PACKAGE, 'cat', 'shared_prefs/remote.xml'],
+                          capture_output=True, text=True, timeout=10)
+    if read.returncode and 'remote.xml: No such file or directory' in (read.stdout + read.stderr):
+        return ''  # SharedPreferences creates the file only on the first completed write.
+    read.check_returncode()
+    return ET.fromstring(read.stdout).findtext("string[@name='custom-voice-key']", '')
 
 
 def learn(hid):
@@ -67,7 +71,8 @@ def learn(hid):
     assert focused('SettingsActivity') and not saved_binding(), 'key saved before confirmation'
     assert 'capture source=' not in logs(), 'learning triggered microphone'
     shell('input', 'keyevent', 'DPAD_RIGHT', 'DPAD_CENTER')
-    wait_for(lambda: saved_binding().startswith('cmcc/') and saved_binding().endswith('/63'), 'did not save binding')
+    wait_for(lambda: saved_binding().startswith('cmcc/'), 'did not save binding')
+    assert saved_binding().endswith('/63'), 'wrong physical scan saved'
     screenshot('voice-bound')
     print('Passed HID key learning with the global service enabled')
 
