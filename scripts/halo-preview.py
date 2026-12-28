@@ -9,6 +9,7 @@ from fh8188.remote import key_policy
 SUITE = 'com.e900v22f.suite'
 HALO = 'app.halotv.launcher'
 HOME = HALO + '/app.orchard.tv.MainActivity'
+SETTINGS = SUITE + '/' + SUITE + '.SettingsActivity'
 OUT = Path('work/screens')
 
 
@@ -35,7 +36,7 @@ def shot(name, *labels):
     assert image.startswith(b'\x89PNG') and len(image) > 10000, (name, len(image))
     (OUT / (name + '.png')).write_bytes(image)
     if labels:
-        focus(SUITE)
+        focus(SETTINGS)
         for _ in range(3):
             if 'dumped to' in shell('uiautomator', 'dump', '/sdcard/halo.xml'):
                 break
@@ -49,7 +50,7 @@ def shot(name, *labels):
 
 def settings(action, *args):
     shell('am', 'start', '-W', '-a', action, '-n', SUITE + '/.SettingsActivity', *args)
-    focus(SUITE)
+    focus(SETTINGS)
 
 
 def fh_settings_key():
@@ -63,9 +64,9 @@ def fh_settings_key():
                         + home * 2 + b'</keyType>')
     route = ET.fromstring(policy).find("keyFunction[keyValue='176']")
     component = route.findtext('packageName') + '/' + route.findtext('className')
-    assert component == SUITE + '/' + SUITE + '.SettingsActivity', component
+    assert component == SETTINGS, component
     shell('am', 'start', '-W', '-n', component)
-    focus(SUITE + '/.SettingsActivity')
+    focus(SETTINGS)
 
 
 def wallpaper():
