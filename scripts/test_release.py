@@ -100,14 +100,25 @@ class UsbReleaseTest(unittest.TestCase):
                           'android.permission.BLUETOOTH_PRIVILEGED'})
         for policy in (release.ROOT/'rootfs').glob('privapp-permissions-*.xml'):
             self.assertNotIn(remote.HALOTV, policy.read_text())
-        grants = b'android.permission.BLUETOOTH_PRIVILEGED android.permission.RECORD_AUDIO'
+        grants = b'android.permission.BLUETOOTH_PRIVILEGED android.permission.RECORD_AUDIO android.permission.INTERNET'
+        key = 'assets/ota/release-public.der'
+        pub = (release.ROOT/'app/src/main'/key).read_bytes()
         app = self.root/'suite.apk'
+        with zipfile.ZipFile(app, 'w') as archive:
+            archive.writestr(key, pub)
+            archive.writestr('classes.dex', b'Landroid/os/RecoverySystem;verifyPackage\0')
+        with patch('build_8188.subprocess.check_output', return_value=grants):
+            check_settings('aapt', app)
         for manifest, name, data in [(b'android.settings.SYSTEM_UPDATE_SETTINGS', 'classes.dex', b''),
                                      (b'android.permission.RECOVERY', 'classes.dex', b''),
-                                     (b'', 'classes2.dex', b'Landroid/os/RecoverySystem;'),
+                                     (b'android.permission.REBOOT', 'classes.dex', b''),
+                                     (b'', 'classes2.dex', b'Landroid/os/RecoverySystem;installPackage\0'),
+                                     (b'', 'classes.dex', b'setupBcb\0'),
                                      (b'', 'assets/ota/release-public.der', b''),
                                      (b'', 'lib/x86/libvosk.so', b'')]:
             with self.subTest(entry=name), zipfile.ZipFile(app, 'w') as archive:
+                if name != key:
+                    archive.writestr(key, pub)
                 archive.writestr(name, data)
             with patch('build_8188.subprocess.check_output', return_value=grants + manifest), self.assertRaises(ValueError):
                 check_settings('aapt', app)

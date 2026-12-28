@@ -353,6 +353,7 @@ final class SettingsDevice {
         host.row("Android 版本", Build.VERSION.RELEASE + "  ·  API " + Build.VERSION.SDK_INT, null);
         long version = host.ui.firmware();
         host.row("固件版本", (version > 0 ? "构建 " + version + "  ·  " : "") + Build.DISPLAY, null);
+        host.row("系统更新", "在线检查与 Recovery 诊断 · 安装未开放", host.updates::open);
         if (!TextUtils.isEmpty(Build.VERSION.SECURITY_PATCH)) host.row("安全补丁", Build.VERSION.SECURITY_PATCH, null);
         host.row("设置与语音助手", host.version(host.getPackageName()), null);
         if (SystemRoutes.available(host, BootReceiver.HALOTV)) host.row("HaloTV 桌面", host.version(HALO), () -> host.appDetails(HALO));

@@ -57,6 +57,13 @@ key DPAD_CENTER
 shot storage
 key BACK BACK DPAD_RIGHT DPAD_CENTER
 shot about
+key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER
+shot updates
+key DPAD_DOWN DPAD_CENTER
+shot recovery-info
+key BACK DPAD_DOWN DPAD_CENTER
+shot updates-direct
+key BACK
 key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN
 shot scrolled
 # On P, Settings.Secure maps LOCATION_MODE to the GPS/network provider list.

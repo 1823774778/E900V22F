@@ -58,7 +58,7 @@ def publish(dist, number, commit, notes_path, halotv):
     sums.write_bytes(''.join(f'{media.sha256(dist/name)}  {name}\n' for name in sorted(ASSETS)).encode('ascii'))
     intro = f'''# E900V22F 8188 · 套件 {version} · 构建 {number}
 
-**已停止在线 OTA。** 有盒子从构建 16 升级到 19 后一直停在蓝色 Smart home 开机图。请勿重试旧包，单槽设备无法自动回滚。新版本无法远程修复已经卡在开机图的设备。
+**已停止在线 OTA 安装。** 系统更新页可手动查询发布版本和本机诊断。本次没有 OTA 包。有盒子从构建 16 升级到 19 后一直停在蓝色 Smart home 开机图。请勿重试旧包，单槽设备无法自动回滚。新版本无法远程修复已经卡在开机图的设备。
 
 {notes}
 

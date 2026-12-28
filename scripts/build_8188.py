@@ -38,19 +38,21 @@ def check_settings(aapt, app):
     """Inspect the merged manifest and all DEX files, including dependencies."""
     with zipfile.ZipFile(app) as apk:
         require(not any(k.startswith('lib/x86') for k in apk.namelist()), 'emulator build cannot ship')
-        require(not any(k.startswith('assets/ota/') for k in apk.namelist()), 'unexpected OTA assets')
+        public = 'assets/ota/release-public.der'
+        require([k for k in apk.namelist() if k.startswith('assets/ota/')] == [public]
+                and apk.read(public) == (ROOT / 'app/src/main' / public).read_bytes(), 'wrong update public key')
         tree = subprocess.check_output([aapt, 'dump', 'xmltree', app, 'AndroidManifest.xml'])
         for denied in ('UpdateActivity', 'SYSTEM_UPDATE_SETTINGS', 'android.permission.RECOVERY',
-                       'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM',
-                       'android.permission.INTERNET'):
+                       'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM'):
             require(denied.encode() not in tree, 'retired updater component or permission: ' + denied)
-        require(b'android.permission.BLUETOOTH_PRIVILEGED' in tree and b'android.permission.RECORD_AUDIO' in tree,
-                'missing Bluetooth HID or microphone permission')
+        require(b'android.permission.BLUETOOTH_PRIVILEGED' in tree and b'android.permission.RECORD_AUDIO' in tree
+                and b'android.permission.INTERNET' in tree, 'missing voice or update check permission')
         for key in apk.namelist():
             if re.fullmatch(r'classes\d*\.dex', key):
                 dex = apk.read(key)
-                require(all(ref not in dex for ref in (b'Landroid/os/RecoverySystem;', b'/UpdateActivity;',
-                        b'/UpdateTransfer;', b'gh-proxy.com/')), 'updater code in settings APK')
+                require(all(ref not in dex for ref in (b'/UpdateActivity;',
+                        b'installPackage\x00', b'scheduleUpdateOnBoot\x00', b'rebootRecoveryWithCommand\x00',
+                        b'setupBcb\x00', b'/dev/block/')), 'installation code in settings APK')
 
 
 def check_apks(suite, halotv, tools, build):

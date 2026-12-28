@@ -35,6 +35,7 @@ public final class SettingsActivity extends Activity {
     private SettingsRemote remote;
     private SettingsApps apps;
     private SettingsDevice device;
+    final SettingsUpdates updates = new SettingsUpdates(this);
     private boolean active;
     private int locationRequest;
     private Toast toast;
@@ -122,6 +123,7 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onPause() {
         active = false;
+        updates.cancel();
         locationRequest++;
         wifi.pause();
         remote.pause();
@@ -141,6 +143,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void overview(Page tile) {
+        updates.cancel();
         if (page == Page.REMOTE) remote.stopDiscovery();
         locationRequest++;
         page = null;
@@ -150,6 +153,7 @@ public final class SettingsActivity extends Activity {
     }
 
     void select(Page next) {
+        updates.cancel();
         if (page == Page.REMOTE) remote.stopDiscovery();
         locationRequest++;
         page = next;
@@ -189,6 +193,7 @@ public final class SettingsActivity extends Activity {
     }
     void networkChanged() { refresh(Page.NETWORK); }
     void backOneLevel() {
+        updates.cancel();
         locationRequest++;
         if (stack.size() > 1) {
             if (page == Page.REMOTE) remote.stopDiscovery();

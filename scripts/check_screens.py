@@ -15,7 +15,7 @@ def check(root):
         bounds[file.stem] = tree.find('node').get('bounds')
         labels = [node.get(key) for node in tree.iter('node') for key in ('text', 'content-desc') if node.get(key)]
         texts = '\n'.join(labels)
-        assert not any(term in texts for term in ('系统更新', '检查更新', '固件升级', '重启安装')), file
+        assert not any(term in texts for term in ('准备安装', '立即安装', '固件升级', '重启安装')), file
         trees[file.stem] = texts
     assert len(trees) >= 25, sorted(trees)
 
@@ -62,7 +62,11 @@ def check(root):
     has('storage', '内部存储', '运行内存')
     has('remote', '按键测试')
     has('launcher', '默认桌面')
-    has('about', '设备型号', '固件版本')
+    has('about', '设备型号', '固件版本', '系统更新')
+    has('updates', '检查更新', 'Recovery 诊断', 'gh-proxy.com', '尚未开放')
+    has('recovery-info', '系统构建', '更新证书', 'Recovery 服务', '安装记录')
+    has('updates-direct', 'GitHub 直连')
+    assert 'gh-proxy.com' not in trees['updates-direct']
     has('scrolled', '许可与隐私')
     has('location-prompt', '开启位置信息', '取消')
     has('location-on', '已开启')

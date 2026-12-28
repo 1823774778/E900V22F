@@ -100,8 +100,14 @@ def verify(base, items, work, build):
     for name in ('system', 'vendor', 'data', 'cache'):
         require(name in ramdisk and ('/dev/block/' + name, '/' + name, 'ext4') in table,
                 'Recovery mount mismatch: ' + name)
+    require(('/dev/block/misc', '/misc', 'emmc') in table, 'missing Recovery BCB mapping')
+    for name, size in [('misc', 8 << 20), ('cache', 64 << 20)]:
+        require(int.from_bytes(tree.props['/partitions/' + name]['size'], 'big') == size,
+                'unexpected partition capacity: ' + name)
     with Reader(work / 'system.raw') as system, Reader(work / 'vendor.raw') as vendor:
         table = mount_table(vendor.file('/etc/fstab.amlogic'))
+        require(('/dev/block/misc', '/misc', 'emmc') in table and
+                ('/dev/block/cache', '/cache', 'ext4') in table, 'wrong Android misc/cache mapping')
         require(('/dev/block/data', '/data', 'ext4') in table, 'unexpected uncrypt data mapping')
         voice = verify_voice(system, vendor)
         home = verify_home(system, vendor)
@@ -121,4 +127,5 @@ def verify(base, items, work, build):
             require(rule in policy, 'missing OTA policy rule: ' + rule.decode())
     return {'default_home': home, 'remote_voice': voice, 'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
             'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
+            'misc_mapping_checked': True, 'cache_bytes': 64 << 20, 'recovery_boot_tested': False,
             'readable_ota_identity': MARKER, 'identity_matches_build_prop': True}
