@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Build and verify the 8188/GXLX3 USB image. All changes are offline."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import xml.etree.ElementTree as ET
+import zipfile
+
+from fh8188 import media, panel, recovery, remote
+from fh8188.filesystem import Reader, Transaction
+from fh8188.panel import require
+
+ROOT = Path(__file__).resolve().parents[1]
+WORK = ROOT / 'work/build14'
+USB = 'E900V22F-Suite-USB.img'
+SUITE_APK = 'E900V22FSuite-1.3.0-signed.apk'
+APK_CERT = '590f48560b220da12bc0ae0be0c4ea029e5fc524375239be329bf41745832153'
+GENTV_CERT = '6a8264ce6645cb5a2c9e9bea0413de9f9122f5db0a6c8cee238b2cb8031e6f5b'
+REMOVED = ['/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServiced.apk',
+           '/app/SystemXiri_release-2.0.4', '/app/SettingBridge',
+           '/app/SoftDetector_V6.1.0_20220905_37284_x087_encrypt.apk']
+PROPS = {
+    'sys.deflauncher.pkg': remote.GENTV,
+    'sys.deflauncher.cls': remote.GENTV + '.MainActivity',
+    'sys.deflaunchersetting.pkg': remote.SUITE,
+    'sys.lunch.wait.enable': '1',
+    'sys.lunch.wait.pkg': remote.GENTV + ',' + remote.SUITE,
+}
+STB_PROPS = ['default_stb.prop', 'default_stb_lc.prop', 'default_stb_lcs.prop']
+
+
+def properties(data, updates):
+    keys = {k.encode() for k in updates}
+    lines = [line for line in data.splitlines(keepends=True) if line.partition(b'=')[0].strip() not in keys]
+    return b''.join(lines).rstrip(b'\r\n') + b'\n# E900V22F Suite\n' + b''.join(
+        f'{k}={v}\n'.encode() for k, v in updates.items())
+
+
+def check_apks(suite, gentv, tools, build):
+    for app, package, version in [(suite, remote.SUITE, '1.3.0'), (gentv, remote.GENTV, '3.7.37')]:
+        result = subprocess.check_output(['java', '-jar', tools / 'lib/apksigner.jar', 'verify', '--min-sdk-version',
+                                          '28', '--print-certs', app], stderr=subprocess.STDOUT)
+        digest = APK_CERT if app == suite else GENTV_CERT
+        require(digest.encode() in result and b'Signer #2' not in result, 'unexpected APK certificate')
+        aapt = tools / ('aapt.exe' if os.name == 'nt' else 'aapt')
+        details = subprocess.check_output([aapt, 'dump', 'badging', app])
+        require(f"package: name='{package}'".encode() in details and f"versionName='{version}'".encode() in details,
+                'unexpected package identity: ' + str(app))
+        require(b'application-debuggable' not in details, 'debug APK cannot ship')
+        if app == suite:
+            require(f"versionCode='{build}'".encode() in details, 'APK and firmware build numbers differ')
+        with zipfile.ZipFile(app) as apk:
+            require(apk.testzip() is None, 'damaged APK')
+            if app == suite:
+                require(all(name in apk.namelist() for name in ('lib/armeabi-v7a/libvosk.so',
+                        'lib/armeabi-v7a/libjnidispatch.so', 'assets/model-cn/am/final.mdl', 'classes.dex')), 'missing voice assets')
+                require(not any(k.startswith('lib/x86') for k in apk.namelist()), 'emulator build cannot ship')
+                require(apk.read('assets/ota/release-public.der') ==
+                        (ROOT / 'app/src/main/assets/ota/release-public.der').read_bytes(), 'wrong update key')
+        print(f'{package} {version}, APK signature and ABI checked')
+
+
+def install(tx, apk, name, permissions, package):
+    prefix = '/priv-app/' + name
+    tx.mkdir(prefix)
+    tx.write(prefix + '/' + name + '.apk', apk)
+    tx.mkdir(prefix + '/lib')
+    tx.mkdir(prefix + '/lib/arm')
+    with zipfile.ZipFile(apk) as z:
+        libs = [key for key in z.namelist() if re.fullmatch(r'lib/armeabi-v7a/lib[\w.-]+\.so', key)]
+        require(libs, 'missing ARM libraries')
+        for key in libs:
+            data = z.read(key)
+            require(data[:5] == b'\x7fELF\x01' and data[18:20] == b'(\0', 'not an ARM32 library')
+            tx.write(prefix + '/lib/arm/' + Path(key).name, data)
+    xml = ROOT / 'rootfs' / permissions
+    grant = ET.parse(xml).getroot().find('privapp-permissions')
+    require(grant.get('package') == package, 'permission label mismatch')
+    expected = {'WRITE_SECURE_SETTINGS', 'PACKAGE_USAGE_STATS'}
+    if package == remote.SUITE:
+        expected.update({'RECOVERY', 'REBOOT', 'ACCESS_CACHE_FILESYSTEM'})
+    require({p.get('name') for p in grant.findall('permission')} == {'android.permission.'+p for p in expected},
+            'unexpected privileged permissions')
+    tx.write('/etc/permissions/' + permissions, xml)
+
+
+def system(work, suite, gentv, build, recovery_id):
+    with Transaction(work / 'system.raw') as tx:
+        for path in REMOVED:
+            tx.remove(path)
+        install(tx, suite, 'E900V22FSuite', 'privapp-permissions-e900-suite.xml', remote.SUITE)
+        install(tx, gentv, 'GenTV', 'privapp-permissions-gentv.xml', remote.GENTV)
+        tx.edit('/opt/etc/starthome.xml', remote.start_home)
+        tx.edit('/opt/etc/fhkeyfunction.xml', remote.key_policy)
+        allow = tx.reader.file('/opt/etc/delayWhiteApps.txt').rstrip() + b'\n'
+        for name in [remote.SUITE, remote.GENTV]:
+            if (name + ';').encode() not in allow.splitlines():
+                allow += (name + ';\n').encode()
+        tx.write('/opt/etc/delayWhiteApps.txt', allow)
+        tx.write('/etc/init/e900-panel.rc', ROOT / 'rootfs/e900-panel.rc')
+        tx.write('/etc/security/otacerts.zip', recovery.trust_store())
+        # The donor patch targets a different boot/recovery pair. Do not allow
+        # boot-time writes to recovery. A matching USB image provisions it once.
+        tx.remove('/recovery-from-boot.p')
+        tx.write('/bin/install-recovery.sh', b'#!/system/bin/sh\n# Recovery is installed by the matching USB image.\nexit 0\n')
+        props = tx.reader.file('/build.prop')
+        require(('ro.build.fingerprint=' + recovery.FINGERPRINT).encode() in props.splitlines(), 'unexpected base')
+        require(tx.reader.find('/bin/uncrypt') is not None and b'service setup-bcb ' in tx.reader.file('/etc/init/uncrypt.rc'),
+                'missing RecoverySystem service')
+        tx.edit('/build.prop', lambda data: properties(data, {**PROPS, 'ro.e900v22f.build': str(build),
+                'ro.expect.recovery_id': recovery_id, 'ro.e900v22f.recovery': recovery.RELEASE_SHA256,
+                'ro.e900v22f.suite': '1.3.0', 'ro.e900v22f.desktop': 'gentv',
+                'ro.e900v22f.settings': remote.SUITE, 'ro.e900v22f.channel': recovery.CHANNEL}))
+
+
+def vendor(work):
+    with Transaction(work / 'vendor.raw') as tx:
+        for name in STB_PROPS:
+            tx.edit('/' + name, lambda data: properties(data, PROPS))
+        tx.edit('/etc/init/hw/init.amlogic.rc', remote.vendor_init)
+        tx.edit('/etc/init/hw/init.amlogic.board.rc', remote.board_init)
+        loader = tx.reader.file('/bin/remotecfg.sh')
+        for i, code in enumerate(('1104', 'dd22', 'ff00'), start=1):
+            require(f'/vendor/etc/remote.tab{i}'.encode() in loader, 'missing IR table')
+            table = tx.reader.file(f'/etc/remote.tab{i}').lower()
+            require(f'custom_code = 0x{code}'.encode() in table, 'wrong IR protocol')
+        for tool in ('log', 'remotecfg'):
+            require(tx.reader.find('/bin/'+tool) is not None, 'missing vendor '+tool)
+        tx.write('/bin/remotecfg.sh', remote.ir_loader(loader))
+        generic = '/usr/keylayout/Generic.kl'
+        for pair in remote.VOICE_SCANS:
+            name = remote.filename(pair)
+            require((tx.reader.find(name) is None) == (pair in remote.MISSING), 'unknown layout inventory')
+            old = tx.reader.file(generic if pair in remote.MISSING else name)
+            tx.write(name, remote.layout(pair, old), template=generic)
+        template = '/usr/idc/Vendor_1d5a_Product_c082.idc'
+        mic = tx.reader.file(template)
+        require(b'audio.mic = 1' in mic, 'inconsistent HBG microphone configuration')
+        tx.write(template.replace('c082', 'c081'), mic, template=template)
+        hbg = tx.reader.file('/etc/remote.txt')
+        require(all(v in hbg for v in (b'VENDOR_ID:0x1d5a', b'PRODUCT_ID:0xc081', b'AUDIOKEY_VALUE:0x0221',
+                b'DYNAMIC_BLE:1', b'DEBUG_LOG:1')), 'unexpected HBG remote')
+        tx.write('/etc/remote.txt', hbg.replace(b'DEBUG_LOG:1', b'DEBUG_LOG:0'))
+
+
+def main():
+    os.chdir(ROOT)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--base', type=Path, default=Path('work/base/dangbei-8188-s905l3s-l3sb.img'))
+    parser.add_argument('--suite', type=Path, default=WORK / SUITE_APK)
+    parser.add_argument('--gentv', type=Path, default=Path('work/downloads/GenTV.apk'))
+    parser.add_argument('--tools', type=Path, default=Path('work/tools/android/android-14'))
+    parser.add_argument('--work', type=Path, default=WORK / 'firmware')
+    parser.add_argument('--output', type=Path, default=ROOT / 'dist')
+    parser.add_argument('--build', type=int, default=14)
+    args = parser.parse_args()
+    require(14 <= args.build <= 2100000000, 'bad build number')
+    work = args.work
+    work.mkdir(exist_ok=True, parents=True)
+    output = args.output
+    output.mkdir(exist_ok=True)
+    check_apks(args.suite, args.gentv, args.tools, args.build)
+    header, items, original = media.extract(args.base, work)
+    require(items[media.RECOVERY].size == recovery.SIZE, 'bad recovery partition size')
+    parts = {media.DT: work / 'dt.img', media.SYSTEM: work / 'system.sparse', media.VENDOR: work / 'vendor.sparse'}
+    parts[media.DT].write_bytes(panel.patch(original))
+    print('AZ201 2G LED wiring updated, all other boards byte-identical')
+    parts[media.RECOVERY] = work / 'recovery.img'
+    recovery_id, recovery_sha = recovery.build(args.base, items, parts[media.RECOVERY])
+    system(work, args.suite, args.gentv, args.build, recovery_id)
+    vendor(work)
+    for i in (media.SYSTEM, media.VENDOR):
+        media.encode(work / (items[i].sub + '.raw'), parts[i])
+    candidate = work / (USB + '.building')
+    media.pack(args.base, candidate, header, items, parts)
+    report = media.verify(args.base, candidate, items, parts, work)
+    panel.verify(original, parts[media.DT].read_bytes())
+    report.update(build=args.build, channel=recovery.CHANNEL, recovery_sha256=recovery_sha,
+                  base_sha256=media.BASE_SHA256, gentv_sha256=media.sha256(args.gentv), suite_sha256=media.sha256(args.suite),
+                  panel_board=panel.BOARD[:-1].decode(),
+                  partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
+                  remote_layouts=remote.VOICE_SCANS, hardware_tested=False)
+    candidate.replace(output / USB)
+    for src, dest in [(args.suite, 'E900V22FSuite.apk'), (args.gentv, 'GenTV.apk')]:
+        if src.resolve() != (output / dest).resolve():
+            shutil.copyfile(src, output / dest)
+    (output / 'boot-contract.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf8')
+    print(f"USB image verified: {report['verified_partitions']} VERIFY items, CRC {report['crc32']}, SHA-256 {report['sha256']}")
+
+
+if __name__ == '__main__':
+    main()

@@ -1,10 +1,21 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECOVERY"/>
+    <uses-permission android:name="android.permission.REBOOT"/>
+    <uses-permission android:name="android.permission.ACCESS_CACHE_FILESYSTEM"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
     <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.BLUETOOTH"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"/>
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
+    <uses-feature android:name="android.hardware.wifi" android:required="false"/>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
@@ -12,19 +23,22 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <uses-feature android:name="android.software.leanback" android:required="false"/>
-    <application android:label="@string/app_name" android:theme="@android:style/Theme.Material.NoActionBar"
+    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
+        android:theme="@android:style/Theme.Material.NoActionBar"
         android:hardwareAccelerated="true" android:usesCleartextTraffic="false" android:allowBackup="false">
         <activity android:name=".HomeActivity" android:exported="true" android:directBootAware="true"
             android:launchMode="singleTask" android:excludeFromRecents="true" android:taskAffinity="com.e900v22f.home"
             android:hardwareAccelerated="false" android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.HOME"/>
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity>
-        <activity android:name=".UpdateActivity" android:exported="false" android:screenOrientation="landscape"/>
-        <activity android:name=".SettingsActivity" android:exported="true"
+        <activity android:name=".HomeDispatchActivity" android:exported="true" android:noHistory="true"
+            android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay"/>
+        <activity android:name=".UpdateActivity" android:exported="false" android:launchMode="singleTop"
+            android:configChanges="keyboard|keyboardHidden|navigation" android:screenOrientation="landscape"/>
+        <activity android:name=".SettingsActivity" android:exported="true" android:launchMode="singleTop"
             android:configChanges="keyboard|keyboardHidden|navigation" android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -33,8 +47,10 @@
             </intent-filter>
             <intent-filter android:priority="999">
                 <action android:name="android.settings.SETTINGS"/>
-                <action android:name="android.settings.WIFI_SETTINGS"/>
-                <action android:name="android.settings.BLUETOOTH_SETTINGS"/>
+                <action android:name="android.settings.HOME_SETTINGS"/>
+                <action android:name="android.settings.WIRELESS_SETTINGS"/>
+                <action android:name="android.settings.INTERNAL_STORAGE_SETTINGS"/>
+                <action android:name="android.settings.MANAGE_ALL_APPLICATIONS_SETTINGS"/>
                 <action android:name="android.settings.DISPLAY_SETTINGS"/>
                 <action android:name="android.settings.SOUND_SETTINGS"/>
                 <action android:name="android.settings.APPLICATION_SETTINGS"/>
@@ -42,17 +58,69 @@
                 <action android:name="android.settings.DEVICE_INFO_SETTINGS"/>
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
+            <intent-filter android:priority="999">
+                <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="package"/>
+            </intent-filter>
+        </activity>
+        <activity-alias android:name=".SystemUpdateSettings" android:targetActivity=".SettingsActivity"
+            android:exported="true" android:enabled="false">
+            <intent-filter android:priority="999">
+                <action android:name="android.settings.SYSTEM_UPDATE_SETTINGS"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".WifiSettings" android:targetActivity=".SettingsActivity"
+            android:exported="true" android:enabled="false">
+            <intent-filter android:priority="999">
+                <action android:name="android.settings.WIFI_SETTINGS"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".EthernetSettings" android:targetActivity=".SettingsActivity"
+            android:exported="true" android:enabled="false">
+            <intent-filter android:priority="999">
+                <action android:name="android.settings.ETHERNET_SETTINGS"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".BluetoothSettings" android:targetActivity=".SettingsActivity"
+            android:exported="true" android:enabled="false">
+            <intent-filter android:priority="999">
+                <action android:name="android.settings.BLUETOOTH_SETTINGS"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".AccessSettings" android:targetActivity=".SettingsActivity"
+            android:exported="true" android:enabled="false">
+            <intent-filter android:priority="999">
+                <action android:name="android.settings.ACCESSIBILITY_SETTINGS"/>
+                <action android:name="android.settings.LOCATION_SOURCE_SETTINGS"/>
+                <action android:name="android.settings.DATE_SETTINGS"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity-alias>
+        <activity android:name=".VoiceEntryActivity" android:label="离线语音助手" android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" android:noHistory="true" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST"/>
+                <action android:name="android.intent.action.VOICE_ASSIST"/>
+                <action android:name="android.speech.action.VOICE_SEARCH_HANDS_FREE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
         </activity>
         <activity android:name=".VoiceAssistantActivity" android:exported="false"
             android:launchMode="singleTask" android:excludeFromRecents="true"
             android:screenOrientation="landscape" android:windowSoftInputMode="stateAlwaysHidden"/>
-        <service android:name=".VoiceKeyService" android:exported="true"
+        <service android:name=".VoiceKeyService" android:exported="true" android:label="遥控按键服务"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service_config"/>
         </service>
         <receiver android:name=".BootReceiver" android:exported="false" android:directBootAware="true">
             <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
             </intent-filter>

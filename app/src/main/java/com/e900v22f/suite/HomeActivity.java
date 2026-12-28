@@ -21,10 +21,10 @@ public final class HomeActivity extends TvPage {
         BootTrace.record(this, "home_created", "local HOME");
         line("E900V22F", 40, WHITE);
         status = line("", 17, AQUA);
-        action("打开 GenTV", () -> desktop(BootReceiver.GENTV)).requestFocus();
+        if (SystemRoutes.available(this, BootReceiver.GENTV)) action("打开 GenTV", () -> desktop(BootReceiver.GENTV)).requestFocus();
         action("电视设置", () -> open(SettingsActivity.class));
         action("离线语音助手", () -> open(VoiceAssistantActivity.class));
-        action("备用桌面  ·  Mbox", () -> desktop(BootReceiver.MBOX));
+        if (SystemRoutes.available(this, BootReceiver.MBOX)) action("备用桌面  ·  Mbox", () -> desktop(BootReceiver.MBOX));
         input = line("上下选择，确定打开。遥控无响应时可用 USB 键盘测试。", 16, MIST);
         body.getViewTreeObserver().addOnDrawListener(() -> {
             if (!drawn) {
@@ -51,7 +51,7 @@ public final class HomeActivity extends TvPage {
     }
 
     private void desktop(ComponentName target) {
-        if (showStatus() && !BootReceiver.launch(this, target)) status.setText("桌面未能启动，请选择电视设置或备用桌面");
+        if (showStatus() && !BootReceiver.launch(this, target)) status.setText("桌面未能启动，请选择电视设置");
     }
 
     private void open(Class<?> target) {
@@ -61,6 +61,7 @@ public final class HomeActivity extends TvPage {
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (RemoteKeys.foreground(this, event)) return true;
         int code = event.getKeyCode();
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 &&
                 ((code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_CENTER)

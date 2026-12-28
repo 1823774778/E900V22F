@@ -1,15 +1,36 @@
 package com.e900v22f.suite;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.Intent;
-import android.util.SparseBooleanArray;
+import android.util.LongSparseArray;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 
-/** Route HOME before the vendor policy dispatches it to the absent IPTV app. */
+/** Filter only remote shortcuts. Do not consume a key-up for an unhandled key-down. */
 public class VoiceKeyService extends AccessibilityService {
     private boolean factoryScreen;
-    private final SparseBooleanArray handled = new SparseBooleanArray();
+    private final LongSparseArray<Boolean> handled = new LongSparseArray<>();
+
+    @Override protected void onServiceConnected() {
+        super.onServiceConnected();
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info != null) {
+            info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+            info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+            info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
+            info.notificationTimeout = 0;
+            setServiceInfo(info);
+        }
+        RemoteKeys.connected = true;
+        BootTrace.record(this, "voice_service", "connected");
+    }
+
+    @Override public boolean onUnbind(Intent intent) {
+        RemoteKeys.connected = false;
+        handled.clear();
+        return super.onUnbind(intent);
+    }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.getPackageName() != null) {
@@ -20,28 +41,34 @@ public class VoiceKeyService extends AccessibilityService {
 
     @Override public boolean onKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
-        // Leave both KEYCODE_MUTE and KEYCODE_VOLUME_MUTE to Android.
-        boolean voice = k == KeyEvent.KEYCODE_VOICE_ASSIST || k == KeyEvent.KEYCODE_SEARCH
-                || k == KeyEvent.KEYCODE_ASSIST || k == KeyEvent.KEYCODE_BUTTON_3;
-        if (!voice && k != KeyEvent.KEYCODE_SETTINGS && k != KeyEvent.KEYCODE_HOME) return super.onKeyEvent(e);
+        long id = ((long) e.getDeviceId() << 32) | (k & 0xffffffffL);
         if (e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() != 0) {
-            boolean consumed = handled.get(k);
-            if (e.getAction() == KeyEvent.ACTION_UP) handled.delete(k);
+            boolean consumed = handled.get(id) != null;
+            if (e.getAction() == KeyEvent.ACTION_UP) handled.remove(id);
             return consumed;
         }
-        handled.delete(k);
-        BootTrace.record(this, "remote_key", KeyEvent.keyCodeToString(k));
-        if (factoryScreen || getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) return false;
-        if (k == KeyEvent.KEYCODE_HOME) {
-            if (!BootReceiver.openHome(this)) return false;
+        handled.remove(id);
+        if (factoryScreen || e.isCanceled()) return false;
+        boolean voice = RemoteKeys.voice(this, e);
+        if (!voice && k != KeyEvent.KEYCODE_SETTINGS && k != KeyEvent.KEYCODE_HOME) return false;
+        if (!RemoteKeys.allowed(this)) return false;
+        if (RemoteKeys.inspector != null) {
+            RemoteKeys.inspector.accept(e);
         } else {
-            Intent intent = new Intent(this, voice ? VoiceAssistantActivity.class : SettingsActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            try { startActivity(intent); } catch (RuntimeException e1) { return false; }
+            BootTrace.record(this, "remote_key", KeyEvent.keyCodeToString(k) + "/" + e.getScanCode());
+            if (voice) {
+                if (!RemoteKeys.launch(this, true)) return false;
+            } else if (k == KeyEvent.KEYCODE_HOME) {
+                if (!BootReceiver.openHome(this)) return false;
+            } else {
+                Intent settings = new Intent(this, SettingsActivity.class).setAction(android.provider.Settings.ACTION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                try { startActivity(settings); } catch (RuntimeException unavailable) { return false; }
+            }
         }
-        handled.put(k, true);
+        handled.put(id, true);
         return true;
     }
 
-    @Override public void onInterrupt() {}
+    @Override public void onInterrupt() { handled.clear(); }
 }

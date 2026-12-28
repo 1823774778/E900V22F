@@ -1,0 +1,13 @@
+# The AZ201 DT binds power, network and IR to gpio-leds. FH ConnectivityService
+# sends network and screen changes through the existing system_control HAL.
+# No permission change on /sys or direct access from applications is required.
+on boot
+    write /sys/class/leds/sys_red/brightness 0
+    write /sys/class/leds/sys_green/brightness 1
+    write /sys/class/leds/net_green/brightness 0
+    write /sys/class/leds/net_red/brightness 1
+
+# Re-arm the hardware trigger after the three IR tables have been loaded.
+on property:sys.boot_completed=1
+    write /sys/class/leds/remote_led/brightness 1
+    write /sys/class/leds/remote_led/trigger rc_feedback

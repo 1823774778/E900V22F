@@ -1,7 +1,6 @@
 package com.e900v22f.suite;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -46,7 +45,7 @@ final class SettingsWifi {
     private final Handler handler = new Handler();
     private final List<ScanResult> results = new ArrayList<>();
     private boolean active, registered, scanning, denied;
-    private String message = "选择此项扫描附近的无线网络";
+    private String message = "查找可连接的无线网络";
     private int joining = -1;
     private long deadline;
 
@@ -112,7 +111,7 @@ final class SettingsWifi {
                 if (info != null && info.getNetworkId() == joining && info.getSupplicantState() == SupplicantState.COMPLETED
                         && info.getIpAddress() != 0) {
                     joining = -1;
-                    message = "已连接无线网络，可在网络诊断中查看联网状态";
+                    message = "已连接无线网络，可在当前连接中查看联网状态";
                 } else if (SystemClock.elapsedRealtime() >= deadline) {
                     joining = -1;
                     message = "未确认连接，请检查密码、信号或路由器";
@@ -156,7 +155,7 @@ final class SettingsWifi {
 
     void populate() {
         host.row("网络诊断", status(false), () -> host.info("当前网络", status(true)));
-        if (wifi == null) { host.row("Wi-Fi", "无线服务不可用", true, null); return; }
+        if (wifi == null || !SystemRoutes.wifi(host) || Build.VERSION.SDK_INT > 28) return;
         try {
             int state = wifi.getWifiState();
             boolean enabled = state == WifiManager.WIFI_STATE_ENABLED;
@@ -172,8 +171,10 @@ final class SettingsWifi {
                 else if (name.length() >= 2 && name.startsWith("\"") && name.endsWith("\"")) name = name.substring(1, name.length()-1);
                 info = "已连接 " + name + "  ·  " + wi.getRssi() + " dBm  ·  " + wi.getLinkSpeed() + " Mbps";
             }
-            host.row(enabled ? "关闭 Wi-Fi" : "开启 Wi-Fi", info, () -> toggle(!enabled));
-            if (!enabled) return;
+            if (state == WifiManager.WIFI_STATE_ENABLED || state == WifiManager.WIFI_STATE_DISABLED)
+                host.row(enabled ? "关闭 Wi-Fi" : "开启 Wi-Fi", info, () -> toggle(!enabled));
+            else host.row("Wi-Fi", state == WifiManager.WIFI_STATE_ENABLING ? "正在开启" : "正在关闭", null);
+            if (!enabled || !host.locationAvailable()) return;
             host.row(scanning ? "正在扫描…" : joining >= 0 ? "等待连接" : "扫描附近网络", message, denied, this::scan);
             if (!permitted() || !locationOn()) { results.clear(); return; }
             for (ScanResult ap : results) {
@@ -181,7 +182,7 @@ final class SettingsWifi {
                 host.row(ap.SSID, security + "  ·  " + ap.level + " dBm  ·  " + ap.frequency + " MHz",
                         "开放网络".equals(security), () -> prompt(ap));
             }
-        } catch (RuntimeException error) { host.row("无线网络不可用", "无法读取状态，请检查无线网络权限", true, null); }
+        } catch (RuntimeException error) { results.clear(); }
     }
 
     private void toggle(boolean enable) {
@@ -214,7 +215,10 @@ final class SettingsWifi {
     private void scan() {
         if (scanning || joining >= 0) { host.tip("请等待当前操作完成"); return; }
         if (!permitted()) {
-            if (denied && !host.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) host.appDetails(host.getPackageName());
+            if (denied && !host.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                if (!host.external(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + host.getPackageName()))))
+                    host.tip("系统已禁止位置授权，请在可用的系统权限管理中恢复");
+            }
             else host.requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION);
             return;
         }
@@ -223,7 +227,7 @@ final class SettingsWifi {
             if (!locationOn()) {
                 results.clear();
                 message = "Android 9 扫描需要开启系统位置信息";
-                if (!host.external(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))) host.tip(message);
+                host.location(true, this::scan);
             } else if (wifi.startScan()) {
                 scanning = true;
                 message = "正在搜索附近的 Wi-Fi…";
@@ -244,7 +248,8 @@ final class SettingsWifi {
             accessPoints.sort((a,b) -> Integer.compare(b.level, a.level));
             Set<String> seen = new HashSet<>();
             for (ScanResult ap : accessPoints) {
-                if (!TextUtils.isEmpty(ap.SSID) && seen.add(ap.SSID + "\n" + security(ap))) results.add(ap);
+                if (!TextUtils.isEmpty(ap.SSID) && !security(ap).endsWith("（不支持）")
+                        && seen.add(ap.SSID + "\n" + security(ap))) results.add(ap);
                 if (results.size() == 64) break;
             }
             message = !fresh ? "扫描受限或超时，仅显示缓存结果，请稍后重试" :
@@ -267,8 +272,7 @@ final class SettingsWifi {
         if (security.endsWith("（不支持）")) { host.tip("本机不支持该安全类型，请选择 WPA2 个人网络"); return; }
         if (joining >= 0 || scanning) { host.tip("请等待当前操作完成"); return; }
         if ("开放网络".equals(security)) {
-            new AlertDialog.Builder(host).setTitle(ap.SSID).setMessage("这是未加密的开放网络。只在确认网络可信时连接。")
-                    .setNegativeButton("取消", null).setPositiveButton("仍然连接", (d,w) -> join(ap, null)).show();
+            host.ui.message(ap.SSID, "这是未加密的开放网络。只在确认网络可信时连接。", "仍然连接", () -> join(ap, null));
             return;
         }
         EditText password = new EditText(host);
@@ -277,15 +281,13 @@ final class SettingsWifi {
         password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         password.setSaveEnabled(false);
         password.setImportantForAutofill(EditText.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-        LinearLayout box = new LinearLayout(host);
-        box.setPadding(host.px(20), host.px(6), host.px(20), 0);
-        box.addView(password, -1, -2);
-        AlertDialog dialog = new AlertDialog.Builder(host).setTitle(ap.SSID).setView(box)
-                .setPositiveButton("连接", null).setNegativeButton("取消", null).create();
-        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.setOnDismissListener(d -> password.getText().clear());
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+        LinearLayout box = host.ui.box(true);
+        SettingsUi.Modal dialog = host.ui.dialog(ap.SSID, box);
+        box.addView(password, -1, host.px(64));
+        LinearLayout buttons = host.ui.box(false);
+        buttons.addView(host.ui.action("取消", dialog::dismiss), new LinearLayout.LayoutParams(0, host.px(45), 1));
+        buttons.addView(new android.view.View(host), host.px(12), 1);
+        buttons.addView(host.ui.action("连接", () -> {
             String key = password.getText().toString();
             if (!key.matches("[ -~]{8,63}|[0-9a-fA-F]{64}")) {
                 password.setError("请输入 8–63 位可打印 ASCII 字符或 64 位十六进制密钥");
@@ -293,7 +295,17 @@ final class SettingsWifi {
                 return;
             }
             if (join(ap, key)) dialog.dismiss();
+        }), new LinearLayout.LayoutParams(0, host.px(45), 1));
+        box.addView(buttons, -1, -2);
+        final int secure = WindowManager.LayoutParams.FLAG_SECURE;
+        boolean alreadySecure = (host.getWindow().getAttributes().flags & secure) != 0;
+        host.getWindow().addFlags(secure);
+        dialog.setOnDismissListener(() -> {
+            password.getText().clear();
+            if (!alreadySecure) host.getWindow().clearFlags(secure);
         });
+        host.ui.open(dialog);
+        password.requestFocus();
     }
 
     private boolean join(ScanResult ap, String key) {

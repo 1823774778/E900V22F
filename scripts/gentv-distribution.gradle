@@ -1,0 +1,22 @@
+// Add an unsigned, non-debuggable TV variant to the pinned GenTV source tree.
+// APK signing runs in an isolated step with the project's stable certificate.
+allprojects { p ->
+    if (p.path == ':app') {
+        p.pluginManager.withPlugin('com.android.application') {
+            p.androidComponents.finalizeDsl { dsl ->
+                dsl.buildTypes.create('suite') { variant ->
+                    variant.debuggable = false
+                    variant.signingConfig = null
+                    variant.matchingFallbacks = ['release']
+                }
+                def source = new File(System.getenv('E900_GENTV_JAVA'))
+                if (!new File(source, 'com/gentv/tv/SuiteFirmware.java').isFile()) {
+                    throw new GradleException('Prepare the GenTV integration first')
+                }
+                dsl.sourceSets.getByName('main').java.setSrcDirs([source])
+                dsl.defaultConfig.ndk.abiFilters.clear()
+                dsl.defaultConfig.ndk.abiFilters.add('armeabi-v7a')
+            }
+        }
+    }
+}

@@ -30,7 +30,7 @@ MARKERS = {
     'suite_crash': r'AndroidRuntime\b.*Process: com\.e900v22f\.suite(?:,|$)',
 }
 PATTERNS = [(name, re.compile(pattern, re.I)) for name, pattern in MARKERS.items()]
-IR = re.compile(r'\bE900IR\b.*\btab1=(\d{1,3}) tab2=(\d{1,3})\b')
+IR = re.compile(r'\bE900IR\b.*\btab1=(\d{1,3}) tab2=(\d{1,3})(?: tab3=(\d{1,3}))?\b')
 
 
 def summarize(lines):
@@ -48,6 +48,8 @@ def summarize(lines):
         match = IR.search(line)
         if match:
             for table, code in enumerate(match.groups(), 1):
+                if code is None:
+                    continue
                 record(f'ir_tab{table}_' + ('zero' if int(code) == 0 else 'nonzero'), number)
     return {'format': 'e900v22f.boot-log/v1', 'events': events,
             'scope': 'Matched log lines only. Missing markers are inconclusive. Draw is not HDMI output; IR exits are not key events.'}

@@ -11,16 +11,19 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.WindowManager;
+import android.view.KeyEvent;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** A single, explicit press authorizes one utterance, never continuous background listening. */
 public class VoiceAssistantActivity extends Activity implements VoiceInput.Listener {
+    public static final String EXTRA_AUTO_START = "com.e900v22f.suite.AUTO_START";
     private static final int MIC_PERMISSION = 41;
+    static boolean visible;
     private VoiceStage stage;
     private VoiceInput input;
-    private boolean active, asking, grantedOnReturn, resumed, permissionSettings;
+    private boolean active, asking, grantedOnReturn, resumed, permissionSettings, autoStartPending;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -30,6 +33,18 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         stage = new VoiceStage(this, this::toggle, this::example);
         setContentView(stage);
         stage.focusTalk();
+        autoStartPending = state == null && getIntent().getBooleanExtra(EXTRA_AUTO_START, false);
+        getIntent().removeExtra(EXTRA_AUTO_START);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
+            intent.removeExtra(EXTRA_AUTO_START);
+            autoStartPending = true;
+            if (resumed) beginAuto();
+        }
     }
 
     private boolean permitted() {
@@ -38,6 +53,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
 
     private void toggle() {
         if (!resumed || asking) return;
+        autoStartPending = false;
         if (active) {
             stop();
             stage.show("已取消", "按确定可以重新说话", false);
@@ -74,7 +90,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
 
     @Override protected void onResume() {
         super.onResume();
-        resumed = true;
+        resumed = visible = true;
         if (permissionSettings && permitted()) {
             permissionSettings = false;
             stage.idle();
@@ -82,6 +98,23 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         }
         if (grantedOnReturn) {
             grantedOnReturn = false;
+            toggle();
+        }
+        if (autoStartPending) beginAuto();
+    }
+
+    /** A voice-key launch starts listening without requiring a second OK press. */
+    private void beginAuto() {
+        if (!autoStartPending || !resumed || asking) return;
+        autoStartPending = false;
+        if (active) return;
+        if (permitted()) {
+            active = true;
+            permissionSettings = false;
+            stage.prepare();
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            input.start();
+        } else {
             toggle();
         }
     }
@@ -94,14 +127,23 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
     }
 
     @Override protected void onPause() {
-        resumed = false;
+        resumed = visible = false;
         grantedOnReturn = false;
+        if (!asking && !permissionSettings) autoStartPending = false;
         if (active) {
             stop();
             stage.show("已停止收音", "按确定可以重新说话", false);
         }
         input.release();
         super.onPause();
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (RemoteKeys.voice(this, e)) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && !active && !asking) toggle();
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
     }
 
     @Override public void onBackPressed() {
@@ -144,10 +186,15 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
                     return;
                 case UPDATE:
                     // No URI, package, install flag or extras from speech may reach the updater.
-                    launch(new Intent(this, UpdateActivity.class)); return;
+                    if (SystemRoutes.ota(this)) launch(new Intent(this, UpdateActivity.class));
+                    else stage.show(phrase, "当前固件没有匹配的系统更新服务", true);
+                    return;
                 case SETTINGS: settings(Settings.ACTION_SETTINGS); return;
                 case WIFI: settings(Settings.ACTION_WIFI_SETTINGS); return;
-                case BLUETOOTH: settings(Settings.ACTION_BLUETOOTH_SETTINGS); return;
+                case BLUETOOTH:
+                    if (SystemRoutes.bluetooth(this) != null) settings(Settings.ACTION_BLUETOOTH_SETTINGS);
+                    else stage.show(phrase, "未检测到可用的蓝牙适配器", true);
+                    return;
                 case DISPLAY: settings(Settings.ACTION_DISPLAY_SETTINGS); return;
                 case SOUND: settings(Settings.ACTION_SOUND_SETTINGS); return;
                 case APPS: settings(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS); return;

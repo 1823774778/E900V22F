@@ -1,163 +1,388 @@
 package com.e900v22f.suite;
 
-import android.content.ActivityNotFoundException;
+import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
+import android.os.RecoverySystem;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.Reader;
+import java.io.InterruptedIOException;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
-import static com.e900v22f.suite.OtaPreflight.*;
-import static com.e900v22f.suite.SettingsActivity.AMBER;
-import static com.e900v22f.suite.SettingsActivity.AQUA;
-import static com.e900v22f.suite.SettingsActivity.MIST;
-import static com.e900v22f.suite.SettingsActivity.WHITE;
+import static com.e900v22f.suite.SettingsActivity.*;
+import static com.e900v22f.suite.UpdateManifest.require;
 
-/**
- * Read-only recovery update information and a local OTA preflight.
- *
- * The firmware OTA is a recovery package, not an in-app download. The picker
- * only reads a user-selected local ZIP; this activity never copies, installs,
- * reboots, or writes a partition. Recovery still has to perform the signed
- * package verification and the actual update.
- */
-public final class UpdateActivity extends TvPage {
-    private static final int PICK_OTA = 9301;
-    private TextView status;
-    private Thread auditThread;
+/** All operations start with an explicit foreground action. Only RecoverySystem can install. */
+public final class UpdateActivity extends Activity {
+    private static final int PICK = 9301;
+    // Serialize across activity recreation so two requests cannot modify the same private file.
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> new Thread(r, "e900-ota"));
+    private float scale;
+    private long current;
+    private TextView title, detail, caption;
+    private LinearLayout actions;
+    private ScrollView scroll;
+    private ProgressBar progress;
+    private UpdateTransfer job;
+    private Future<?> pending;
+    private boolean confirm, committing, resumed;
+    private UpdateManifest release;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        line("系统更新", 40, WHITE);
-        line("E900V22F Suite · Recovery OTA", 20, AQUA);
-        status = line("当前套件  " + appVersion(), 18, MIST);
-        line("仅检查你手动选择的本地 ZIP；不会联网、缓存、安装、重启或写入分区。", 17, MIST);
-        line("Recovery 仍须核验整包签名；当前使用公开测试密钥，不具备生产信任。", 17, AMBER);
-        action("选择本地 recovery OTA", this::pickOta).requestFocus();
-        action("查看设备与升级检查项", this::showChecks);
-        action("返回", this::finish);
+        if (!UpdateDevice.supported(this)) { finish(); return; }
+        current = UpdateDevice.current(this);
+        createPage();
+        idle("检查系统更新", "从 GitHub 获取最新版本和更新日志。下载完成后，你可以决定何时重启安装。");
     }
 
-    private void pickOta() {
-        if (auditThread != null && auditThread.isAlive()) return;
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/zip");
-        intent.putExtra(Intent.EXTRA_MIME_TYPES,
-                new String[]{"application/zip", "application/octet-stream"});
-        // Do not offer cloud/network providers: this flow is deliberately local-only.
-        intent.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
-        try {
-            startActivityForResult(intent, PICK_OTA);
-        } catch (ActivityNotFoundException | SecurityException ignored) {
-            status.setText("无法打开本地文件选择器，未检查。请在电脑上核对同版本文件摘要。");
-        }
+    private int px(int n) { return Math.round(scale * n); }
+    private LinearLayout column() {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
+    }
+    private GradientDrawable shape(int fill, int stroke) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(fill);
+        bg.setCornerRadius(px(12));
+        bg.setStroke(px(stroke == WHITE ? 2 : 1), stroke);
+        return bg;
+    }
+    private TextView label(String text, int size, int color) {
+        TextView v = new TextView(this);
+        v.setText(text);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(size));
+        v.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        v.setTextColor(color);
+        v.setIncludeFontPadding(false);
+        return v;
+    }
+    private void createPage() {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        scale = Math.min(dm.widthPixels / 960f, dm.heightPixels / 540f);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        LinearLayout root = new LinearLayout(this);
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF192D43, 0xFF122131, BG}));
+        root.setPadding(px(49), px(55), px(49), px(55));
+        LinearLayout info = column();
+        root.addView(info, px(264), -1);
+        info.addView(label("E900V22F    /    8188", 16, CYAN), -1, px(30));
+        TextView name = label("系统更新", 33, WHITE);
+        name.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        info.addView(name, -1, px(60));
+        info.addView(new View(this), -1, px(51));
+        info.addView(label("当前构建", 16, MIST), -1, px(28));
+        info.addView(label("#" + current, 42, WHITE), -1, px(63));
+        info.addView(label("Android 9  ·  " + OtaPreflight.CHANNEL, 15, MIST), -1, px(35));
+        info.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        info.addView(label("上 / 下  滚动更新日志", 14, MIST), -1, px(25));
+        info.addView(label("左 / 右  选择操作", 14, MIST), -1, px(25));
+        LinearLayout card = column();
+        card.setBackground(shape(0xFF1C2C3E, 0xFF344A61));
+        card.setPadding(px(28), px(25), px(28), px(26));
+        root.addView(card, new LinearLayout.LayoutParams(0, -1, 1));
+        title = label("", 25, WHITE);
+        card.addView(title, -1, px(46));
+        caption = label("", 15, AQUA);
+        card.addView(caption, -1, px(33));
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        card.addView(progress, -1, px(17));
+        scroll = new ScrollView(this);
+        scroll.setScrollbarFadingEnabled(false);
+        detail = label("", 17, MIST);
+        detail.setLineSpacing(px(5), 1);
+        detail.setPadding(0, px(13), px(10), px(10));
+        scroll.addView(detail, -1, -2);
+        card.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        card.addView(new View(this), -1, px(14));
+        actions = new LinearLayout(this);
+        card.addView(actions, -1, px(51));
+        setContentView(root);
+    }
+    private void page(String heading, String sub, String body) {
+        confirm = false;
+        title.setText(heading);
+        caption.setText(sub);
+        detail.setText(body);
+        detail.setTextColor(MIST);
+        scroll.scrollTo(0, 0);
+        actions.removeAllViews();
+        progress.setVisibility(View.INVISIBLE);
+    }
+    private void button(String text, Runnable action) {
+        TextView view = label(text, 17, WHITE);
+        view.setFocusable(true);
+        view.setGravity(Gravity.CENTER);
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_pressed}, shape(0xFF416587, WHITE));
+        bg.addState(new int[]{android.R.attr.state_focused}, shape(0xFF304F6D, WHITE));
+        bg.addState(new int[]{}, shape(0xFF24384E, 0xFF415973));
+        view.setBackground(bg);
+        view.setOnClickListener(v -> {
+            if (resumed && !committing && v.getParent() == actions) action.run();
+        });
+        if (actions.getChildCount() > 0) actions.addView(new View(this), px(14), 1);
+        actions.addView(view, new LinearLayout.LayoutParams(0, -1, 1));
+        if (actions.getChildCount() == 1) view.requestFocus();
+    }
+    private void idle(String heading, String body) {
+        release = null;
+        page(heading, "GitHub Releases  ·  8188 完整系统包", body);
+        button("检查更新", this::checkOnline);
+        Intent picker = UpdateDevice.picker(this);
+        if (picker != null) button("检查本地包", () -> {
+            try { startActivityForResult(picker, PICK); }
+            catch (RuntimeException e) { idle("无法打开文件选择器", "请检查系统文件管理应用是否可用。"); }
+        });
     }
 
-    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != PICK_OTA || resultCode != RESULT_OK || data == null) return;
-        Uri uri = data.getData();
-        if (uri == null || !"content".equals(uri.getScheme())) {
-            status.setText("未选择本地文档，未进行检查。");
-            return;
-        }
-        if (auditThread != null && auditThread.isAlive()) {
-            status.setText("正在检查本地 OTA…");
-            return;
-        }
-        status.setText("正在检查本地 OTA…");
-        auditThread = new Thread(() -> {
-            String result;
+    private interface Work { Runnable run(UpdateTransfer transfer) throws Exception; }
+    private void work(String heading, String body, Work action) {
+        if (job != null || committing) return;
+        page(heading, "正在处理…", body);
+        progress.setVisibility(View.VISIBLE);
+        progress.setIndeterminate(true);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        button("取消", this::cancel);
+        UpdateTransfer transfer = new UpdateTransfer();
+        job = transfer;
+        pending = IO.submit(() -> {
             try {
-                result = inspect(uri);
-            } catch (Exception e) {
-                result = "拒绝 OTA\n" + safeMessage(e)
-                        + "\n未缓存、未安装、未重启；请换用经过发布流程核验的 ZIP。";
+                Runnable result = action.run(transfer);
+                transfer.check();
+                runOnUiThread(() -> { if (done(transfer)) result.run(); });
+            } catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (done(transfer)) idle("更新未完成", error(failure) + "\n\n未启动安装。" +
+                            (failure instanceof java.security.GeneralSecurityException
+                                    ? "请核对固件通道和版本。" : "请检查网络、系统时间和可用空间后重试。"));
+                });
             }
-            final String message = result;
-            runOnUiThread(() -> {
-                if (!isFinishing() && !isDestroyed()) status.setText(message);
+        });
+    }
+    private static String error(Exception failure) {
+        if (failure instanceof InterruptedIOException) return "连接超时或操作已中断。";
+        String msg = failure.getMessage();
+        if (failure instanceof IOException && msg != null && msg.length() < 90 && msg.matches(".*[\\u4e00-\\u9fa5].*")
+                && !msg.contains("/") && !msg.contains("?")) return msg;
+        if (failure instanceof java.security.GeneralSecurityException) return "签名或系统兼容性检查未通过。";
+        return "无法获取或校验此版本，请稍后重试。";
+    }
+    private boolean done(UpdateTransfer transfer) {
+        if (job != transfer) return false;
+        job = null;
+        pending = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        return !isDestroyed() && !isFinishing();
+    }
+    private void cancel() {
+        if (job == null || committing) return;
+        job.cancel();
+        pending.cancel(true);
+        if (done(job)) idle("操作已取消", "再次检查更新后，可以继续下载同一版本的系统包。");
+    }
+    private void meter(UpdateTransfer transfer, String text, int percent) {
+        runOnUiThread(() -> {
+            if (job != transfer) return;
+            caption.setText(text + "    " + percent + "%");
+            progress.setIndeterminate(false);
+            progress.setProgress(percent);
+        });
+    }
+    private static String size(long bytes) { return String.format(Locale.ROOT, "%.1f MiB", bytes / 1048576.0); }
+    private File archive() { return new File(getNoBackupFilesDir(), "ota-" + release.sha256 + ".zip"); }
+    private void checkOnline() {
+        work("正在检查更新", "正在验证发布签名、机型和系统通道。", transfer -> {
+            byte[] key = UpdateTransfer.read(getAssets().open("ota/release-public.der"), 1024);
+            UpdateManifest found = transfer.latest(key, OtaPreflight.CHANNEL);
+            return () -> {
+                if (found.build <= current) {
+                    idle(found.build == current ? "当前已是最新版本" : "当前构建高于发布版本",
+                            "GitHub 发布版本  #" + found.build + "\n\n" + found.notes);
+                } else {
+                    release = found;
+                    offer();
+                }
+            };
+        });
+    }
+    private void offer() {
+        long saved = archive().length();
+        page("发现新版本  #" + release.build, "套件 " + release.version + "    ·    完整包 " + size(release.size), release.notes);
+        button(saved == release.size ? "校验已下载的更新" : (saved > 0 && saved < release.size ? "继续下载" : "下载更新"), this::download);
+        button("暂不更新", this::finish);
+    }
+    private void download() {
+        UpdateManifest target = release;
+        File file = archive();
+        work((file.length() == target.size ? "校验系统包  #" : "下载系统包  #") + target.build,
+                "下载中断后可续传。校验完成前不会安装。", transfer -> {
+            cleanup(this, file);
+            int[] last = {-1};
+            transfer.download(target, file, (bytes, total) -> {
+                int percent = (int)(bytes * 100 / total);
+                if (last[0] != percent) {
+                    last[0] = percent;
+                    meter(transfer, size(bytes) + " / " + size(total), percent);
+                }
             });
-        }, "e900-ota-preflight");
-        auditThread.start();
+            verify(transfer, target, file);
+            return this::ready;
+        });
     }
-
-    @Override protected void onDestroy() {
-        if (auditThread != null) auditThread.interrupt();
-        super.onDestroy();
-    }
-
-    private void showChecks() {
-        status.setText("设备  " + propertyOr("ro.product.device", Build.DEVICE)
-                + "  ·  板号 " + Build.BOARD
-                + "\nAndroid  " + Build.VERSION.RELEASE + "  ·  API " + Build.VERSION.SDK_INT
-                + "\nSuite build  " + propertyOr("ro.e900v22f.build", "未提供")
-                + "\n通道  " + propertyOr("ro.e900v22f.channel", "未提供")
-                + "\n流程  选本地 ZIP → 看 SHA-256 与检查结果 → Recovery 再核验签名并手动确认\n"
-                + "本页不会下载、缓存、安装、重启或写入分区。");
-    }
-
-    private String inspect(Uri uri) throws Exception {
-        checkCurrentDevice();
-        long currentBuild = decimal(propertyOr("ro.e900v22f.build", ""), "本机构建号");
-        if (currentBuild < MIN_BUILD || currentBuild > MAX_BUILD) throw new IOException("本机构建号不匹配");
-        String template = assetText("ota/updater-script.in").replace("\r\n", "\n");
-        try (InputStream input = getContentResolver().openInputStream(uri)) {
-            if (input == null) throw new IOException("无法读取所选文件");
-            return inspectPackage(input, currentBuild, template);
-        }
-    }
-
-    private void checkCurrentDevice() throws IOException {
-        String device = propertyOr("ro.product.device", Build.DEVICE);
-        if (!DEVICE.equals(device)) throw new IOException("设备不匹配: " + device);
-        if (Build.VERSION.SDK_INT != 28) throw new IOException("仅接受 Android 9 / API 28 基线");
-        String fingerprint = propertyOr("ro.build.fingerprint", Build.FINGERPRINT);
-        if (!FINGERPRINT.equals(fingerprint)) throw new IOException("系统指纹不匹配");
-        String channel = propertyOr("ro.e900v22f.channel", "");
-        if (!CHANNEL.equals(channel)) throw new IOException("Suite 通道缺失或不匹配");
-    }
-
-    private String assetText(String name) throws IOException {
-        StringBuilder text = new StringBuilder();
-        try (Reader reader = new InputStreamReader(getAssets().open(name), ASCII)) {
-            char[] buffer = new char[4096];
-            int count;
-            while ((count = reader.read(buffer)) != -1) text.append(buffer, 0, count);
-        }
-        return text.toString();
-    }
-
-    private static String safeMessage(Throwable error) {
-        String message = error.getMessage();
-        return message == null || message.length() == 0 ? error.getClass().getSimpleName() : message;
-    }
-
-    private static String propertyOr(String key, String fallback) {
+    private void verify(UpdateTransfer transfer, UpdateManifest target, File file) throws Exception {
+        require(UpdateDevice.supported(this) && UpdateDevice.current(this) == current, "设备环境已变化");
         try {
-            Class<?> type = Class.forName("android.os.SystemProperties");
-            java.lang.reflect.Method get = type.getMethod("get", String.class, String.class);
-            String value = (String) get.invoke(null, key, "");
-            return value == null || value.length() == 0 ? fallback : value;
-        } catch (Exception ignored) {
-            return fallback;
+            transfer.check();
+            transfer.verify(file, target, (bytes, total) -> meter(transfer, "校验文件摘要", (int)(bytes * 100 / total)));
+            transfer.check();
+            OtaPreflight.inspect(file, current, target.build, false);
+            transfer.check();
+            RecoverySystem.verifyPackage(file, percent -> meter(transfer, "校验系统签名和兼容性", percent), null);
+            transfer.check();
+        } catch (Exception error) {
+            transfer.check(); // Preserve a cancelled download, discard only an invalid complete file.
+            file.delete();
+            throw error;
         }
     }
-
-    private String appVersion() {
-        try {
-            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
-            return info.versionName + " (" + info.versionCode + ")";
-        } catch (PackageManager.NameNotFoundException ignored) {
-            return "未知";
+    private void ready() {
+        page("已通过校验  #" + release.build, "签名、机型和完整性检查通过", release.notes);
+        button("准备安装", this::confirmInstall);
+        button("稍后安装", this::finish);
+    }
+    private void confirmInstall() {
+        page("重启并安装更新？", "#" + current + "   →   #" + release.build + "    ·    单系统分区",
+                "请先备份重要数据。更新会重写系统和厂商分区，保留用户数据分区。\n\n安装期间请保持供电。中途断电可能导致无法开机，需要使用匹配的线刷包恢复。");
+        detail.setTextColor(AMBER);
+        confirm = true;
+        button("取消", this::ready);
+        button("已备份，重启安装", () -> {
+            File file = archive();
+            UpdateManifest target = release;
+            work("安装前复核", "复核通过后将自动重启。此时仍可取消。", transfer -> {
+                verify(transfer, target, file);
+                return () -> handoff(file);
+            });
+        });
+    }
+    private void handoff(File file) {
+        if (!resumed || !hasWindowFocus() || !UpdateDevice.supported(this)) {
+            idle("已停止安装", "请回到更新页重新检查并确认安装。");
+            return;
         }
+        committing = true;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        page("正在重启安装", "即将进入 Recovery", "请保持供电，等待安装和重启完成。");
+        IO.execute(() -> {
+            try { RecoverySystem.installPackage(this, file); }
+            catch (Exception failure) {
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    committing = false;
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    idle("无法进入系统更新", "系统未能完成重启请求。请检查 Recovery 和缓存分区，勿强制断电。");
+                });
+            }
+        });
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent intent) {
+        super.onActivityResult(code, result, intent);
+        if (code != PICK || result != RESULT_OK || intent == null) return;
+        Uri uri = intent.getData();
+        if (uri == null || !"content".equals(uri.getScheme())) { idle("文件不可用", "请选择本地 ZIP 文件。"); return; }
+        work("检查本地系统包", "只检查所选文件，完成后删除临时副本。", transfer -> {
+            File tmp = File.createTempFile("audit-", ".zip", getCacheDir());
+            try {
+                try (InputStream in = getContentResolver().openInputStream(uri); FileOutputStream out = new FileOutputStream(tmp)) {
+                    require(in != null, "无法读取所选文件");
+                    byte[] buf = new byte[131072];
+                    long total = 0, free = getCacheDir().getUsableSpace() - (128L << 20);
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        transfer.check();
+                        total += n;
+                        require(total <= OtaPreflight.MAX_PACKAGE && total <= free, "文件过大或内部空间不足");
+                        out.write(buf, 0, n);
+                    }
+                }
+                transfer.check();
+                RecoverySystem.verifyPackage(tmp, percent -> meter(transfer, "校验系统签名和兼容性", percent), null);
+                transfer.check();
+                long build = OtaPreflight.inspect(tmp, current, 0, true);
+                return () -> idle("本地包检查通过", "目标构建  #" + build + "\n\n未安装本地包。可通过检查更新获取已发布的版本。");
+            } finally { tmp.delete(); }
+        });
+    }
+
+    private static void cleanup(Context context, File keep) {
+        File[] files = context.getNoBackupFilesDir().listFiles();
+        if (files != null) for (File file : files) {
+            if (!file.equals(keep) && file.getName().matches("ota-[a-f0-9]{64}\\.zip")) file.delete();
+        }
+    }
+    static void afterBoot(Context context) {
+        if (UpdateDevice.current(context) == 0) return;
+        Context app = context.getApplicationContext();
+        IO.execute(() -> {
+            File[] files = app.getNoBackupFilesDir().listFiles();
+            if (files == null) return;
+            for (File file : files) {
+                if (!file.getName().matches("ota-[a-f0-9]{64}\\.zip")) continue;
+                try {
+                    long target = OtaPreflight.inspect(file, OtaPreflight.MIN_BUILD, 0, false);
+                    if (target <= UpdateDevice.current(app)) file.delete();
+                } catch (Exception ignored) { /* A partial download can still be resumed. */ }
+            }
+        });
+    }
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        if (scroll != null && (key == KeyEvent.KEYCODE_DPAD_DOWN || key == KeyEvent.KEYCODE_DPAD_UP)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN)
+                scroll.smoothScrollBy(0, key == KeyEvent.KEYCODE_DPAD_DOWN ? px(80) : -px(80));
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+    @Override protected void onResume() { super.onResume(); resumed = true; }
+    @Override protected void onPause() {
+        resumed = false;
+        if (!committing) {
+            cancel();
+            if (confirm) ready();
+        }
+        super.onPause();
+    }
+    @Override public void onBackPressed() {
+        if (committing) return;
+        if (job != null) cancel();
+        else if (confirm) ready();
+        else super.onBackPressed();
     }
 }

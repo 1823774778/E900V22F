@@ -2,226 +2,189 @@ name: Build E900V22F custom firmware
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  STOCK_URL: https://github.com/1823774778/E900V22F/releases/download/stock-e900v22f-20240426/E900V22F-stock-20240426-update.zip
-  STOCK_SHA256: dc280bc916958786c726e28952201896a761d49ccdbe59d63ee577bcf928c293
+  group: e900v22f-8188-main
+  cancel-in-progress: false
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    if: github.ref == 'refs/heads/main' && github.repository == '1823774778/E900V22F'
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+      artifact: E900V22F-Suite-${{ steps.version.outputs.build }}-${{ github.run_attempt }}
     steps:
-      - name: Check out source and GenTV submodule
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          submodules: recursive
+          persist-credentials: false
+          submodules: true
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - name: Assign one firmware and APK version
+        id: version
+        run: |
+          set -euo pipefail
+          # Versions 14 and 15 were used by local 8188 validation builds.
+          build=$((GITHUB_RUN_NUMBER + 3))
+          test "$build" -ge 16
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "SUITE_BUILD=$build" >> "$GITHUB_ENV"
+          echo "TOOLS=$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_ENV"
+          mkdir -p dist work/firmware work/classes
+
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
 
-      - name: Install image and compression tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y brotli e2fsprogs android-sdk-libsparse-utils zip unzip
-
-      - name: Exercise offline boot and keep-data regressions
-        run: |
-          python3 -m unittest discover -s scripts -p 'test_*.py' -v
-          javac -encoding UTF-8 -d "$RUNNER_TEMP" app/src/main/java/com/e900v22f/suite/VoiceCommand.java tests/VoiceCommandTest.java
-          java -cp "$RUNNER_TEMP" com.e900v22f.suite.VoiceCommandTest
-          bash -n scripts/build_cache.sh
-          bash -n scripts/patch_rootfs.sh
-
-      - name: Build GenTV launcher from source (debug APK)
-        working-directory: gentv/launcher
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug -PgentvApiBaseUrl=https://api.gentv.app/tv/
-
-      - name: Stage GenTV launcher APK
-        run: |
-          mkdir -p dist
-          cp gentv/launcher/app/build/outputs/apk/debug/app-debug.apk dist/GenTV.apk
-
-      - name: Build E900V22F settings and voice assistant APK
-        run: |
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk dist/E900V22FSuite.apk
-          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
-          "$analyzer" manifest print dist/GenTV.apk > gentv-manifest.xml
-          "$analyzer" manifest print dist/E900V22FSuite.apk > suite-manifest.xml
-          python3 - <<'PY'
-          import os, xml.etree.ElementTree as ET
-          a = '{http://schemas.android.com/apk/res/android}'
-          gen, suite = [ET.parse(p + '-manifest.xml').getroot() for p in ('gentv', 'suite')]
-          assert int(suite.get(a+'versionCode'), 0) == int(os.environ['GITHUB_RUN_NUMBER'])
-          assert suite.get(a+'versionName') == '1.1.0'
-          assert gen.get('package') == 'com.gentv.tv'
-          main = next(e for e in gen.findall('application/activity') if e.get(a+'name') in ('.MainActivity', 'com.gentv.tv.MainActivity'))
-          assert main.get(a+'exported') == 'true'
-          assert any(c.get(a+'name') == 'android.intent.category.HOME' for c in main.findall('intent-filter/category'))
-          boot = next(e for e in suite.findall('application/receiver') if e.get(a+'name').endswith('.BootReceiver'))
-          assert boot.get(a+'directBootAware') == 'true'
-          assert {e.get(a+'name') for e in boot.findall('intent-filter/action')} == {'android.intent.action.' + name for name in ('BOOT_COMPLETED', 'LOCKED_BOOT_COMPLETED')}
-          home = next(e for e in suite.findall('application/activity') if e.get(a+'name').endswith('.HomeActivity'))
-          assert all(home.get(a+k) == 'true' for k in ('directBootAware', 'exported'))
-          assert home.get(a+'hardwareAccelerated') == 'false'
-          assert any(c.get(a+'name') == 'android.intent.category.HOME' for c in home.findall('intent-filter/category'))
-          for name in ('.UpdateActivity', '.VoiceAssistantActivity'):
-              assert next(e for e in suite.findall('application/activity') if e.get(a+'name').endswith(name)).get(a+'exported') == 'false'
-          assert not {p.get(a+'name') for p in suite.findall('uses-permission')} & {'android.permission.'+p for p in ('REBOOT','RECOVERY','ACCESS_CACHE_FILESYSTEM','INTERNET')}
-          PY
-
-      - name: Download and checksum pinned base OTA
+      - name: Verify host tools and test dependencies
         run: |
           set -euo pipefail
-          curl -fL --retry 5 --retry-all-errors -o stock.zip "$STOCK_URL"
-          echo "$STOCK_SHA256  stock.zip" | sha256sum -c -
+          if [[ ! -x "$TOOLS/apksigner" || ! -f "$ANDROID_HOME/platforms/android-34/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-34' 'build-tools;34.0.0'
+          fi
+          command -v e2fsck debugfs openssl
+          curl -fsSL --retry 4 -o work/json.jar https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
+          echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  work/json.jar' | sha256sum -c -
 
-      - name: Rebuild raw system images from block OTA
+      - name: Run settings, remote, update and Recovery regression tests
         run: |
-          mkdir -p work
-          python3 scripts/stock_update.py unpack --zip stock.zip --out work/stock
-          python3 - <<'PY'
-          from pathlib import Path
-          import struct
+          set -euo pipefail
+          python -m unittest discover -s scripts -p 'test_*.py' -v
+          src=app/src/main/java/com/e900v22f/suite
+          javac --release 8 -encoding UTF-8 -cp work/json.jar -d work/classes "$src"/{VoiceCommand,UpdateManifest,UpdateTransfer,OtaPreflight}.java tests/*.java
+          for test in VoiceCommandTest UpdateTransferTest; do
+            java -cp work/classes:work/json.jar "com.e900v22f.suite.$test"
+          done
+          cd recovery
+          go test -count=1 -v ./...
+          GOOS=linux GOARCH=arm GOARM=7,softfloat CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -buildid=' -o ../work/update-binary .
+          file ../work/update-binary
 
-          for name in ("system", "vendor", "odm", "product"):
-              image = Path(f"work/stock/{name}.raw")
-              with image.open("rb") as f:
-                  f.seek(1024 + 56)
-                  magic = struct.unpack("<H", f.read(2))[0]
-              if magic != 0xEF53:
-                  raise SystemExit(f"{image} has no ext4 superblock")
-              print(f"{image}: {image.stat().st_size} bytes, ext4 magic OK")
-          PY
-
-      - name: Patch and verify boot configuration in ext4 images
+      - name: Build GenTV and Suite from source
         run: |
-          sudo -E bash scripts/patch_rootfs.sh \
-            work/stock/system.raw work/stock/vendor.raw \
-            dist/E900V22FSuite.apk dist/GenTV.apk \
-            "$PWD/work/rootfs" "${GITHUB_RUN_NUMBER}"
-          python3 scripts/check_ext4.py
-          bash scripts/build_cache.sh
+          set -euo pipefail
+          chmod +x gradlew gentv/launcher/gradlew
+          python scripts/prepare_gentv.py
+          export E900_GENTV_JAVA="$GITHUB_WORKSPACE/work/gentv-java"
+          (cd gentv/launcher && ./gradlew --no-daemon -I "$GITHUB_WORKSPACE/scripts/gentv-distribution.gradle" :app:assembleSuite -PgentvApiBaseUrl=https://api.gentv.app/tv/)
+          ./gradlew --no-daemon :app:assembleRelease
 
-      - name: Upload ext4 fsck diagnostics
+      - name: Fetch the pinned 8188 USB baseline
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 5 --retry-all-errors --proto '=https' -o work/base.img \
+            https://github.com/1823774778/E900V22F/releases/download/base-fh8188/E900V22F-fh8188-base.img
+          echo '83b5fbcb2cd1a3899912e0e8ee0f2f70bd4d7aed73bc36bdc1d235070008466d  work/base.img' | sha256sum -c -
+
+      - name: Sign both APKs with their permanent project identities
+        env:
+          APK: ${{ secrets.E900_APK_PK8_B64 }}
+          GENTV: ${{ secrets.E900_GENTV_PK8_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -f "$keys/suite.pk8" "$keys/gentv.pk8"; rmdir "$keys"' EXIT
+          printf %s "$APK" | base64 -d > "$keys/suite.pk8"
+          printf %s "$GENTV" | base64 -d > "$keys/gentv.pk8"
+          unset APK GENTV
+          "$TOOLS/apksigner" sign --key "$keys/suite.pk8" --cert signing/suite.x509.pem --v4-signing-enabled false \
+            --out dist/E900V22FSuite.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$TOOLS/apksigner" sign --key "$keys/gentv.pk8" --cert signing/gentv.x509.pem --v4-signing-enabled false \
+            --out dist/GenTV.apk gentv/launcher/app/build/outputs/apk/suite/app-suite-unsigned.apk
+
+      - name: Assemble and read back 8188 USB firmware
+        run: |
+          python -u scripts/build_8188.py --base work/base.img --suite dist/E900V22FSuite.apk --gentv dist/GenTV.apk \
+            --tools "$TOOLS" --work work/firmware --output dist --build "$SUITE_BUILD"
+
+      - name: Produce the signed full OTA and GitHub release index
+        env:
+          OTA: ${{ secrets.E900_OTA_PK8_B64 }}
+          FEED: ${{ secrets.E900_FEED_PK8_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -f "$keys/ota.pk8" "$keys/feed.pk8"; rmdir "$keys"' EXIT
+          printf %s "$OTA" | base64 -d > "$keys/ota.pk8"
+          printf %s "$FEED" | base64 -d > "$keys/feed.pk8"
+          unset OTA FEED
+          python -u scripts/build_ota.py --work work/firmware --updater work/update-binary --build "$SUITE_BUILD" --key "$keys/ota.pk8"
+          python scripts/release.py --build "$SUITE_BUILD" --commit "$GITHUB_SHA" --key "$keys/feed.pk8" --notes work/release-notes.md
+
+      - name: Exercise the shipped client and Recovery on the signed payload
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          java -cp work/classes:work/json.jar com.e900v22f.suite.OtaPreflightTest dist "$SUITE_BUILD"
+          export E900_TEST_OTA="$PWD/dist/E900V22F-Suite-OTA.zip"
+          (cd recovery && go test -count=1 -v ./...)
+
+      - name: Save filesystem check logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: E900V22F-fsck-${{ github.run_number }}
-          path: work/e2fsck-*.txt
-          if-no-files-found: warn
+          name: e2fsck-${{ github.run_number }}-${{ github.run_attempt }}
+          path: work/firmware/*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
-      - name: Convert final raw partitions to Android sparse images
-        run: |
-          mkdir -p work/rebuilt
-          for part in cache odm product system vendor; do
-            img2simg "work/stock/${part}.raw" "work/rebuilt/${part}.sparse" 4096
-          done
-
-      - name: Build Amlogic USB Burning Tool image
-        run: |
-          python3 scripts/build_usb.py \
-            --stock-dir work/stock \
-            --rebuilt-dir work/rebuilt \
-            --out dist/E900V22F-Suite-USB.img
-
-      - name: Use JDK 8 for the legacy AOSP signapk jar
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '8'
-
-      - name: Repack and sign update ZIP
-        run: |
-          set -euo pipefail
-          python3 scripts/stock_update.py pack-ota \
-            --original-zip stock.zip \
-            --system work/stock/system.raw \
-            --vendor work/stock/vendor.raw \
-            --build "${GITHUB_RUN_NUMBER}" \
-            --out work/unsigned-ota.zip \
-            --work work/otawork
-          java -jar signing/signapk.jar -w \
-            signing/testkey.x509.pem signing/testkey.pk8 \
-            work/unsigned-ota.zip dist/E900V22F-Suite-OTA.zip
-
-      - name: Verify outputs
-        run: |
-          set -euo pipefail
-          unzip -t dist/E900V22F-Suite-OTA.zip | tail -n 3
-          python3 scripts/verify_outputs.py \
-            --ota dist/E900V22F-Suite-OTA.zip \
-            --usb dist/E900V22F-Suite-USB.img \
-            --system-raw work/stock/system.raw \
-            --vendor-raw work/stock/vendor.raw \
-            --build "${GITHUB_RUN_NUMBER}"
-          python3 scripts/verify_ota_signature.py \
-            dist/E900V22F-Suite-OTA.zip signing/testkey.x509.pem
-          javac -encoding UTF-8 -d "$RUNNER_TEMP" app/src/main/java/com/e900v22f/suite/OtaPreflight.java tests/OtaPreflightTest.java
-          ota=dist/E900V22F-Suite-OTA.zip
-          java -cp "$RUNNER_TEMP" com.e900v22f.suite.OtaPreflightTest "$ota" "$GITHUB_RUN_NUMBER" "$(sha256sum "$ota" | cut -d' ' -f1)"
-
-      - name: Make checksum list and upload build artifacts
-        run: |
-          set -euo pipefail
-          cp work/rootfs/boot-contract.json dist/boot-contract.json
-          (cd dist && sha256sum \
-            E900V22F-Suite-OTA.zip E900V22F-Suite-USB.img \
-            E900V22FSuite.apk GenTV.apk boot-contract.json > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
-          ls -lh dist
-        # Upload the immutable run artifacts even if release publishing is unavailable.
-      - name: Upload workflow artifacts
+      - name: Stage checked firmware for publication
         uses: actions/upload-artifact@v4
         with:
-          name: E900V22F-Suite-${{ github.run_number }}
-          path: dist/
+          name: E900V22F-Suite-${{ steps.version.outputs.build }}-${{ github.run_attempt }}
+          path: |
+            dist/
+            work/release-notes.md
+          compression-level: 0
+          retention-days: 3
           if-no-files-found: error
 
-      - name: Publish GitHub Release
-        if: github.ref == 'refs/heads/main'
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      SUITE_BUILD: ${{ needs.build.outputs.build }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+      - name: Publish only complete, current builds as Latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="suite-build-${GITHUB_RUN_NUMBER}"
-          cat > work/release-notes.md <<EOF
-          E900V22F / S905L3SB (GXLX3) Android 9 诊断测试版 ${GITHUB_RUN_NUMBER} · ${GITHUB_SHA}
-
-          **第 4、9 版 USB 有黑屏和遥控失效反馈。本版未验真机，不是救砖包。第 9 版 OTA 会格式化 data，请勿用于保数据升级。** 未核对板号/芯片/内存、备份和准备匹配的恢复包前不要刷机。底包未经厂商鉴真，测试签名公开，不提供生产级信任。
-
-          - 本地首页、电视设置、离线语音；独立加载两份红外表。按 E900IR、E900Boot 日志及脱敏冷启动串口记录定位；首次绘制不证明 HDMI 有画面。
-          - USB 会写引导及多个分区，改用空白 cache。不要盲刷或全擦。
-          - 仅本版 Recovery OTA：适配同底包套件的 system/vendor 全分区更新，不格式化 data，不更新引导，不是增量包。非 A/B，断电可能无法启动；请先备份。
-          - 另含 GenTV 和 E900V22FSuite 两个 APK、静态启动报告 boot-contract.json。用 \`sha256sum -c SHA256SUMS.txt\` 核对五个文件。
-          EOF
-
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" \
-              --title "E900V22F Suite build ${GITHUB_RUN_NUMBER}" \
-              --notes-file work/release-notes.md
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          tag="suite-build-$SUITE_BUILD"
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if gh release view "$tag" --json isDraft,targetCommitish > status.json 2>/dev/null; then
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' status.json
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "E900V22F 8188 · 构建 $SUITE_BUILD" --notes-file work/release-notes.md
           fi
-
-          gh release upload "$TAG" --clobber \
-            dist/E900V22F-Suite-USB.img \
-            dist/E900V22F-Suite-OTA.zip \
-            dist/SHA256SUMS.txt \
-            dist/boot-contract.json \
-            dist/GenTV.apk \
-            dist/E900V22FSuite.apk
-
-          gh release edit "$TAG" --draft=false --latest
+          gh release upload "$tag" --clobber dist/*
+          gh release view "$tag" --json assets --jq '.assets[] | [.name, .size, .state] | @tsv' | sort > uploaded
+          for f in dist/*; do printf '%s\t%s\tuploaded\n' "$(basename "$f")" "$(stat -c %s "$f")"; done | sort > expected
+          diff -u expected uploaded
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          gh release edit "$tag" --draft=false --latest
+          gh release view "$tag" --json url,isDraft,assets --jq '{url,isDraft,assets: [.assets[].name]}'

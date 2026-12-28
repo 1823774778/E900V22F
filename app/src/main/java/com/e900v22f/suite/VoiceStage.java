@@ -17,6 +17,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
 /** A single large type stage, with a separate remote-operated command rail. */
@@ -70,7 +72,16 @@ final class VoiceStage extends LinearLayout {
         rail.addView(text("也可直接选择，按确定执行", 17, MUTED, false, Gravity.START), row(40));
         rail.addView(new View(context), row(10));
         Button previous = null;
-        for (String phrase : new String[]{"音量调到百分之三十", "取消静音", "打开网络设置", "打开蓝牙设置", "打开系统更新", "返回桌面"}) {
+        List<String> samples = new ArrayList<>();
+        if (SystemRoutes.adjustableVolume(context)) samples.add("音量调到百分之三十");
+        samples.add("打开网络设置");
+        if (SystemRoutes.bluetooth(context) != null) samples.add("打开蓝牙设置");
+        samples.add("打开应用管理");
+        if (SystemRoutes.ota(context)) samples.add("打开系统更新");
+        else samples.add("打开设备信息");
+        if (samples.size() < 5) samples.add("打开显示设置");
+        samples.add("返回桌面");
+        for (String phrase : samples) {
             Button sample = button(phrase, false, () -> execute.accept(phrase));
             LayoutParams slot = row(64);
             slot.topMargin = px(5);

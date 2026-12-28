@@ -2,6 +2,7 @@ package com.e900v22f.suite;
 
 import android.content.Context;
 import android.content.res.AssetManager;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
@@ -99,7 +100,7 @@ final class VoiceInput {
             post(id, () -> listener.onError("离线识别不可用，请检查存储空间或固件"));
         } catch (RuntimeException e) {
             Log.w(TAG, "Audio input unavailable", e);
-            post(id, () -> listener.onError("请连接麦克风，并关闭占用它的应用"));
+            post(id, () -> listener.onError("没有收到音频，请配对语音遥控器或连接麦克风"));
         }
     }
 
@@ -107,39 +108,90 @@ final class VoiceInput {
         int channel = AudioFormat.CHANNEL_IN_MONO, format = AudioFormat.ENCODING_PCM_16BIT;
         int min = AudioRecord.getMinBufferSize(RATE, channel, format);
         if (min <= 0) throw new IllegalStateException("unsupported audio format");
-        AudioRecord mic = new AudioRecord(MediaRecorder.AudioSource.MIC, RATE, channel, format,
-                Math.max(min, RATE));
-        try {
-            if (id != generation) return "";
-            if (mic.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException("no input");
-            mic.startRecording();
-            if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("busy");
-            short[] pcm = new short[RATE / 20];
-            long start = SystemClock.elapsedRealtime(), lastAudio = start, lastText = start;
-            while (generation == id && SystemClock.elapsedRealtime() - start < 9000) {
-                int n = mic.read(pcm, 0, pcm.length, AudioRecord.READ_NON_BLOCKING);
-                long now = SystemClock.elapsedRealtime();
-                if (n < 0 || now - lastAudio > 1600) throw new IllegalStateException("no audio data");
-                if (n == 0) { SystemClock.sleep(20); continue; }
-                lastAudio = now;
-                double sum = 0;
-                for (int i = 0; i < n; i++) sum += pcm[i] * (double) pcm[i];
-                float level = (float) Math.min(1, Math.log1p(Math.sqrt(sum / n) / 80) / 4.5);
-                post(id, () -> listener.onLevel(level));
-                if (recognizer.acceptWaveForm(pcm, n)) {
-                    String text = new JSONObject(recognizer.getResult()).optString("text");
-                    if (!text.trim().isEmpty()) return text;
-                } else if (now - lastText >= 180) {
-                    lastText = now;
-                    String partial = new JSONObject(recognizer.getPartialResult()).optString("partial");
-                    if (!partial.isEmpty()) post(id, () -> listener.onPartial(partial));
+        // VOICE_RECOGNITION is the source the HBG/amlaudio HAL routes to the
+        // remote-control microphone. MIC is only a fallback for devices whose
+        // HAL does not expose that route.
+        int[] sources = {MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC};
+        long start = SystemClock.elapsedRealtime();
+        IllegalStateException last = null;
+        for (int source : sources) {
+            if (generation != id) return "";
+            AudioRecord mic = null;
+            try {
+                mic = new AudioRecord(source, RATE, channel, format, Math.max(min, RATE * 2));
+                if (mic.getState() != AudioRecord.STATE_INITIALIZED) {
+                    last = new IllegalStateException("no input for source " + source);
+                    Log.w(TAG, "AudioRecord not initialized, source=" + source);
+                    continue;
+                }
+                mic.startRecording();
+                if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                    last = new IllegalStateException("busy for source " + source);
+                    Log.w(TAG, "AudioRecord busy, source=" + source);
+                    continue;
+                }
+                Log.i(TAG, "capture source=" + source + " routed=" + routedName(mic));
+                boolean gotAudio = false;
+                long routeStart = SystemClock.elapsedRealtime();
+                short[] pcm = new short[RATE / 20];
+                long lastAudio = SystemClock.elapsedRealtime(), lastText = lastAudio;
+                while (generation == id && SystemClock.elapsedRealtime() - start < 9000) {
+                    int n = mic.read(pcm, 0, pcm.length, AudioRecord.READ_NON_BLOCKING);
+                    long now = SystemClock.elapsedRealtime();
+                    if (n < 0) throw new IllegalStateException("read error " + n + " source " + source);
+                    if (n == 0) {
+                        if (now - lastAudio > 1800) break;
+                        SystemClock.sleep(20);
+                        continue;
+                    }
+                    lastAudio = now;
+                    double sum = 0;
+                    for (int i = 0; i < n; i++) sum += pcm[i] * (double) pcm[i];
+                    // Several remote HALs return full buffers of zeroes before a voice link exists.
+                    if (!gotAudio && sum == 0) {
+                        if (now - routeStart >= 2200) break;
+                        SystemClock.sleep(8);
+                        continue;
+                    }
+                    gotAudio = true;
+                    float level = (float) Math.min(1, Math.log1p(Math.sqrt(sum / n) / 80) / 4.5);
+                    post(id, () -> listener.onLevel(level));
+                    if (recognizer.acceptWaveForm(pcm, n)) {
+                        String text = new JSONObject(recognizer.getResult()).optString("text");
+                        if (!text.trim().isEmpty()) return text;
+                    } else if (now - lastText >= 180) {
+                        lastText = now;
+                        String partial = new JSONObject(recognizer.getPartialResult()).optString("partial");
+                        if (!partial.isEmpty()) post(id, () -> listener.onPartial(partial));
+                    }
+                }
+                if (gotAudio) {
+                    if (generation != id) return "";
+                    return new JSONObject(recognizer.getFinalResult()).optString("text");
+                }
+                last = new IllegalStateException("no audio data for source " + source);
+                Log.w(TAG, "No audio data, source=" + source + " routed=" + routedName(mic));
+            } catch (RuntimeException e) {
+                last = new IllegalStateException("audio source " + source + " failed", e);
+                Log.w(TAG, "Audio input failed, source=" + source, e);
+            } finally {
+                if (mic != null) {
+                    try {
+                        if (mic.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) mic.stop();
+                    } finally { mic.release(); }
                 }
             }
-            return generation == id ? new JSONObject(recognizer.getFinalResult()).optString("text") : "";
-        } finally {
-            try {
-                if (mic.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) mic.stop();
-            } finally { mic.release(); }
+        }
+        throw last != null ? last : new IllegalStateException("no input");
+    }
+
+    private String routedName(AudioRecord record) {
+        try {
+            AudioDeviceInfo device = record.getRoutedDevice();
+            if (device == null) return "none";
+            return Integer.toString(device.getType());
+        } catch (RuntimeException e) {
+            return "unknown";
         }
     }
 

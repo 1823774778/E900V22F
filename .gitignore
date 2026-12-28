@@ -1,4 +1,11 @@
 .work/
+work/
+*.p12
+*.jks
+*.keystore
+*.dpapi
+*.pk8
+*.pem.key
 .research/
 .gradle/
 build/

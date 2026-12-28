@@ -1,15 +1,14 @@
-# Signing files
+# 8188 发布签名
 
-- `testkey.x509.pem` / `testkey.pk8`: public AOSP-format test key used for the OTA ZIP.
-- `otacerts.zip`: the trust store written into the custom system image. It contains both the original
-  Skyworth OTA certificate and this project's testkey certificate.
-- `signapk.jar`: legacy AOSP `SignApk` compiled for Java 6. It uses `sun.misc.BASE64Encoder`, which was
-  removed in Java 9, so the workflow switches to JDK 8 for the signing step. Don't remove that step.
-- `SignApk.java`: newer upstream reference source; the workflow runs the checked-in `signapk.jar`.
+发布流程分别签名系统设置、GenTV、完整 OTA 和在线更新清单。仓库包含公开证书、Recovery 公钥和客户端验证公钥。正式私钥通过 GitHub Actions Secrets 提供，值为 Base64 编码的 PKCS#8 DER。
 
-This is a public test key, not a secret or a production security root.
+| Secret 名称 | 验证材料 |
+| --- | --- |
+| `E900_APK_PK8_B64` | `signing/suite.x509.pem` |
+| `E900_GENTV_PK8_B64` | `signing/gentv.x509.pem` |
+| `E900_OTA_PK8_B64` | `signing/ota.x509.pem` 与 `signing/ota.keys` |
+| `E900_FEED_PK8_B64` | `app/src/main/assets/ota/release-public.der` |
 
-The stock package's whole-file OTA signature and its recovery `/res/keys` entry both use this same
-AOSP testkey (modulus and certificate fingerprint checked against the 20240426 release). No recovery
-patch is required for OTA signature checks. `otacerts.zip` is the system trust store and is separate
-from the recovery key list.
+发布时系统信任库与 Recovery 使用同一项目 OTA 证书对应的密钥。设备先用独立的 RSA-3072 公钥验证 `latest.json.sig`，再校验 OTA 文件摘要、整包签名和兼容性。`testkey.pk8` 与 `testkey.x509.pem` 是公开的 AOSP 测试材料，仅用于本地 x86 模拟器构建，禁止用于正式固件。
+
+请妥善备份这四把私钥，限制能改动发布工作流和 `main` 的账户。切勿将私钥、Base64 值或签名过程的临时文件提交到仓库。更换密钥会影响应用覆盖安装、在线检查或 Recovery 信任，需规划兼容迁移。
