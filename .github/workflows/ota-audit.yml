@@ -1,0 +1,27 @@
+name: Check 8188 Recovery and published OTA
+on:
+  push:
+    branches: [codex/ota-audit]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: recovery/go.mod
+          cache: false
+      - name: Compare signed ZIP, recovery interfaces and released USB filesystems
+        run: python3 -u scripts/audit_recovery.py
+      - name: Simulate the 16 to 19 upgrade on temporary files with fragmented userdata
+        working-directory: recovery
+        env:
+          E900_TEST_SOURCE_PROPS: ${{ github.workspace }}/work/audit/build16.prop
+          E900_TEST_OTA: ${{ github.workspace }}/work/audit/19.zip
+        run: go test -count=1 -v ./...
