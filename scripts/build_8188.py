@@ -171,6 +171,10 @@ def vendor(work):
         mic = tx.reader.file(template)
         require(b'audio.mic = 1' in mic, 'inconsistent HBG microphone configuration')
         tx.write(template.replace('c082', 'c081'), mic, template=template)
+        # Physical mic capability only. Do not remap scan 63 on unrelated keyboards
+        # or change the HBG-specific binder service, audio policy or vendor IDs.
+        require(tx.reader.find(remote.CMCC_IDC) is None, 'unexpected existing CMCC microphone profile')
+        tx.write(remote.CMCC_IDC, remote.CMCC_MIC, template=template)
         hbg = tx.reader.file('/etc/remote.txt')
         require(all(v in hbg for v in (b'VENDOR_ID:0x1d5a', b'PRODUCT_ID:0xc081', b'AUDIOKEY_VALUE:0x0221',
                 b'DYNAMIC_BLE:1', b'DEBUG_LOG:1')), 'unexpected HBG remote')
@@ -204,7 +208,7 @@ def main():
     system(work, args.suite, args.gentv, args.build, recovery_id)
     vendor(work)
     handoff = contract.verify(args.base, items, work, args.build)
-    print('Verified Recovery paths, partition sizes, OTA access rules and ARM kernel requirements')
+    print('Verified remote mic profile, Suite Bluetooth grant, ARM decoder and platform image checks')
     for i in (media.SYSTEM, media.VENDOR):
         media.encode(work / (items[i].sub + '.raw'), parts[i])
     candidate = work / (USB + '.building')

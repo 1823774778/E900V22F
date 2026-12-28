@@ -44,7 +44,7 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
     private BluetoothGattCharacteristic command;
     private volatile BluetoothGattCharacteristic stream;
     private volatile boolean receiving, disconnected, commandPending;
-    private boolean requested, recording;
+    private boolean requested, recording, priorityRaised;
     private long deadline, nextPermissionCheck;
     private String problem = "蓝牙语音连接未建立";
 
@@ -95,10 +95,14 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
         connection = peer.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE);
         if (connection == null || !await(CONNECT, null, 2000)) return false;
         problem = "蓝牙语音服务未响应";
+        // Three notifications every 20 ms. A power-saving keyboard interval can lose syllables.
+        try { priorityRaised = connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH); }
+        catch (RuntimeException ignored) { }
         if (!connection.discoverServices() || !await(DISCOVER, null, 1800)) return false;
         BluetoothGattService hid = connection.getService(HID);
         problem = "未匹配遥控器语音协议";
-        if (hid == null || !selectReports(hid)) return false;
+        if (hid == null) { problem = "未找到蓝牙 HID 服务"; return false; }
+        if (!selectReports(hid)) return false;
         if (cancelled.getAsBoolean() || !allowed()) return false;
         problem = "无法订阅遥控器语音";
         if (!connection.setCharacteristicNotification(stream, true)) return false;
@@ -138,12 +142,19 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
             if (!REPORT.equals(c.getUuid())) continue;
             BluetoothGattDescriptor ref = c.getDescriptor(REFERENCE);
             if (ref == null) continue;
-            if (cancelled.getAsBoolean() || !connection.readDescriptor(ref) || !await(READ, ref, 750)) return false;
+            if (cancelled.getAsBoolean()) return false;
+            if (!connection.readDescriptor(ref) || !await(READ, ref, 750)) {
+                problem = "无法读取遥控器语音接口";
+                return false;
+            }
             int flags = c.getProperties();
             profile.add(c.getInstanceId(), ref.getValue(), (flags & NOTIFY) != 0 && c.getDescriptor(CCC) != null,
                     (flags & (WRITE | WRITE_FAST)) != 0);
         }
-        if (!profile.matches()) return false;
+        if (!profile.matches()) {
+            problem = "语音协议不匹配  ·  " + profile.summary();
+            return false;
+        }
         for (BluetoothGattCharacteristic c : all) {
             if (!REPORT.equals(c.getUuid())) continue;
             if (c.getInstanceId() == profile.command) command = c;
@@ -153,8 +164,8 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
     }
 
     private boolean writeCommand(boolean on) {
-        command.setWriteType((command.getProperties() & WRITE) != 0 ? BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                : BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+        command.setWriteType((command.getProperties() & WRITE_FAST) != 0 ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
         return command.setValue(new byte[]{(byte) (on ? 1 : 0)}) && connection.writeCharacteristic(command);
     }
 
@@ -210,6 +221,10 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
             // Do not disable the shared HID host's CCCD or disconnect the user's keyboard.
             try { if (stream != null) connection.setCharacteristicNotification(stream, false); }
             catch (RuntimeException ignored) { }
+            if (priorityRaised && !disconnected) {
+                try { connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED); }
+                catch (RuntimeException ignored) { }
+            }
             try { connection.close(); } catch (RuntimeException ignored) { }
             connection = null;
         }

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import zipfile
 
-from fh8188 import contract, media, recovery
+from fh8188 import contract, media, recovery, remote
 from fh8188.panel import require
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +33,9 @@ def verify(dist, number, commit):
     require(all(report.get(k) == v for k, v in expected.items()), 'mismatched USB, apps or report')
     require(report.get('online_ota') is False, 'online installation must be disabled')
     checks = report.get('image_checks', {})
+    voice = checks.get('remote_voice', {})
+    require(voice.get('mic_idc') == remote.CMCC_IDC and voice.get('bluetooth_privileged') == remote.SUITE
+            and voice.get('arm_receiver') is True, 'missing remote microphone image checks')
     require(checks.get('readable_ota_identity') == contract.MARKER and checks.get('identity_matches_build_prop') is True,
             'missing readable firmware identity check')
 
@@ -56,7 +59,8 @@ def publish(dist, number, commit, notes_path, gentv):
 
 ### 如何安装
 
-- 能正常进入本项目系统时，只想更换设置界面可覆盖安装同签名的 `E900V22FSuite.apk`。要同时移除旧桌面上的更新按钮，请再覆盖安装 `GenTV.apk`。APK 不会改写系统固件。遇到签名冲突请停止，不要卸载系统应用。
+- 已在使用本项目固件的盒子，可先覆盖安装同签名的 `E900V22FSuite.apk`，验证点按、学习和系统麦克风。遇到签名冲突请停止，不要卸载系统应用。
+- 旧固件单装 APK 无法增加系统蓝牙授权。若「设置 → 语音助手 → 音频输入」显示「蓝牙直连未授权」，遥控器直连收音需要新固件和匹配的语音协议。
 - `{USB}` 仅供匹配的 S905L3S / S905L3SB、GXLX3 AZ201 2G 板测试。线刷可能清空数据，请核对板号、备份并准备对应恢复方案。没有完成实体盒子冷启动、蓝牙语音和断电恢复验证。
 - 用 `SHA256SUMS.txt` 核对所下载附件。查看[故障说明和恢复注意事项](https://github.com/{REPO}/blob/{commit}/README.md)。
 

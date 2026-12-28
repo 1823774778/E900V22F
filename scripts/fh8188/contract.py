@@ -3,7 +3,7 @@ import gzip
 import xml.etree.ElementTree as ET
 import zlib
 
-from . import panel, recovery
+from . import panel, recovery, remote
 from .filesystem import Reader
 from .panel import require
 
@@ -30,6 +30,20 @@ def verify_identity(system, build):
         name = expected.split(b'=', 1)[0]
         require([line for line in props if line.partition(b'=')[0].strip() == name] == [expected],
                 'OTA marker and Recovery source identity differ: ' + name.decode())
+
+
+def verify_voice(system, vendor):
+    require(vendor.file(remote.CMCC_IDC) == remote.CMCC_MIC, 'missing CMCC microphone capability')
+    for package, name in ((remote.SUITE, 'e900-suite'), (remote.GENTV, 'gentv')):
+        root = ET.fromstring(system.file('/etc/permissions/privapp-permissions-' + name + '.xml'))
+        grant = root.find('privapp-permissions')
+        require(grant is not None and grant.get('package') == package, 'invalid microphone grant owner')
+        privileged = grant.find("permission[@name='android.permission.BLUETOOTH_PRIVILEGED']") is not None
+        require(privileged == (package == remote.SUITE), 'unexpected Bluetooth HID grant')
+    decoder = system.file('/priv-app/E900V22FSuite/lib/arm/libe900voice.so')
+    require(decoder[:5] == b'\x7fELF\x01' and decoder[18:20] == b'(\0' and
+            b'Java_com_e900v22f_suite_RemoteDecoder_decode' in decoder, 'missing ARM remote receiver')
+    return {'mic_idc': remote.CMCC_IDC, 'bluetooth_privileged': remote.SUITE, 'arm_receiver': True}
 
 
 def kernel_requirements(config, matrix):
@@ -72,10 +86,10 @@ def verify(base, items, work, build):
     for name in ('system', 'vendor', 'data', 'cache'):
         require(name in ramdisk and ('/dev/block/' + name, '/' + name, 'ext4') in table,
                 'Recovery mount mismatch: ' + name)
-    with Reader(work / 'vendor.raw') as vendor:
+    with Reader(work / 'system.raw') as system, Reader(work / 'vendor.raw') as vendor:
         table = mount_table(vendor.file('/etc/fstab.amlogic'))
         require(('/dev/block/data', '/data', 'ext4') in table, 'unexpected uncrypt data mapping')
-    with Reader(work / 'system.raw') as system:
+        voice = verify_voice(system, vendor)
         verify_identity(system, build)
         checks = kernel_requirements(config, system.file('/compatibility_matrix.xml'))
         require(checks == 188, 'unexpected ARM kernel requirement count')
@@ -90,6 +104,6 @@ def verify(base, items, work, build):
                      b'(allow priv_app cache_recovery_file (file (ioctl read write create',
                      b'(allow uncrypt app_data_file (file (ioctl read getattr lock map open)))'):
             require(rule in policy, 'missing OTA policy rule: ' + rule.decode())
-    return {'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
+    return {'remote_voice': voice, 'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
             'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
             'readable_ota_identity': MARKER, 'identity_matches_build_prop': True}

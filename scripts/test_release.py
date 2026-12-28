@@ -5,10 +5,10 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from build_8188 import check_settings
-from fh8188 import contract, media, recovery
+from fh8188 import contract, media, recovery, remote
 import release
 
 
@@ -22,9 +22,11 @@ class UsbReleaseTest(unittest.TestCase):
         for name in (release.USB, 'GenTV.apk', 'E900V22FSuite.apk'):
             (self.dist/name).write_bytes(name.encode('ascii'))
         self.commit = '1' * 40
-        self.report = dict(build=20, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
+        self.report = dict(build=21, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
                            recovery_sha256=recovery.RELEASE_SHA256, online_ota=False,
-                           image_checks=dict(readable_ota_identity=contract.MARKER, identity_matches_build_prop=True),
+                           image_checks=dict(readable_ota_identity=contract.MARKER, identity_matches_build_prop=True,
+                                             remote_voice=dict(mic_idc=remote.CMCC_IDC, bluetooth_privileged=remote.SUITE,
+                                                               arm_receiver=True)),
                            sha256=media.sha256(self.dist/release.USB),
                            suite_sha256=media.sha256(self.dist/'E900V22FSuite.apk'),
                            gentv_sha256=media.sha256(self.dist/'GenTV.apk'))
@@ -32,7 +34,7 @@ class UsbReleaseTest(unittest.TestCase):
 
     def publish(self):
         (self.dist/'boot-contract.json').write_text(json.dumps(self.report), encoding='utf8')
-        release.publish(self.dist, 20, self.commit, self.notes, release.ROOT/'gentv')
+        release.publish(self.dist, 21, self.commit, self.notes, release.ROOT/'gentv')
 
     def test_only_usb_apks_and_documentation(self):
         self.publish()
@@ -60,6 +62,25 @@ class UsbReleaseTest(unittest.TestCase):
                 self.publish()
         del self.report['online_ota']
         with self.assertRaises(ValueError):
+            self.publish()
+
+    def test_remote_voice_image(self):
+        system, vendor = Mock(), Mock()
+        files = {'/etc/permissions/' + f.name: f.read_bytes() for f in (release.ROOT/'rootfs').glob('privapp-permissions-*.xml')}
+        decoder = '/priv-app/E900V22FSuite/lib/arm/libe900voice.so'
+        files[decoder] = b'\x7fELF\x01' + bytes(13) + b'(\0Java_com_e900v22f_suite_RemoteDecoder_decode'
+        system.file.side_effect = files.__getitem__
+        vendor.file.return_value = remote.CMCC_MIC
+        self.assertEqual(contract.verify_voice(system, vendor), self.report['image_checks']['remote_voice'])
+        with patch.dict(files, {decoder: b''}), self.assertRaisesRegex(ValueError, 'ARM remote receiver'):
+            contract.verify_voice(system, vendor)
+        policy = '/etc/permissions/privapp-permissions-e900-suite.xml'
+        with patch.dict(files, {policy: files[policy].replace(b'BLUETOOTH_PRIVILEGED', b'BLUETOOTH')}), self.assertRaises(ValueError):
+            contract.verify_voice(system, vendor)
+        vendor.file.return_value = b'audio.mic = 0'
+        with self.assertRaisesRegex(ValueError, 'CMCC microphone'):
+            contract.verify_voice(system, vendor)
+        with patch.dict(self.report['image_checks']['remote_voice'], {'arm_receiver': False}), self.assertRaises(ValueError):
             self.publish()
 
     def test_apk_and_privapp_policy(self):

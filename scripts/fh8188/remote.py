@@ -7,6 +7,9 @@ GENTV = 'com.gentv.tv'
 START = 'HomeDispatchActivity'
 VOICE = 'STEM_3'  # KEYCODE 267, supported by 8188 libinput and not reserved by Assistant policy.
 HBG = ('1d5a_c081', '1d5a_c082')
+# Android's device-name fallback applies only when a more specific IDC is absent.
+CMCC_IDC = '/usr/idc/CMCC_Voice_Remote.idc'
+CMCC_MIC = b'audio.mic = 1\n'
 # Do not change Generic.kl, MUTE, VOLUME_MUTE, the M key, or normal keyboard F5.
 VOICE_SCANS = {
     '1d5a_c081': 217, '1d5a_c082': 217, '7045_1820': 194, '7545_0180': 217,

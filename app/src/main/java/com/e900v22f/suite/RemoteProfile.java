@@ -20,6 +20,12 @@ final class RemoteProfile {
         }
     }
 
+    String summary() {
+        if (ambiguous) return "多个语音接口";
+        String found = (key ? " F8" : "") + (status ? " F9" : "") + (command >= 0 ? " FB" : "") + (audio >= 0 ? " FC" : "");
+        return found.isEmpty() ? "无匹配报告" : found.trim();
+    }
+
     boolean matches() {
         return key && status && !ambiguous && audio >= 0 && command >= 0 && audio != command;
     }

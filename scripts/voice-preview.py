@@ -46,29 +46,32 @@ def screenshot(name):
 
 
 def tree():
-    shell('uiautomator', 'dump', '/sdcard/voice.xml')
-    return ET.fromstring(adb('exec-out', 'cat', '/sdcard/voice.xml'))
+    for attempt in range(3):
+        time.sleep(.5)
+        path = '/sdcard/voice' + str(attempt) + '.xml'
+        if 'dumped to' in shell('uiautomator', 'dump', path):
+            return ET.fromstring(adb('exec-out', 'cat', path))
+    raise AssertionError('no stable voice window')
 
 
 def learn(hid):
     shell('am', 'start', '-W', '-n', PACKAGE + '/.SettingsActivity', '-a', 'android.settings.BLUETOOTH_SETTINGS')
-    for _ in range(5):
-        nodes = tree()
-        if any(n.get('focused') == 'true' and n.get('content-desc', '').startswith('学习语音键')
-               for n in nodes.iter('node')):
-            break
-        shell('input', 'keyevent', 'DPAD_DOWN')
-    else:
-        raise AssertionError('learning row not reachable')
-    shell('input', 'keyevent', 'DPAD_CENTER')
-    time.sleep(.4)
+    wait_for(lambda: focused('SettingsActivity'), 'remote settings not visible')
+    time.sleep(.65)
+    # Reuse the hierarchy already captured on this AVD. Starting UIAutomator would
+    # temporarily suspend the very accessibility service whose key filter we test.
+    rows = ET.parse(OUT / 'remote.xml').find('.//node[@class="android.widget.ListView"]')
+    index = next(i for i, row in enumerate(rows) if any(n.get('text') == '学习语音键' for n in row.iter('node')))
+    shell('input', 'keyevent', *(['DPAD_DOWN'] * index), 'DPAD_CENTER')
+    time.sleep(.5)
     press(hid, 1, 0x3e)
     screenshot('voice-confirm')
     content = '\n'.join(n.get('text', '') for n in tree().iter('node'))
     assert all(x in content for x in ('使用此键唤醒语音助手', 'CMCC_Voice_Remote', '63')), content
     assert 'capture source=' not in logs(), 'learning triggered microphone'
     shell('input', 'keyevent', 'DPAD_RIGHT', 'DPAD_CENTER')
-    assert any('清除自定义按键' in n.get('content-desc', '') for n in tree().iter('node')), 'did not save binding'
+    assert any(n.get('text') == '清除自定义按键' for n in tree().iter('node')), 'did not save binding'
+    time.sleep(.6)  # UIAutomator unbinds its automation service before the cross-app test.
     print('Passed HID key learning with the global service enabled')
 
 
