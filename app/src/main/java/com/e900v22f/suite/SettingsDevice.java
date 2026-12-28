@@ -97,7 +97,7 @@ final class SettingsDevice {
                 try { host.iconRow(title, details, pm.getApplicationIcon(pkg), action); }
                 catch (PackageManager.NameNotFoundException ignored) { }
             }
-            if (options.isEmpty()) host.row("暂无可用桌面", "返回上一级", host::backToRail);
+            if (options.isEmpty()) host.row("暂无可用桌面", "返回上一级", host::backOneLevel);
         });
     }
 
@@ -149,6 +149,9 @@ final class SettingsDevice {
     }
 
     void media() {
+        AudioManager audio = host.getSystemService(AudioManager.class);
+        if (audio != null) audioRows(audio);
+        else host.row("媒体音量", "设备未提供音频服务", null);
         Display display = host.getWindowManager().getDefaultDisplay();
         String mode = mode(display.getMode());
         host.row("当前显示模式", mode, () -> {
@@ -158,13 +161,14 @@ final class SettingsDevice {
         });
         host.routeRow("分辨率设置", "使用系统支持的输出模式", SystemRoutes.fh(host, "RESOLUTION"));
         host.routeRow("画面设置", "打开设备自带的显示选项", SystemRoutes.fh(host, "DISPLAY"), new Intent(Settings.ACTION_DISPLAY_SETTINGS));
-        AudioManager audio = host.getSystemService(AudioManager.class);
-        if (audio == null) return;
+    }
+
+    private void audioRows(AudioManager audio) {
         if (SystemRoutes.adjustableVolume(host)) {
             int current = audio.getStreamVolume(MUSIC), max = audio.getStreamMaxVolume(MUSIC);
             boolean muted = audio.isStreamMute(MUSIC) || current == 0;
             host.row("媒体音量", current + " / " + max + (muted ? "  ·  已静音" : ""), () -> volume(audio));
-            host.row(muted ? "取消静音" : "静音", muted ? "恢复媒体声音" : "仅关闭媒体声音", () -> {
+            host.toggle("静音", muted ? "已静音  ·  按确定恢复声音" : "关闭媒体声音，保留原有音量", muted, () -> {
                 audio.adjustStreamVolume(MUSIC, muted ? AudioManager.ADJUST_UNMUTE : AudioManager.ADJUST_MUTE, 0);
                 if (muted && audio.getStreamVolume(MUSIC) == 0) audio.setStreamVolume(MUSIC, Math.max(1, max / 4), 0);
                 if (audio.isStreamMute(MUSIC) == muted) host.tip("设备未切换静音状态");
@@ -195,16 +199,19 @@ final class SettingsDevice {
     private void volume(AudioManager audio) {
         LinearLayout panel = host.ui.box(true);
         SettingsUi.Modal d = host.ui.dialog("媒体音量", panel);
-        TextView current = host.ui.text("", 19, CYAN, false);
+        TextView current = host.ui.text("", 26, CYAN, true);
         panel.addView(current, -1, host.px(45));
         SeekBar level = new SeekBar(host);
+        android.content.res.ColorStateList accent = android.content.res.ColorStateList.valueOf(CYAN);
+        level.setProgressTintList(accent);
+        level.setThumbTintList(accent);
         level.setMax(audio.getStreamMaxVolume(MUSIC));
         level.setMin(audio.getStreamMinVolume(MUSIC));
         level.setProgress(audio.getStreamVolume(MUSIC));
         level.setKeyProgressIncrement(1);
         level.setFocusable(true);
         level.setFocusableInTouchMode(true);
-        Runnable update = () -> current.setText(level.getProgress() + " / " + level.getMax() + "     左右调整，确定保存，返回取消");
+        Runnable update = () -> current.setText(level.getProgress() + " / " + level.getMax());
         update.run();
         level.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar view, int progress, boolean user) { update.run(); }
@@ -212,7 +219,8 @@ final class SettingsDevice {
             @Override public void onStopTrackingTouch(SeekBar view) { }
         });
         panel.addView(level, -1, host.px(52));
-        TextView save = host.ui.action("保存", () -> {
+        panel.addView(host.ui.description("左右调整音量，按确定保存，按返回取消。"), -1, -2);
+        TextView save = host.ui.action("保存音量", () -> {
             int value = level.getProgress();
             audio.setStreamVolume(MUSIC, value, 0);
             if (audio.getStreamVolume(MUSIC) != value) host.tip("设备限制了音量，已读取实际值");
@@ -231,13 +239,7 @@ final class SettingsDevice {
         level.requestFocus();
     }
 
-    private void updateRow() {
-        host.row("系统更新", "检查在线更新、查看版本和安装条件",
-                () -> host.launch(new Intent(host, UpdateActivity.class)));
-    }
-
     void system() {
-        updateRow();
         host.row("存储与内存", storageSummary(), this::storage);
         if (SystemRoutes.secure(host) && !AccessibilityAccess.installed(host).isEmpty())
             host.row("无障碍服务", "管理遥控按键与已安装的辅助服务", this::accessibility);
@@ -279,7 +281,7 @@ final class SettingsDevice {
                 String title = action + "「" + label + "」";
                 String notice = item.packageName + "\n" + (enabled ? "关闭后，该服务提供的辅助操作将停止。" :
                         "无障碍服务可能读取屏幕内容、接收按键或控制操作。仅为你信任的应用启用此权限。");
-                host.row(label, (enabled ? "已启用" : "未启用") + "  ·  " + host.label(item.packageName), () ->
+                host.toggle(label, (enabled ? "已启用" : "未启用") + "  ·  " + host.label(item.packageName), enabled, () ->
                         host.confirm(title, notice, action, () -> {
                             if (!AccessibilityAccess.set(host, target, !enabled)) host.tip("系统未接受这项修改");
                             else if (target.equals(new ComponentName(host, VoiceKeyService.class))) BootReceiver.keysConfigured(host);
@@ -297,7 +299,7 @@ final class SettingsDevice {
                     + "  ·  " + TimeZone.getDefault().getID(), null);
             if (SystemRoutes.secure(host)) {
                 int auto = Settings.Global.getInt(resolver, Settings.Global.AUTO_TIME, 1);
-                host.row("自动设置时间", auto == 1 ? "已开启" : "已关闭", () -> {
+                host.toggle("自动设置时间", auto == 1 ? "已开启" : "已关闭", auto == 1, () -> {
                     if (!Settings.Global.putInt(resolver, Settings.Global.AUTO_TIME, 1 - auto)
                             || Settings.Global.getInt(resolver, Settings.Global.AUTO_TIME, auto) == auto) host.tip("系统未更改自动时间");
                     host.refresh();
@@ -305,7 +307,7 @@ final class SettingsDevice {
             }
             if (Settings.System.canWrite(host)) {
                 boolean twentyFour = DateFormat.is24HourFormat(host);
-                host.row("时钟格式", twentyFour ? "24 小时制" : "12 小时制", () -> {
+                host.toggle("24 小时制", twentyFour ? "已开启" : "使用 12 小时制", twentyFour, () -> {
                     if (!Settings.System.putString(resolver, Settings.System.TIME_12_24, twentyFour ? "12" : "24")) host.tip("系统未接受时钟格式");
                     host.refresh();
                 });
@@ -335,18 +337,18 @@ final class SettingsDevice {
     }
 
     void about() {
-        updateRow();
         host.row("设备型号", Build.MANUFACTURER + "  ·  " + Build.MODEL, () -> host.info("设备信息",
                 "型号  " + Build.MODEL + "\n设备  " + Build.DEVICE + "\n主板  " + Build.BOARD + "\n硬件  " + Build.HARDWARE + "\n\n" + Build.FINGERPRINT));
         host.routeRow("系统信息", "查看厂商提供的硬件和版本信息", SystemRoutes.fh(host, "INFORMATION"));
         host.row("Android 版本", Build.VERSION.RELEASE + "  ·  API " + Build.VERSION.SDK_INT, null);
-        host.row("固件版本", Build.DISPLAY, null);
+        long version = host.ui.firmware();
+        host.row("固件版本", (version > 0 ? "构建 " + version + "  ·  " : "") + Build.DISPLAY, null);
         if (!TextUtils.isEmpty(Build.VERSION.SECURITY_PATCH)) host.row("安全补丁", Build.VERSION.SECURITY_PATCH, null);
         host.row("设置与语音助手", host.version(host.getPackageName()), null);
         if (SystemRoutes.available(host, BootReceiver.GENTV)) host.row("GenTV 桌面", host.version(GEN), () -> host.appDetails(GEN));
         long minutes = SystemClock.elapsedRealtime() / 60000;
         host.row("运行时间", minutes / 60 + " 小时 " + minutes % 60 + " 分钟", null);
         host.row("启动与按键记录", "仅保存在本机的最近 24 条事件", () -> host.info("启动与按键记录", BootTrace.read(host)));
-        host.row("许可与隐私", "离线识别和开源组件", () -> host.info("许可与隐私", "语音识别在本机完成，不保存或上传录音。按键测试不上传数据。手动检查系统更新时会连接 GitHub，下载清单和你选择的固件。\n\nVosk 语音识别组件  ·  Apache License 2.0\nJNA  ·  Apache License 2.0 / LGPL 2.1"));
+        host.row("许可与隐私", "离线识别和开源组件", () -> host.info("许可与隐私", "语音识别在本机完成，不保存或上传录音。按键测试不上传数据。\n\nVosk 语音识别组件  ·  Apache License 2.0\nJNA  ·  Apache License 2.0 / LGPL 2.1"));
     }
 }

@@ -69,8 +69,17 @@ def check_apks(suite, gentv, tools, build):
                             name = 'assets/' + model + '/' + source.relative_to(root).as_posix()
                             require(apk.read(name) == source.read_bytes(), 'missing or changed model file: ' + name)
                 require(not any(k.startswith('lib/x86') for k in apk.namelist()), 'emulator build cannot ship')
-                require(apk.read('assets/ota/release-public.der') ==
-                        (ROOT / 'app/src/main/assets/ota/release-public.der').read_bytes(), 'wrong update key')
+                require(not any(k.startswith('assets/ota/') for k in apk.namelist()), 'unexpected OTA assets')
+                tree = subprocess.check_output([aapt, 'dump', 'xmltree', app, 'AndroidManifest.xml'])
+                for denied in ('UpdateActivity', 'SYSTEM_UPDATE_SETTINGS', 'android.permission.RECOVERY',
+                               'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM',
+                               'android.permission.INTERNET'):
+                    require(denied.encode() not in tree, 'retired updater component or permission: ' + denied)
+                for key in apk.namelist():
+                    if re.fullmatch(r'classes\d*\.dex', key):
+                        dex = apk.read(key)
+                        require(all(ref not in dex for ref in (b'Landroid/os/RecoverySystem;', b'/UpdateActivity;',
+                                b'/UpdateTransfer;', b'gh-proxy.com/')), 'updater code in settings APK')
         print(f'{package} {version}, APK signature and ABI checked')
 
 
@@ -91,8 +100,6 @@ def install(tx, apk, name, permissions, package):
     grant = ET.parse(xml).getroot().find('privapp-permissions')
     require(grant.get('package') == package, 'permission label mismatch')
     expected = {'WRITE_SECURE_SETTINGS', 'PACKAGE_USAGE_STATS'}
-    if package == remote.SUITE:
-        expected.update({'RECOVERY', 'REBOOT', 'ACCESS_CACHE_FILESYSTEM'})
     require({p.get('name') for p in grant.findall('permission')} == {'android.permission.'+p for p in expected},
             'unexpected privileged permissions')
     tx.write('/etc/permissions/' + permissions, xml)
@@ -196,7 +203,7 @@ def main():
                   base_sha256=media.BASE_SHA256, gentv_sha256=media.sha256(args.gentv), suite_sha256=media.sha256(args.suite),
                   panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
-                  remote_layouts=remote.VOICE_SCANS, ota_checks=handoff, hardware_tested=False)
+                  remote_layouts=remote.VOICE_SCANS, image_checks=handoff, online_ota=False, hardware_tested=False)
     candidate.replace(output / USB)
     for src, dest in [(args.suite, 'E900V22FSuite.apk'), (args.gentv, 'GenTV.apk')]:
         if src.resolve() != (output / dest).resolve():

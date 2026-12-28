@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 /** Parse a complete utterance, never a partial transcript or an arbitrary substring. */
 final class VoiceCommand {
     enum Action { HOME, GENTV, EXIT, SETTINGS, WIFI, BLUETOOTH, DISPLAY, SOUND, APPS, INFO,
-        UPDATE, RAISE, LOWER, MUTE, UNMUTE, LEVEL, OPEN, STORAGE, DATE, LOCATION, ACCESS,
+        RAISE, LOWER, MUTE, UNMUTE, LEVEL, OPEN, STORAGE, DATE, LOCATION, ACCESS,
         HOMES, PLAY, PAUSE, NEXT, PREVIOUS, DICTATE, UNKNOWN }
 
     final Action action;
@@ -77,8 +77,6 @@ final class VoiceCommand {
             case "位置信息": case "位置设置": case "定位设置": return new VoiceCommand(Action.LOCATION);
             case "无障碍": case "无障碍服务": case "无障碍设置": return new VoiceCommand(Action.ACCESS);
             case "默认桌面": case "默认桌面设置": return new VoiceCommand(Action.HOMES);
-            case "系统更新": case "系统升级": case "系统更新页面": case "固件更新": case "检查更新":
-                return new VoiceCommand(Action.UPDATE);
             case "设置": case "系统设置": return new VoiceCommand(Action.SETTINGS);
             case "无线": case "网络": case "wifi": case "wi-fi": case "无线网络": case "网络设置":
             case "无线设置": case "wifi设置": case "wi-fi设置": case "无线网络设置": case "wi-fi网络设置":

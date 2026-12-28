@@ -1,13 +1,10 @@
 package com.e900v22f.suite;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 
 /** Upgrade in /data, immutable identity in /system. No Android or root permissions required. */
 final class FirmwareIdentityTest {
@@ -22,22 +19,15 @@ final class FirmwareIdentityTest {
         checks++;
     }
     private static String identity(String number) {
-        return "ro.e900v22f.build=" + number + "\nro.e900v22f.channel=" + OtaPreflight.CHANNEL
-                + "\nro.e900v22f.recovery=" + OtaPreflight.RECOVERY + "\n";
+        return "ro.e900v22f.build=" + number + "\nro.e900v22f.channel=" + "fh8188-v1"
+                + "\nro.e900v22f.recovery=" + "84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e" + "\n";
     }
     private static void write(Path p, String s) throws IOException {
         Files.write(p, s.getBytes(StandardCharsets.US_ASCII));
     }
-    private static void trust(Path path, byte[] pem, boolean extra) throws IOException {
-        try (OutputStream file = Files.newOutputStream(path); ZipOutputStream z = new ZipOutputStream(file)) {
-            z.putNextEntry(new ZipEntry("ota.x509.pem"));
-            z.write(pem);
-            if (extra) z.putNextEntry(new ZipEntry("other.pem"));
-        }
-    }
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("e900-firmware"), props = root.resolve("build.prop");
-        Path marker = root.resolve(FirmwareIdentity.MARKER), store = root.resolve("etc/otacerts.zip");
+        Path marker = root.resolve(FirmwareIdentity.MARKER);
         Path apk = root.resolve(FirmwareIdentity.PRELOAD);
         try {
             Files.createDirectories(marker.getParent());
@@ -59,21 +49,11 @@ final class FirmwareIdentityTest {
             write(props, identity("16"));
             String good = identity("18");
             for (String bad : new String[]{"", "ro.e900v22f.build=18\n", identity("018"), identity("13"),
-                    identity("2100000001"), good + "otro=1\n", good + good, good.replace(OtaPreflight.CHANNEL, "unknown"),
-                    good.replace(OtaPreflight.RECOVERY, "other"), good + new String(new char[512])}) {
+                    identity("2100000001"), good + "otro=1\n", good + good, good.replace("fh8188-v1", "unknown"),
+                    good.replace("84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e", "other"), good + new String(new char[512])}) {
                 write(marker, bad);
                 reject(() -> FirmwareIdentity.read(root.toFile()));
             }
-            byte[] pem = Files.readAllBytes(Paths.get("signing/ota.x509.pem"));
-            trust(store, pem, false);
-            FirmwareIdentity.verifyTrust(store.toFile());
-            checks++;
-            trust(store, pem, true);
-            reject(() -> FirmwareIdentity.verifyTrust(store.toFile()));
-            trust(store, new byte[]{1}, false);
-            reject(() -> FirmwareIdentity.verifyTrust(store.toFile()));
-            trust(store, new byte[4097], false);
-            reject(() -> FirmwareIdentity.verifyTrust(store.toFile()));
             if (args.length > 0) for (int i = 0; i < 2; i++) {
                 Files.deleteIfExists(marker);
                 Files.deleteIfExists(props);
@@ -81,9 +61,9 @@ final class FirmwareIdentityTest {
                 expect(16 + i, FirmwareIdentity.read(root.toFile()));
             }
         } finally {
-            for (Path file : new Path[]{apk, apk.getParent(), apk.getParent().getParent(), store,
+            for (Path file : new Path[]{apk, apk.getParent(), apk.getParent().getParent(),
                     marker, marker.getParent(), props, root}) Files.deleteIfExists(file);
         }
-        System.out.println("Firmware identification and trust checks passed: " + checks);
+        System.out.println("Firmware identification checks passed: " + checks);
     }
 }

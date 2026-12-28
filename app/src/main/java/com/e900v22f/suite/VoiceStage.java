@@ -141,7 +141,7 @@ final class VoiceStage extends LinearLayout {
         sample("打开网络设置");
         if (SystemRoutes.bluetooth(host) != null) sample("打开蓝牙设置");
         sample("打开应用管理");
-        sample("打开系统更新");
+        sample("打开显示设置");
         sample("返回桌面");
     }
 

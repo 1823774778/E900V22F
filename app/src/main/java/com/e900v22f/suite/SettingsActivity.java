@@ -20,8 +20,8 @@ import static com.e900v22f.suite.SettingsUi.Page;
 
 /** A single navigation stack for the remote, GenTV deep links and ordinary launcher entry. */
 public final class SettingsActivity extends Activity {
-    static final int BG = 0xFF10161F, WHITE = 0xFFF2F5FA, MIST = 0xFFABC0D5,
-            CYAN = 0xFF78B9F0, AQUA = 0xFF89C8FF, AMBER = 0xFFFFD184, SIDE = 0xFF202D3C;
+    static final int BG = 0xFF0B1428, WHITE = 0xFFF7FAFF, MIST = 0xFFBECDE6,
+            CYAN = 0xFF83D9FF, AQUA = 0xFFA0E8DB, AMBER = 0xFFFFC48C, SIDE = 0xFF22304B;
     private static final class Screen {
         final String title;
         final Runnable populate;
@@ -42,13 +42,21 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        SystemRoutes.publish(this);
         ui = new SettingsUi(this);
         wifi = new SettingsWifi(this);
         remote = new SettingsRemote(this);
         apps = new SettingsApps(this);
         device = new SettingsDevice(this);
-        route(getIntent());
+        if (saved != null && saved.containsKey("tile")) overview(Page.values()[saved.getInt("tile")]);
+        else route(getIntent());
+        getWindow().getDecorView().post(() -> {
+            if (!isDestroyed() && !isFinishing()) SystemRoutes.publish(this);
+        });
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (page == null) out.putInt("tile", ui.tile().ordinal());
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -61,20 +69,20 @@ public final class SettingsActivity extends Activity {
 
     private void route(Intent intent) {
         String action = intent == null ? null : intent.getAction();
-        Page target = Page.HOME;
+        Page target = null;
         if (Settings.ACTION_WIFI_SETTINGS.equals(action) || Settings.ACTION_WIRELESS_SETTINGS.equals(action)
                 || SystemRoutes.ETHERNET.equals(action)) target = Page.NETWORK;
+        else if (Settings.ACTION_HOME_SETTINGS.equals(action)) target = Page.HOME;
         else if (Settings.ACTION_BLUETOOTH_SETTINGS.equals(action)) target = Page.REMOTE;
         else if (Settings.ACTION_SOUND_SETTINGS.equals(action) || Settings.ACTION_DISPLAY_SETTINGS.equals(action)) target = Page.MEDIA;
         else if (Settings.ACTION_APPLICATION_SETTINGS.equals(action) || Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS.equals(action)
                 || Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS.equals(action) || Settings.ACTION_APPLICATION_DETAILS_SETTINGS.equals(action)) target = Page.APPS;
         else if (Settings.ACTION_DEVICE_INFO_SETTINGS.equals(action)) target = Page.ABOUT;
-        else if (UpdateDevice.ACTION.equals(action) || Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(action) || Settings.ACTION_LOCATION_SOURCE_SETTINGS.equals(action)
+        else if (Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(action) || Settings.ACTION_LOCATION_SOURCE_SETTINGS.equals(action)
                 || Settings.ACTION_DATE_SETTINGS.equals(action) || Settings.ACTION_INTERNAL_STORAGE_SETTINGS.equals(action)) target = Page.SYSTEM;
+        if (target == null) { overview(ui.tile()); return; }
         select(target);
-        if (UpdateDevice.ACTION.equals(action)) {
-            launch(new Intent(this, UpdateActivity.class));
-        } else if (Settings.ACTION_APPLICATION_DETAILS_SETTINGS.equals(action)) {
+        if (Settings.ACTION_APPLICATION_DETAILS_SETTINGS.equals(action)) {
             Uri uri = intent.getData();
             String pkg = uri == null || !"package".equals(uri.getScheme()) ? null : uri.getSchemeSpecificPart();
             if (pkg != null && pkg.matches("[A-Za-z0-9_.]{1,255}")) appDetails(pkg);
@@ -85,6 +93,7 @@ public final class SettingsActivity extends Activity {
         else if (Settings.ACTION_DATE_SETTINGS.equals(action)) device.date();
         else if (Settings.ACTION_BLUETOOTH_SETTINGS.equals(action) && SystemRoutes.bluetooth(this) != null) remote.pairing();
         else if (Settings.ACTION_INTERNAL_STORAGE_SETTINGS.equals(action)) device.storage();
+        else if (Settings.ACTION_DISPLAY_SETTINGS.equals(action)) focus("当前显示模式", "分辨率设置");
         else if (Settings.ACTION_SOUND_SETTINGS.equals(action)) focus("媒体音量", "音频输出");
         else if (Settings.ACTION_LOCATION_SOURCE_SETTINGS.equals(action)) focus("位置信息");
         else if (Settings.ACTION_WIFI_SETTINGS.equals(action)) focus("Wi-Fi", "无线网络");
@@ -94,11 +103,10 @@ public final class SettingsActivity extends Activity {
     private void focus(String... labels) {
         for (String label : labels) for (int i = 0; i < rows.size(); i++) {
             if (rows.get(i).title.contains(label)) {
-                ui.show(page, page.title, rows, i, true);
+                ui.show(page, page.title, rows, i);
                 return;
             }
         }
-        ui.enter();
     }
 
     @Override protected void onResume() {
@@ -119,6 +127,7 @@ public final class SettingsActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        ui.close();
         apps.close();
         super.onDestroy();
     }
@@ -129,34 +138,47 @@ public final class SettingsActivity extends Activity {
         if (code == SettingsRemote.LOCATION) remote.permissionResult();
     }
 
+    private void overview(Page tile) {
+        if (page == Page.REMOTE) remote.stopDiscovery();
+        locationRequest++;
+        page = null;
+        stack.clear();
+        rows.clear();
+        ui.overview(tile);
+    }
+
     void select(Page next) {
         if (page == Page.REMOTE) remote.stopDiscovery();
         locationRequest++;
         page = next;
         stack.clear();
         stack.push(new Screen(next.title, this::populate));
-        show(0, false);
+        show(0);
     }
 
     void push(String title, Runnable populate) {
         stack.peek().index = ui.index();
         stack.push(new Screen(title, populate));
-        show(0, true);
+        show(0);
     }
 
-    private void show(int index, boolean focused) {
+    private void show(int index) {
         rows.clear();
         Screen top = stack.peek();
         perform(top.populate);
         if (rows.isEmpty()) row("重新读取", "系统状态已变化，请重新读取", this::refresh);
-        ui.show(page, top.title, rows, index, focused);
+        ui.show(page, top.title, rows, index);
     }
 
     void refresh() {
-        if (!isFinishing() && !isDestroyed() && !stack.isEmpty() && !ui.hasModal()) show(ui.index(), ui.inList());
+        if (isFinishing() || isDestroyed() || ui.hasModal()) return;
+        if (page == null) ui.refreshOverview();
+        else if (!stack.isEmpty()) show(ui.index());
     }
 
-    void refresh(Page target) { if (active && page == target) refresh(); }
+    void refresh(Page target) {
+        if (active && (page == target || (page == null && (target == Page.NETWORK || target == Page.REMOTE)))) refresh();
+    }
     boolean showing(Page target) { return active && page == target && !isFinishing() && !ui.hasModal(); }
     void locationPermissionPage() {
         Intent page = SystemRoutes.permissionPage(this);
@@ -164,18 +186,18 @@ public final class SettingsActivity extends Activity {
         else info("位置权限未授予", "此系统没有可用的权限管理页。请让设备管理员为“系统设置”恢复位置权限，再重新扫描。");
     }
     void networkChanged() { refresh(Page.NETWORK); }
-    void backToRail() {
+    void backOneLevel() {
         locationRequest++;
         if (stack.size() > 1) {
             if (page == Page.REMOTE) remote.stopDiscovery();
             stack.pop();
-            show(stack.peek().index, true);
-        } else if (ui.inList()) ui.leave();
+            show(stack.peek().index);
+        } else if (page != null) overview(page);
     }
 
     @Override public void onBackPressed() {
         if (ui.hasModal()) ui.closeModal();
-        else if (stack.size() > 1 || ui.inList()) backToRail();
+        else if (page != null) backOneLevel();
         else finish();
     }
 
@@ -204,6 +226,7 @@ public final class SettingsActivity extends Activity {
                 break;
             case REMOTE: remote.populate(); break;
             case MEDIA: device.media(); break;
+            case VOICE: remote.voice(); break;
             case APPS: apps.populate(); break;
             case SYSTEM: device.system(); break;
             case ABOUT: device.about(); break;
@@ -212,10 +235,13 @@ public final class SettingsActivity extends Activity {
 
     void row(String title, String detail, Runnable action) { row(title, detail, false, action); }
     void row(String title, String detail, boolean warning, Runnable action) {
-        rows.add(new SettingsUi.Row(title, detail, warning, null, action));
+        rows.add(new SettingsUi.Row(title, detail, warning, null, null, action));
     }
     void iconRow(String title, String detail, Drawable icon, Runnable action) {
-        rows.add(new SettingsUi.Row(title, detail, false, icon, action));
+        rows.add(new SettingsUi.Row(title, detail, false, icon, null, action));
+    }
+    void toggle(String title, String detail, boolean checked, Runnable action) {
+        rows.add(new SettingsUi.Row(title, detail, false, null, checked, action));
     }
     boolean routeRow(String title, String detail, Intent... routes) {
         for (Intent request : routes) {

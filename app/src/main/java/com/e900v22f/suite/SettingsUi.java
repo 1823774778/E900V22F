@@ -1,11 +1,10 @@
 package com.e900v22f.suite;
 
-import android.widget.FrameLayout;
+import android.animation.ValueAnimator;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
@@ -19,13 +18,14 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.AbsListView;
 import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
-import android.widget.TextClock;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -33,13 +33,26 @@ import java.util.List;
 
 import static com.e900v22f.suite.SettingsActivity.*;
 
-/** Resolution-independent, two-pane TV layout. The detail pane recycles even long system app lists. */
+/** TV layout in a 960 x 540 safe frame, with one shared back stack and in-window dialogs. */
 final class SettingsUi {
     enum Page {
-        HOME("桌面与主页"), NETWORK("网络连接"), REMOTE("遥控与语音"), MEDIA("显示与声音"),
-        APPS("应用管理"), SYSTEM("系统与权限"), ABOUT("关于设备");
-        final String title;
-        Page(String title) { this.title = title; }
+        NETWORK("网络连接", "有线网络与 Wi-Fi", "连接无线网络，查看网络状态与地址。", R.drawable.symbol_network, 0xff73d7ff),
+        MEDIA("显示与声音", "画面与音量", "调节媒体音量，查看音频输出和显示模式。", R.drawable.symbol_media, 0xff90beff),
+        REMOTE("遥控与蓝牙", "配件与按键", "配对蓝牙设备，测试遥控器或设置语音键。", R.drawable.symbol_remote, 0xffc0acff),
+        APPS("应用管理", "应用与权限", "查看已安装的应用、权限和空间占用。", R.drawable.symbol_apps, 0xff77e2c2),
+        HOME("桌面与屏保", "默认桌面与外观", "选择开机桌面，管理壁纸和屏幕保护。", R.drawable.symbol_home, 0xffffbe92),
+        VOICE("语音助手", "离线控制与听写", "用语音打开应用，听写中文、字母和数字。", R.drawable.symbol_voice, 0xffffa8ce),
+        SYSTEM("系统与权限", "存储、时间与位置", "管理存储、时间、位置信息与无障碍服务。", R.drawable.symbol_system, 0xff83e1ea),
+        ABOUT("关于设备", "型号与版本", "查看设备型号、固件版本和运行记录。", R.drawable.symbol_about, 0xffa8b9ff);
+        final String title, caption, description;
+        final int symbol, accent;
+        Page(String title, String caption, String description, int symbol, int accent) {
+            this.title = title;
+            this.caption = caption;
+            this.description = description;
+            this.symbol = symbol;
+            this.accent = accent;
+        }
     }
 
     static final class Row {
@@ -47,131 +60,127 @@ final class SettingsUi {
         final Runnable action;
         final boolean warning;
         final Drawable icon;
-        Row(String title, String detail, boolean warning, Drawable icon, Runnable action) {
+        final Boolean checked;
+        Row(String title, String detail, boolean warning, Drawable icon, Boolean checked, Runnable action) {
             this.title = title;
             this.detail = detail;
             this.warning = warning;
             this.icon = icon;
+            this.checked = checked;
             this.action = action;
         }
     }
 
+    static final int INK = 0xff112343, SLATE = 0xff445974, BLUE = 0xff245cc8;
+    private static final int LINE = 0x26ffffff, FOCUS = 0xfff3f8ff;
+    private static final int HEIGHT = 66, GAP = 8;
     private final SettingsActivity host;
     private final float scale;
-    private final LinearLayout rail, root;
-    private final FrameLayout stage;
+    private final FrameLayout root, stage, details;
+    private final SettingsOverview home;
+    private final View scrim;
     private Modal modal;
     private final ListView list;
-    private final TextView header, hint;
+    private final TextView header, crumb, subtitle, position;
+    private final ImageView icon;
     private final List<Row> items = new ArrayList<>();
     private final Rows adapter = new Rows();
     private Page current;
-    private boolean building;
     private int selected;
     private int pressedKey = -1;
     private long pressedTime;
     private Row pressedRow;
-    private static final int LINE = 0xFF304255, FOCUS = 0xFFE4F3FF;
+    private Page pressedTile;
 
     SettingsUi(SettingsActivity host) {
         this.host = host;
-        DisplayMetrics dm = host.getResources().getDisplayMetrics();
+        DisplayMetrics dm = new DisplayMetrics();
+        host.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
         scale = Math.min(dm.widthPixels / 960f, dm.heightPixels / 540f);
         Window window = host.getWindow();
         window.setStatusBarColor(BG);
         window.setNavigationBarColor(BG);
         window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                 | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-        root = box(false);
         stage = new FrameLayout(host);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF192D43, 0xFF122131, 0xFF10161F}));
-        root.setPadding(px(38), px(27), px(38), px(24));
-        rail = box(true);
-        root.addView(rail, px(240), -1);
-        View divider = new View(host);
-        divider.setBackgroundColor(0x463F5A76);
-        LinearLayout.LayoutParams sep = new LinearLayout.LayoutParams(px(1), -1);
-        sep.setMargins(px(25), px(6), px(32), px(6));
-        root.addView(divider, sep);
-        LinearLayout right = box(true);
-        root.addView(right, new LinearLayout.LayoutParams(0, -1, 1));
-        boolean gen = SystemRoutes.available(host, BootReceiver.GENTV);
-        TextView brand = text(gen ? "GenTV" : "Android TV", 17, CYAN, true);
-        brand.setPadding(px(6), 0, 0, 0);
-        rail.addView(brand, -1, px(24));
-        TextView title = text("系统设置", 31, WHITE, false);
-        title.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        title.setPadding(px(4), 0, 0, 0);
-        rail.addView(title, -1, px(57));
-        rail.addView(new View(host), -1, px(12));
-        LinearLayout top = box(false);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        header = text("", 25, WHITE, true);
-        top.addView(header, new LinearLayout.LayoutParams(0, -1, 1));
-        TextClock clock = new TextClock(host);
-        clock.setFormat12Hour("h:mm a");
-        clock.setFormat24Hour("HH:mm");
-        clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(17));
-        clock.setTextColor(MIST);
-        clock.setPadding(px(12), 0, px(4), 0);
-        top.addView(clock);
-        right.addView(top, -1, px(60));
-        right.addView(new View(host), -1, px(12));
-        hint = text("上下切换分类     右键进入     返回退出", 14, MIST, false);
+        stage.addView(new Twilight(host), -1, -1);
+        scrim = new View(host);
+        scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0x7a0a1227, 0xb90a142b, 0xe70a142b}));
+        stage.addView(scrim, -1, -1);
+        root = new FrameLayout(host);
+        stage.addView(root, new FrameLayout.LayoutParams(px(960), px(540), Gravity.CENTER));
+        home = new SettingsOverview(host, this);
+        root.addView(home, -1, -1);
+        details = new FrameLayout(host);
+        root.addView(details, -1, -1);
+        details.setVisibility(View.GONE);
+        LinearLayout path = box(false);
+        path.setGravity(Gravity.CENTER_VERTICAL);
+        path.addView(image(R.drawable.symbol_back, WHITE), px(19), px(19));
+        crumb = text("", 16, WHITE, true);
+        crumb.setPadding(px(11), 0, 0, 0);
+        path.addView(crumb, new LinearLayout.LayoutParams(0, -1, 1));
+        path.setOnClickListener(v -> host.backOneLevel());
+        path.setFocusable(false);
+        details.addView(path, at(48, 36, 268, 44));
+        LinearLayout identity = box(true);
+        icon = image(R.drawable.symbol_network, CYAN);
+        identity.addView(icon, px(42), px(42));
+        header = text("", 30, WHITE, true);
+        header.setMaxLines(2);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        header.setPadding(0, px(12), 0, px(11));
+        identity.addView(header, -1, -2);
+        subtitle = text("", 15, MIST, false);
+        subtitle.setMaxLines(3);
+        subtitle.setLineSpacing(px(5), 1f);
+        identity.addView(subtitle, -1, -2);
+        details.addView(identity, at(49, 188, 245, 235));
+        position = text("", 14, MIST, false);
+        details.addView(position, at(49, 440, 257, 28));
+        details.addView(text("上下选择     确定打开     左键返回", 13, MIST, false), at(49, 471, 282, 27));
+
         list = new ListView(host);
         list.setChoiceMode(ListView.CHOICE_MODE_NONE);
-        list.setVerticalScrollBarEnabled(true);
-        list.setScrollbarFadingEnabled(false);
-        list.setScrollBarSize(px(3));
-        list.setScrollBarStyle(View.SCROLLBARS_OUTSIDE_INSET);
-        list.setPadding(0, 0, px(6), 0);
+        list.setFocusableInTouchMode(true);
+        list.setDefaultFocusHighlightEnabled(false);
+        list.setVerticalScrollBarEnabled(false);
         list.setDivider(new ColorDrawable(0));
-        list.setDividerHeight(px(8));
+        list.setDividerHeight(px(GAP));
         list.setSelector(new ColorDrawable(0));
         list.setOverScrollMode(View.OVER_SCROLL_NEVER);
         list.setAdapter(adapter);
         list.setOnItemClickListener((parent, view, index, id) -> run(index));
-        list.setOnFocusChangeListener((v, focused) -> {
-            hint.setText(focused ? "上下选择     确定打开     左键返回分类" : "上下切换分类     右键进入     返回退出");
-            highlight();
-        });
+        list.setOnFocusChangeListener((v, focused) -> highlight());
         list.setOnScrollListener(new AbsListView.OnScrollListener() {
             @Override public void onScrollStateChanged(AbsListView view, int state) { }
             @Override public void onScroll(AbsListView view, int first, int count, int total) { highlight(); }
         });
-        right.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        hint.setGravity(Gravity.START | Gravity.BOTTOM);
-        right.addView(hint, -1, px(36));
-        for (Page page : Page.values()) addTab(page);
-        stage.addView(root, -1, -1);
+        FrameLayout.LayoutParams viewport = at(329, 52, 583, 436);
+        viewport.height = 6 * px(HEIGHT) + 5 * px(GAP);
+        details.addView(list, viewport);
         host.setContentView(stage);
+        home.loadVersion();
     }
 
-    private void addTab(Page page) {
-        LinearLayout tab = box(false);
-        tab.setGravity(Gravity.CENTER_VERTICAL);
-        tab.setFocusable(true);
-        tab.setFocusableInTouchMode(true);
-        tab.setBackground(button(true));
-        tab.setPadding(px(16), 0, px(14), 0);
-        tab.addView(new Glyph(host, page), px(22), px(22));
-        TextView label = text(page.title, 18, WHITE, false);
-        label.setPadding(px(16), 0, 0, 0);
-        tab.addView(label, new LinearLayout.LayoutParams(0, -1, 1));
-        tab.setOnFocusChangeListener((view, focused) -> {
-            if (focused && current != null && !building && page != current) host.select(page);
-        });
-        tab.setOnClickListener(v -> {
-            if (current != page) host.select(page);
-            enter();
-        });
-        LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(-1, 0, 1);
-        if (page.ordinal() != 0) slot.topMargin = px(5);
-        rail.addView(tab, slot);
-    }
-
+    void close() { home.close(); }
+    long firmware() { return home.firmware(); }
     int px(int n) { return n == 0 ? 0 : Math.max(1, Math.round(n * scale)); }
+    private FrameLayout.LayoutParams at(int x, int y, int w, int h) {
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(px(w), px(h), Gravity.LEFT | Gravity.TOP);
+        p.setMargins(px(x), px(y), 0, 0);
+        return p;
+    }
+
+    ImageView image(int res, int tint) {
+        ImageView icon = new ImageView(host);
+        icon.setImageResource(res);
+        icon.setColorFilter(tint);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return icon;
+    }
+
     LinearLayout box(boolean column) {
         LinearLayout view = new LinearLayout(host);
         view.setOrientation(column ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
@@ -191,7 +200,7 @@ final class SettingsUi {
         return t;
     }
 
-    private GradientDrawable color(int fill, int outline, int width, int radius) {
+    GradientDrawable color(int fill, int outline, int width, int radius) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(fill);
         shape.setCornerRadius(px(radius));
@@ -199,72 +208,84 @@ final class SettingsUi {
         return shape;
     }
 
-    private StateListDrawable button(boolean tab) {
-        StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_pressed}, color(0xFF416587, FOCUS, 2, 10));
-        bg.addState(new int[]{android.R.attr.state_focused}, color(0xFF30475F, FOCUS, 2, 10));
-        bg.addState(new int[]{android.R.attr.state_activated}, color(0xFF30475F, FOCUS, 2, 10));
-        bg.addState(new int[]{android.R.attr.state_selected}, tab ? color(0xFF264762, CYAN, 1, 10) : color(0xFF202D3C, LINE, 1, 10));
-        bg.addState(new int[]{}, tab ? color(0, 0, 0, 10) : color(0xFF202D3C, LINE, 1, 10));
-        return bg;
+    Page tile() { return current == null ? home.selected() : current; }
+    int index() { return selected; }
+    void refreshOverview() { home.refresh(); }
+
+    void overview(Page tile) {
+        boolean returning = current != null;
+        current = null;
+        pressedKey = -1;
+        pressedRow = null;
+        selected = 0;
+        details.setVisibility(View.GONE);
+        scrim.setVisibility(View.GONE);
+        items.clear();
+        adapter.notifyDataSetChanged();
+        home.setVisibility(View.VISIBLE);
+        home.select(tile);
+        home.refresh();
+        if (returning) reveal(home);
     }
 
-    private View tab(Page page) { return rail.getChildAt(3 + page.ordinal()); }
-    boolean inList() { return list.hasFocus(); }
-    int index() { return Math.max(0, selected); }
-    void leave() { tab(current).requestFocus(); }
-    void enter() {
-        if (items.isEmpty()) return;
-        list.requestFocus();
-        moveTo(selected);
+    private void reveal(View view) {
+        view.animate().cancel();
+        view.setTranslationY(0);
+        if (!view.isLaidOut() || !ValueAnimator.areAnimatorsEnabled()) return;
+        view.setTranslationY(px(6));
+        view.animate().translationY(0).setDuration(145).setInterpolator(new DecelerateInterpolator()).start();
     }
 
-    void show(Page page, String title, List<Row> rows, int index, boolean focus) {
-        building = true;
-        int first = list.getFirstVisiblePosition();
-        View old = list.getChildAt(index - first);
-        int offset = old == null ? 0 : old.getTop();
-        boolean keepScroll = page == current && title.contentEquals(header.getText()) && index == selected;
+    void show(Page page, String title, List<Row> rows, int index) {
+        boolean sameScreen = page == current && title.contentEquals(header.getText());
+        View old = sameScreen ? list.getChildAt(index - list.getFirstVisiblePosition()) : null;
+        int offset = old != null ? Math.max(0, old.getTop()) : Math.min(3, index) * (px(HEIGHT) + px(GAP));
         current = page;
-        header.setText(title);
-        for (Page p : Page.values()) tab(p).setSelected(p == page);
+        home.setVisibility(View.GONE);
+        scrim.setVisibility(View.VISIBLE);
+        details.setVisibility(View.VISIBLE);
+        if (!sameScreen) {
+            pressedKey = -1;
+            pressedRow = null;
+            header.setText(title);
+            boolean nested = !page.title.equals(title);
+            crumb.setText(nested ? "系统设置    /    " + page.title : "系统设置");
+            subtitle.setText(page.description);
+            icon.setImageResource(page.symbol);
+            icon.setColorFilter(page.accent);
+            reveal(details);
+        }
         items.clear();
         items.addAll(rows);
         selected = Math.min(Math.max(0, index), Math.max(0, rows.size() - 1));
         adapter.notifyDataSetChanged();
-        if (focus && !items.isEmpty()) {
-            if (keepScroll && old != null) {
-                list.requestFocus();
-                list.setSelectionFromTop(selected, offset);
-            } else {
-                list.requestFocus();
-                list.setSelectionFromTop(selected, 0);
-            }
-        } else {
-            leave();
-            list.setSelection(0);
-        }
-        building = false;
-        highlight();
+        list.requestFocus();
+        list.setSelectionFromTop(selected, offset);
+        updatePosition();
     }
 
-    // The framework posts onItemSelected asynchronously. Keep the index synchronous so a
-    // fast DOWN + OK cannot activate the previous row, including immediately after refresh.
+    // Keep selection synchronous. ListView's selection callbacks may arrive after a fast DOWN + OK.
     private void moveTo(int index) {
         if (items.isEmpty()) return;
         selected = Math.max(0, Math.min(items.size() - 1, index));
         int first = list.getFirstVisiblePosition();
-        int height = px(69), stride = height + px(8);
+        int height = px(HEIGHT), stride = height + px(GAP);
         int top = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop();
         int desired = top + (selected - first) * stride;
         int limit = Math.max(0, list.getHeight() - height);
         list.setSelectionFromTop(selected, Math.max(0, Math.min(desired, limit)));
+        updatePosition();
+    }
+
+    private void updatePosition() {
+        position.setText((selected + 1) + "  /  " + items.size());
         highlight();
     }
 
     private void highlight() {
         for (int i = 0; i < list.getChildCount(); i++) {
-            list.getChildAt(i).setActivated(list.hasFocus() && list.getFirstVisiblePosition() + i == selected);
+            View row = list.getChildAt(i);
+            row.setActivated(list.hasFocus() && list.getFirstVisiblePosition() + i == selected);
         }
     }
 
@@ -272,47 +293,42 @@ final class SettingsUi {
         if (index < 0 || index >= items.size()) return;
         Row row = items.get(index);
         selected = index;
+        updatePosition();
         if (row.action == null) host.info(row.title, row.detail);
         else host.perform(row.action);
     }
 
     boolean dispatch(KeyEvent event) {
         if (modal != null) return modal.key(event);
-        if (current == null) return false;
         int k = event.getKeyCode();
         boolean ok = k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER;
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
-        // Complete the press before attaching a dialog. Otherwise the same key-up
-        // can save a newly focused slider or reach a confirmation button.
+        // Never carry a key-up into a newly opened slider or a destructive confirmation.
         if (ok) {
             if (down && event.getRepeatCount() == 0) {
                 pressedKey = k;
                 pressedTime = event.getDownTime();
-                pressedRow = inList() && index() < items.size() ? items.get(index()) : null;
+                pressedTile = current == null ? home.selected() : null;
+                pressedRow = current != null && selected < items.size() ? items.get(selected) : null;
             } else if (event.getAction() == KeyEvent.ACTION_UP) {
                 boolean paired = pressedKey == k && pressedTime == event.getDownTime() && !event.isCanceled();
                 pressedKey = -1;
-                if (paired && !inList() && pressedRow == null) enter();
-                else if (paired && inList() && index() < items.size() && items.get(index()) == pressedRow) run(index());
+                if (paired && current == null && pressedTile == home.selected()) host.select(pressedTile);
+                else if (paired && current != null && selected < items.size() && items.get(selected) == pressedRow) run(selected);
                 pressedRow = null;
+                pressedTile = null;
             }
             return true;
         }
-        if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
-            if (down && event.getRepeatCount() == 0) {
-                if (k == KeyEvent.KEYCODE_DPAD_LEFT) host.backToRail();
-                else if (!inList()) enter();
-            }
-            return true;
+        if (k != KeyEvent.KEYCODE_DPAD_UP && k != KeyEvent.KEYCODE_DPAD_DOWN
+                && k != KeyEvent.KEYCODE_DPAD_LEFT && k != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
+        if (down) {
+            pressedKey = -1;
+            if (current == null) home.move(k);
+            else if (k == KeyEvent.KEYCODE_DPAD_LEFT && event.getRepeatCount() == 0) host.backOneLevel();
+            else if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN)
+                moveTo(selected + (k == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1));
         }
-        if (k != KeyEvent.KEYCODE_DPAD_UP && k != KeyEvent.KEYCODE_DPAD_DOWN) return false;
-        int delta = k == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1;
-        if (!inList()) {
-            int n = current.ordinal() + delta;
-            if (down && n >= 0 && n < Page.values().length) tab(Page.values()[n]).requestFocus();
-            return true;
-        }
-        if (down) moveTo(index() + delta);
         return true;
     }
 
@@ -325,24 +341,32 @@ final class SettingsUi {
             Row row = getItem(index);
             cell.label.setText(row.title);
             cell.value.setText(row.detail);
-            cell.value.setTextColor(row.warning ? AMBER : MIST);
+            cell.warning = row.warning;
             cell.icon.setImageDrawable(row.icon);
             cell.icon.setVisibility(row.icon == null ? View.GONE : View.VISIBLE);
-            cell.next.setVisibility(row.action == null ? View.INVISIBLE : View.VISIBLE);
+            cell.next.setVisibility(row.action == null || row.checked != null ? View.GONE : View.VISIBLE);
+            cell.toggle.setVisibility(row.checked == null ? View.GONE : View.VISIBLE);
+            cell.toggle.on = Boolean.TRUE.equals(row.checked);
+            cell.toggle.setContentDescription(cell.toggle.on ? "已开启" : "已关闭");
             cell.setActivated(list.hasFocus() && selected == index);
+            cell.paintState();
             return cell;
         }
     }
 
     private final class Cell extends LinearLayout {
         final TextView label, value;
-        final ImageView icon;
-        final View next;
+        final ImageView icon, next;
+        final ToggleMark toggle;
+        boolean warning;
         Cell(Context context) {
             super(context);
-            setLayoutParams(new AbsListView.LayoutParams(-1, px(69)));
+            setLayoutParams(new AbsListView.LayoutParams(-1, px(HEIGHT)));
             setGravity(Gravity.CENTER_VERTICAL);
-            setBackground(button(false));
+            StateListDrawable surface = new StateListDrawable();
+            surface.addState(new int[]{android.R.attr.state_activated}, color(FOCUS, 0, 0, 13));
+            surface.addState(new int[]{}, color(0xda233250, 0x16ffffff, 1, 13));
+            setBackground(surface);
             setPadding(px(19), 0, px(18), 0);
             icon = new ImageView(context);
             LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(px(36), px(36));
@@ -353,9 +377,39 @@ final class SettingsUi {
             value = text("", 14, MIST, false);
             titles.addView(label, -1, px(26));
             titles.addView(value, -1, px(22));
+            titles.setPadding(0, 0, px(10), 0);
             addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
-            next = new Glyph(context, null);
+            next = image(R.drawable.symbol_chevron, MIST);
             addView(next, px(18), px(18));
+            toggle = new ToggleMark(context);
+            addView(toggle, px(36), px(20));
+        }
+
+        @Override public void setActivated(boolean active) {
+            if (isActivated() == active) return;
+            super.setActivated(active);
+            paintState();
+        }
+
+        void paintState() {
+            boolean active = isActivated();
+            label.setTextColor(warning ? (active ? 0xff9c4018 : AMBER) : active ? INK : WHITE);
+            value.setTextColor(active ? SLATE : MIST);
+            next.setColorFilter(active ? BLUE : MIST);
+            toggle.invalidate();
+        }
+    }
+
+    private static final class ToggleMark extends View {
+        private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        boolean on;
+        ToggleMark(Context context) { super(context); }
+        @Override protected void onDraw(Canvas canvas) {
+            float r = getHeight() / 2f;
+            pen.setColor(on ? 0xff1677e9 : 0xff7787a1);
+            canvas.drawRoundRect(0, 0, getWidth(), getHeight(), r, r, pen);
+            pen.setColor(0xffffffff);
+            canvas.drawCircle(on ? getWidth() - r : r, r, r * .72f, pen);
         }
     }
 
@@ -363,7 +417,7 @@ final class SettingsUi {
     // may look focused while ViewRootImpl drops its physical remote events.
     final class Modal {
         private final FrameLayout shade = new FrameLayout(host);
-        private final boolean restoreList = inList();
+        private final boolean restoreList = current != null;
         private final int restoreIndex = index();
         private View.OnKeyListener keyListener;
         private View pressedAction;
@@ -371,7 +425,7 @@ final class SettingsUi {
         private long confirmTime;
         private Runnable dismissed;
         Modal(LinearLayout panel) {
-            shade.setBackgroundColor(0x99040B13);
+            shade.setBackgroundColor(0xb3050b1a);
             shade.setClickable(true);
             shade.addView(panel, new FrameLayout.LayoutParams(px(524), -2, Gravity.CENTER));
         }
@@ -397,7 +451,7 @@ final class SettingsUi {
             int code = e.getKeyCode();
             if (keyListener != null && keyListener.onKey(shade, code, e)) return true;
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
-                if (e.getAction() == KeyEvent.ACTION_UP) dismiss();
+                if (e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) dismiss();
                 return true;
             }
             return false;
@@ -409,7 +463,7 @@ final class SettingsUi {
             root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
             root.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
             if (restoreList) { list.requestFocus(); moveTo(restoreIndex); }
-            else leave();
+            else home.select(home.selected());
             if (dismissed != null) dismissed.run();
         }
     }
@@ -420,7 +474,7 @@ final class SettingsUi {
     Modal dialog(String title, LinearLayout panel) {
         closeModal();
         panel.setPadding(px(24), px(21), px(24), px(21));
-        panel.setBackground(color(0xFF1A2C40, LINE, 1, 16));
+        panel.setBackground(color(0xFF1B2945, LINE, 1, 19));
         panel.addView(text(title, 23, WHITE, true), -1, px(38));
         return new Modal(panel);
     }
@@ -440,7 +494,14 @@ final class SettingsUi {
         view.setGravity(Gravity.CENTER);
         view.setFocusable(true);
         view.setFocusableInTouchMode(false);
-        view.setBackground(button(false));
+        view.setDefaultFocusHighlightEnabled(false);
+        int[][] states = {{android.R.attr.state_pressed}, {android.R.attr.state_focused}, {}};
+        StateListDrawable surface = new StateListDrawable();
+        surface.addState(states[0], color(0xffcfdeff, 0, 0, 11));
+        surface.addState(states[1], color(FOCUS, 0, 0, 11));
+        surface.addState(states[2], color(0xff304363, LINE, 1, 11));
+        view.setTextColor(new ColorStateList(states, new int[]{INK, INK, WHITE}));
+        view.setBackground(surface);
         view.setOnClickListener(v -> host.perform(action));
         return view;
     }
@@ -485,54 +546,4 @@ final class SettingsUi {
         } else cancel.requestFocus();
     }
 
-    /** One 24-unit stroke grid for the navigation icons and row chevrons. */
-    private static final class Glyph extends View {
-        private final Page page;
-        private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
-        Glyph(Context context, Page page) {
-            super(context);
-            this.page = page;
-            pen.setColor(page == null ? 0xFF8FAAC4 : CYAN);
-            pen.setStrokeWidth(1.8f);
-            pen.setStrokeCap(Paint.Cap.ROUND);
-            pen.setStrokeJoin(Paint.Join.ROUND);
-            pen.setStyle(Paint.Style.STROKE);
-            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        }
-        private void line(Canvas c, float... p) {
-            Path path = new Path();
-            path.moveTo(p[0], p[1]);
-            for (int i = 2; i < p.length; i += 2) path.lineTo(p[i], p[i+1]);
-            c.drawPath(path, pen);
-        }
-        @Override protected void onDraw(Canvas c) {
-            c.scale(getWidth() / 24f, getHeight() / 24f);
-            if (page == null) { line(c, 9, 5, 16, 12, 9, 19); return; }
-            switch (page) {
-                case HOME:
-                    line(c, 2, 11, 12, 2.5f, 22, 11, 20, 11, 20, 21, 14.5f, 21, 14.5f, 14, 9.5f, 14, 9.5f, 21, 4, 21, 4, 11, 2, 11); break;
-                case NETWORK:
-                    for (float n : new float[]{14, 9, 4}) c.drawArc(new RectF(12-n, 19-n, 12+n, 19+n), 225, 90, false, pen);
-                    c.drawCircle(12, 19, .8f, pen); break;
-                case REMOTE:
-                    c.drawRoundRect(8, 2, 16, 14, 4, 4, pen);
-                    c.drawArc(4, 2, 20, 18, 0, 180, false, pen);
-                    line(c, 12, 18, 12, 22); line(c, 9, 22, 15, 22); break;
-                case MEDIA:
-                    c.drawRoundRect(2, 4, 22, 18, 2, 2, pen);
-                    line(c, 8, 21, 16, 21); break;
-                case APPS:
-                    for (int x : new int[]{3, 14}) for (int y : new int[]{3, 14}) c.drawRoundRect(x, y, x+7, y+7, 1.5f, 1.5f, pen);
-                    break;
-                case SYSTEM:
-                    for (int y = 5; y <= 19; y += 7) {
-                        int x = y == 12 ? 16 : 8;
-                        line(c, 3, y, x-2, y); line(c, x+2, y, 21, y); c.drawCircle(x, y, 2, pen);
-                    }
-                    break;
-                case ABOUT:
-                    c.drawCircle(12, 12, 9.5f, pen); line(c, 12, 11, 12, 17); c.drawCircle(12, 7, .4f, pen); break;
-            }
-        }
-    }
 }

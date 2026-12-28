@@ -119,7 +119,7 @@ final class SettingsApps {
             PackageInfo info;
             try { info = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS | PackageManager.MATCH_DISABLED_COMPONENTS); }
             catch (PackageManager.NameNotFoundException removed) {
-                host.row("应用已不存在", "返回应用列表", host::backToRail); return;
+                host.row("应用已不存在", "返回应用列表", host::backOneLevel); return;
             }
             ApplicationInfo app = info.applicationInfo;
             String version = info.versionName == null ? "" : "版本 " + info.versionName + "  ·  ";

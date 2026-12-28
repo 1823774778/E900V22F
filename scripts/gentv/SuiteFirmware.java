@@ -22,12 +22,6 @@ final class SuiteFirmware {
         } catch (RuntimeException unavailable) { return false; }
     }
 
-    static Intent update(Context context) {
-        Intent query = new Intent("android.settings.SYSTEM_UPDATE_SETTINGS").setPackage("com.e900v22f.suite");
-        ActivityInfo target = SystemSettings.systemActivity(context, query);
-        return target == null ? null : query.setClassName(target.packageName, target.name);
-    }
-
     static boolean canAuthorize(Context context, String action) {
         return SystemSettings.systemActivity(context, new Intent(action)) != null;
     }

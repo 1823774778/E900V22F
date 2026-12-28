@@ -129,11 +129,6 @@ final class SettingsRemote {
         if (adapter != null) host.row("蓝牙与配对", adapter.isEnabled() ? "蓝牙已开启  ·  管理遥控器和配件" : "蓝牙已关闭", this::pairing);
         else if (host.getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH))
             host.routeRow("蓝牙与配对", "管理系统蓝牙设备", new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
-        host.row("离线语音助手", "控制盒子、打开应用和语音听写", () -> {
-            if (!RemoteKeys.launch(host, false)) host.tip("请解锁盒子后重试");
-        });
-        host.row("语音听写", "中文、英文字母和数字，可分段追加和复制", () ->
-                host.launch(new Intent(host, VoiceAssistantActivity.class).putExtra("dictate", true)));
         boolean enabled = AccessibilityAccess.enabled(host, service);
         String state = RemoteKeys.connected ? "已连接  ·  可接收语音、设置和主页键" : enabled ? "已启用，正在等待系统连接" : "未启用";
         if (SystemRoutes.secure(host)) host.row("遥控按键服务", state, !RemoteKeys.connected, () -> toggleService(enabled));
@@ -153,6 +148,17 @@ final class SettingsRemote {
                     "  ·  %04x:%04x", d.getVendorId(), d.getProductId()));
         }
         if (!inputs.isEmpty()) host.row("输入设备", inputs.size() + " 个设备", () -> host.info("输入设备", TextUtils.join("\n", inputs)));
+    }
+
+    void voice() {
+        host.row("打开语音助手", "说出指令，控制盒子或打开应用", () -> {
+            if (!RemoteKeys.launch(host, false)) host.tip("请解锁盒子后重试");
+        });
+        host.row("语音听写", "中文、英文字母和数字，可分段追加和复制", () ->
+                host.launch(new Intent(host, VoiceAssistantActivity.class).putExtra("dictate", true)));
+        host.row("常用说法", "查看控制指令和混合听写示例", () -> host.info("常用说法",
+                "控制盒子\n“打开声音设置”  “音量调到三十”  “返回桌面”\n\n打开应用\n说“打开”加上应用名称，例如“打开 GenTV”。\n\n语音听写\n选择混合模式，先说中文，再逐个念出字母和数字。也可以分段追加，确认后复制文字。"));
+        host.row("遥控器语音键", "检查按键服务或学习自定义按键", () -> host.select(REMOTE));
         AudioManager audio = host.getSystemService(AudioManager.class);
         if (audio != null) {
             List<String> sources = new ArrayList<>();
@@ -178,14 +184,14 @@ final class SettingsRemote {
     void pairing() {
         host.push("蓝牙与配对", () -> {
             BluetoothAdapter adapter = SystemRoutes.bluetooth(host);
-            if (adapter == null) { host.row("蓝牙已断开", "返回上一级", host::backToRail); return; }
+            if (adapter == null) { host.row("蓝牙已断开", "返回上一级", host::backOneLevel); return; }
             UserManager users = host.getSystemService(UserManager.class);
             boolean canEdit = users == null || (!users.hasUserRestriction(UserManager.DISALLOW_CONFIG_BLUETOOTH)
                     && !users.hasUserRestriction(UserManager.DISALLOW_BLUETOOTH));
             int state = adapter.getState();
             boolean enabled = state == BluetoothAdapter.STATE_ON;
             if (canEdit && (enabled || state == BluetoothAdapter.STATE_OFF)) {
-                host.row(enabled ? "关闭蓝牙" : "开启蓝牙", enabled ? "关闭会断开已连接的遥控器和配件" : "开启后可以搜索附近的设备", () -> {
+                host.toggle("蓝牙", enabled ? "已开启  ·  关闭会断开已连接的遥控器和配件" : "已关闭  ·  开启后可以搜索附近的设备", enabled, () -> {
                     if (enabled) host.confirm("关闭蓝牙", "当前遥控器可能断开。请确认有红外遥控器或键盘可用。", "关闭", () -> {
                         stopDiscovery(); if (!adapter.disable()) host.tip("系统未关闭蓝牙");
                     });

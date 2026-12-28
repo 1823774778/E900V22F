@@ -24,10 +24,40 @@ shot() {
 }
 start SETTINGS
 shot home
-start SOUND_SETTINGS
+key DPAD_RIGHT DPAD_CENTER
 shot sound
 key DPAD_CENTER
 shot volume
+key DPAD_RIGHT DPAD_RIGHT
+shot adjust
 key BACK
-start DEVICE_INFO_SETTINGS
+shot cancel
+key DPAD_CENTER DPAD_RIGHT DPAD_CENTER
+shot save
+key BACK
+shot return
+key DPAD_DOWN DPAD_CENTER
+shot voice
+key BACK DPAD_RIGHT DPAD_CENTER
+shot system
+key DPAD_CENTER
+shot storage
+key BACK BACK DPAD_RIGHT DPAD_CENTER
 shot about
+key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN
+shot scrolled
+start LOCATION_SOURCE_SETTINGS
+shot location
+key DPAD_CENTER
+shot location-prompt
+key BACK
+start WIRELESS_SETTINGS
+shot network
+start MANAGE_ALL_APPLICATIONS_SETTINGS
+sleep 2
+shot apps
+start DISPLAY_SETTINGS
+shot display
+start SETTINGS
+shot dashboard
+if adb logcat -d -b crash | grep -F "$pkg"; then exit 1; fi

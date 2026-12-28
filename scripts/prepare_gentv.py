@@ -25,20 +25,46 @@ def prepare(launcher, destination):
 
     edit('SystemSettings', '!isUsableSettingsActivity(info.name) || !info.enabled',
          '!isUsableSettingsActivity(info.name) || !SuiteFirmware.enabled(context, info)')
-    # This project's APK certificate differs from the upstream standalone app.
-    # Both update buttons must enter the signed ROM channel. Leave cloud content
-    # and extension updates alone, including their archive validation.
-    edit('MainActivity', 'if (!childLocked) TvCloud.checkOnHome(this, this::refreshUpdateDot);',
-         '// The preinstalled launcher is updated together with the 8188 firmware.')
-    edit('QuickSettingsActivity', 'new Intent(this, CloudSettingsActivity.class)', 'SuiteFirmware.update(this)', 2)
-    edit('QuickSettingsActivity', 'updateDot = UpdateDot.view(update,',
-         'if (SuiteFirmware.update(this) == null) update.setVisibility(View.GONE);\n        updateDot = UpdateDot.view(update,')
-    edit('AboutSheet', 'done.setNextFocusLeftId(update.getId());',
-         '''if (SuiteFirmware.update(activity) != null) done.setNextFocusLeftId(update.getId());
-        else {
-            update.setVisibility(android.view.View.GONE);
-            doneParams.setMarginStart(0);
-        }''')
+    # There is no reliable in-place recovery install on this board. Remove the
+    # launcher entry points even if an older Suite is still installed in /data.
+    # Do not change cloud content or the independent extension store.
+    edit('MainActivity', '''        refreshUpdateDot();
+        if (!childLocked) TvCloud.checkOnHome(this, this::refreshUpdateDot);
+''', '')
+    edit('MainActivity', '''    /** The settings button's red dot while a newer GenTV is known; every update level shows it. */
+    private void refreshUpdateDot() {
+        if (isFinishing() || isDestroyed()) return;
+        UpdateDot.overlay(findViewById(R.id.btnSettings), TvCloud.updateAvailable(this));
+    }
+
+''', '')
+    edit('QuickSettingsActivity', '    private View updateDot;\n', '')
+    edit('QuickSettingsActivity', '        if (updateDot != null) updateDot.setVisibility(TvCloud.updateAvailable(this) ? View.VISIBLE : View.GONE);\n', '')
+    edit('QuickSettingsActivity', '''        LinearLayout update = utilityItem(r4, R.drawable.ic_qs_update, R.string.cloud_settings,
+                () -> launch(new Intent(this, CloudSettingsActivity.class)));
+        updateDot = UpdateDot.view(update, getResources().getDisplayMetrics().density);
+        updateDot.setVisibility(TvCloud.updateAvailable(this) ? View.VISIBLE : View.GONE);
+''', '')
+    edit('QuickSettingsActivity', 'AboutSheet.create(this, () -> launch(new Intent(this, CloudSettingsActivity.class)))',
+         'AboutSheet.create(this)')
+    edit('AboutSheet', 'create(Activity activity, Runnable checkUpdates)', 'create(Activity activity)')
+    edit('AboutSheet', 'build(checkUpdates)', 'build()')
+    edit('AboutSheet', 'build(Runnable checkUpdates)', 'build()')
+    edit('AboutSheet', '''        Button update = action(R.string.about_check_updates, () -> {
+            dialog.dismiss();
+            checkUpdates.run();
+        }, motion);
+        actions.addView(update, new LinearLayout.LayoutParams(px(148), ViewGroup.LayoutParams.MATCH_PARENT));
+''', '')
+    edit('AboutSheet', '        doneParams.setMarginStart(px(12));\n', '')
+    edit('AboutSheet', '''        update.setNextFocusRightId(done.getId());
+        done.setNextFocusLeftId(update.getId());
+''', '')
+    for name in ('QuickSettingsActivity', 'AboutSheet', 'MainActivity'):
+        source = (package / (name+'.java')).read_text(encoding='utf8')
+        require(not any(ref in source for ref in ('SYSTEM_UPDATE_SETTINGS', 'CloudSettingsActivity',
+                'TvCloud.checkOnHome', 'TvCloud.updateAvailable', 'R.string.about_check_updates')),
+                'unexpected update route in ' + name)
     # Android resolves HOME to FHStartHome, which in turn calls our dispatcher.
     # Report the real choice and avoid seizing HOME from another chosen launcher.
     edit('HomeSettingsActivity', 'ResolveInfo resolved = context.getPackageManager().resolveActivity(homeIntent(),',
@@ -73,7 +99,7 @@ def prepare(launcher, destination):
          '&& SuiteFirmware.canAuthorize(host, SystemSettings.USAGE_ACCESS) && !DesktopGuardUsageProbe.allowed(host)', 2)
     edit('DesktopGuardDialog', 'if (Build.VERSION.SDK_INT < 18) {\n            if (step == DesktopGuardState.Step.ACCESSIBILITY)',
          'if (!canRecover()) {\n            if (step == DesktopGuardState.Step.ACCESSIBILITY)')
-    print('Staged 8188 HOME, system update and permission routes for GenTV')
+    print('Staged 8188 HOME and permission routes for GenTV with no update buttons')
 
 
 if __name__ == '__main__':

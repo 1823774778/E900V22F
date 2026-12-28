@@ -171,7 +171,7 @@ final class SettingsWifi {
                 info = "已连接 " + name + "  ·  " + wi.getRssi() + " dBm  ·  " + wi.getLinkSpeed() + " Mbps";
             }
             if (state == WifiManager.WIFI_STATE_ENABLED || state == WifiManager.WIFI_STATE_DISABLED)
-                host.row(enabled ? "关闭 Wi-Fi" : "开启 Wi-Fi", info, () -> toggle(!enabled));
+                host.toggle("Wi-Fi", info, enabled, () -> toggle(!enabled));
             else host.row("Wi-Fi", state == WifiManager.WIFI_STATE_ENABLING ? "正在开启" : "正在关闭", null);
             if (!enabled) return;
             host.row(scanning ? "正在扫描…" : joining >= 0 ? "等待连接" : "扫描附近网络", message, denied, this::scan);
