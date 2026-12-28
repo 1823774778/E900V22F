@@ -14,56 +14,42 @@ def walk(reader, path, inode):
         yield path, inode
 
 ndk=sorted(Path(os.environ['ANDROID_HOME']).glob('ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin'))[-1]
-def audio_info(path, data):
-    lib=Path('audio.so')
+def exports(lib, path, data):
     lib.write_bytes(data)
-    symbols=subprocess.check_output([ndk/'llvm-nm','-D',lib],text=True).splitlines()
-    tags=('isKwRemote','adev_open_input_stream','is_hbg_hidraw','remoteDeviceOnline','Nano_HidrawGotRcs','check_smartctrl_hidraw_node','is_hidraw_valid')
-    for l in symbols:
-        if re.search(r'(?i)input.stream|remote.online|remote.device|hbg|nano|hidmanager|openinput|recordstart|startrecord|smartctrl|blemic|kehwin|initAudio',l): print('INFO',path,l[:110])
-        if any(t in l for t in tags) and ' T ' in l:
-            lines=subprocess.check_output([ndk/'llvm-objdump','-d','--no-show-raw-insn','--disassemble-symbols='+l.split()[-1],lib],text=True).splitlines()
-            for s in lines[:420]: print('DATA',lib.name,l.split()[-1],s.strip())
+    cmd=[ndk/'llvm-objdump','-d','--no-show-raw-insn',lib]
+    if path in ['libnano.so','libiflyblesvc_xiri_d.so','libhbg.so','libhbgdecode.so','libxdriver_xiri_d.so']:cmd+=['--triple=thumbv7-linux-android']
+    lines=subprocess.check_output(cmd,text=True).splitlines()
+    filtered=set()
+    for i,s in enumerate(lines):
+        if re.search(r'\bblx?\s.+<(?:is_hbg_hidraw|remoteDeviceOnline|nano_is_connected|rc_open_input_stream|nano_input_open|initAudio)@plt>',s):
+            filtered.update(range(max(i-120,0),min(i+120,len(lines))))
+        if re.search(r'^[0-9a-f]+ <(?:.*getBestDevice|.*remoteOnline|.*scanHidrawDevice|.*handleHidrawEvent|Nano_HidrawOpen|Nano_HidrawPrepare|nano_is_connected|is_hbg_hidraw|is_hidraw_valid|check_smartctrl_hidraw_node)[^@]*>:',s):
+            name=s.split('<',1)[1].split('>',1)[0]; print('INFO',path,name)
+            for x in lines[i+1:i+450]:
+                if not x.strip() or '>:' in x: break
+                print('DATA',path,name,x.split('@ imm')[0].strip())
+        if path in ['libiflyblesvc_xiri_d.so','libnano.so','libamlaudiorc.so','audio.primary.amlogic.so'] and re.search(r'\b(?:cmp|movw|movs|subs?|cmp\.w)\b.*#(?:0x(?:416|300|602|5d|c9|2766|508|110|272|2710|7545|1820|7045|1915|1d5a)|1046|1538|768|93|201|10086|1288|272|6421|7514)\b',s):
+            print('FLAGS',path,s.strip())
+    for i in sorted(filtered):print('DATA',path,'open',lines[i].split('@ imm')[0].strip())
     for s in re.findall(rb'[ -~]{4,130}',data):
-        if re.search(rb'(?i)^(persist|ro.|vendor.|sys.|media.|audio.)|0001|005d|00c9|0416|0300|0602|1d5a|c081|2710|0508|cmcc|China Mobile|CMMB|voice search|mic on|kw_remote|remote[_ ](type|name)|customer|vid[:=]|pid[:=]|product[_ ]id|vendor[_ ]id|/dev/.*(audio|mic|snd)|/.*(remote|rcu|hid|mic).*.(conf|txt|ini|xml|cfg)|input.*(?:source|channel|device|voice)|xunfei',s) and not s.startswith(b'_Z'):print('BT',path,s)
+        if re.search(rb'(?i)cmcc|china mobile|\bvoice\b|mic on|rcu\b|hidraw.*(?:vid|pid|name|id)|(?:vendor|product)[:= ]|support.*(?:ble|remote|vendor)|what card|ATV remote|remote_control|remote controller|remote controller|voice_remote|remotecontroller|voice ctrl|ble_init|^rc_|^ble_|vid\b|pid\b|^/.*\.(ini|cfg|xml|conf|txt)$|^((?:vendor|persist|ro|sys)\..*(?:voice|mic|ble|rcu|rc\.|remote|hid))',s) and not s.startswith(b'_Z'):print('BT',path,s)
 
 for part in ('vendor', 'system'):
     print('BOARD', part)
     with Reader(Path(part+'.raw')) as reader:
         for path, node in walk(reader, '', reader.inode(2)):
-            if re.search('voice|hbg|remote|hidraw|sco|/audio[._]|bluetooth.default|btaudio|micphone|bleaudio|ifly|xiri|adpcm|bt_rc|btmic',path,re.I): print('FILE',path)
-            if path.endswith(('.prop','.conf','.cfg','.rc','.xml')):
+            p=path.split('/')[-1]
+            if p in ('audio.primary.amlogic.so','libamlaudiorc.so','libhbg.so','libhbgdecode.so','libnano.so','libiflyblesvc_xiri_d.so','libxdriver_xiri_d.so'):
+                exports(Path('audio.so'),p,reader.content(node))
+            if p in ('fhkeyfunction.xml','audio_policy_configuration.xml'):
+                if p.startswith('fhkey'):
+                    for data in reader.content(node).split(b'</keyFunction>'):
+                        if re.search(rb'(?i)(?:<keyValue>14[2]|voice|xiri|speech|<keyValue>267)',data):print('POLICY',path,b' '.join(data.split())[-750:])
+                else:
+                    raw=reader.content(node)
+                    for match in re.finditer(rb'<mixPort name="primary input".*?</mixPort>|<route type="mix" sink="primary input".*?/>|<devicePort tagName="Built-In Mic".*?</devicePort>',raw,re.S):print('POLICY',path,b' '.join(match.group(0).split()))
+            if p.endswith(('.conf','.xml','.rc','.ini','.prop','.cfg','.txt')):
                 for s in reader.content(node).splitlines():
-                    if re.search(rb'(?i)ble[_ .]|(?:rcu|xiri|kehwin|ifly|smartctrl|nano|rcmic|vendor.audio.*(?:remote|bt|rc|mic|voice))|(?:audio|voice).{0,8}(?:rc|bluetooth|bt)|cmcc_voice',s) and len(s)<250:print('INPUT',path,s)
-            if path.endswith('.kl'):
-                lines=reader.content(node).splitlines()
-                specs=[x.strip() for x in lines if re.match(rb'\s*key\s+(63|194|217|582|usage\s+0x0*[cC]0221)\s',x) or re.search(rb'\sF12\b',x)]
-                if specs:print('KEY',path,specs[:8])
-            elif path.endswith('.idc'):
-                lines=reader.content(node).splitlines()
-                specs=[x for x in lines if re.search(b'audio|keyboard.layout',x)]
-                print('IDC',path,specs)
-            elif path in ('/etc/remote.txt','/etc/audio_policy.conf','/etc/audio_policy_configuration.xml'):
-                for s in reader.content(node).decode('utf8','replace').splitlines():
-                    if path.endswith('remote.txt') or re.search(r'input|in_|role="source"|mixPort|AUDIO_DEVICE_IN|hid|remote',s,re.I):print('POLICY',s.strip()[:300])
-            elif path.endswith(('.rc','.prop','.conf','.xml','.txt','.cfg','.ini')) and not re.search(r'permission|/security/|/fonts|/vintf',path):
-                for s in reader.content(node).splitlines():
-                    if re.search(rb'(?i)voice.remote|CMCC_Voice|btvoice|bt_voice|ble.voice|remote.mic|audio.mic|hidraw|AudioRemote|remote.audio|rc_audio|hbg|voicekey|sco.in|voiceinput|rcu.mic|hid.audio|voice.supp|audio.remote|btmic|bluetooth.voice|audio.ble|voice.ble|audio.hid|record.device',s) and len(s)<320:print('CONF',path,s)
-            elif path.endswith(('.apk','.jar')):
-                try:
-                    with zipfile.ZipFile(io.BytesIO(reader.content(node))) as z:
-                        for n in z.namelist():
-                            if not n.endswith(('.so','.dex')): continue
-                            b=z.read(n)
-                            hits=set(s.decode('ascii','replace') for s in re.findall(rb'[ -~]{5,140}',b) if re.search(rb'(?i)CMCC_Voice|voice.remote|btvoice|bt_voice|ble.voice|remote.mic|hidraw|AudioRemote|remote.audio|rc_audio|hbg_|rcu_audio|rcu.mic|hid.audio|audio.remote|btmic|bluetooth.voice|audio.ble|voice.ble|audio.hid|/remote.txt|AUDIOKEY_VALUE|voice_rc|dynam[i]c_ble|hidrc|btaudio|rc_mic|bt_mic|voice_hid|aml.voice|BluetoothRecord|VoiceRemote|BleRecord|RemoteRecord|RecordRemote|RemoteMic|RCURecord|RcuVoice|VoiceRcu',s))
-                            if hits:print('API',path,n,sorted(hits)[:35])
-                            if 'xiri' in path.lower() and n.endswith('.so'): print('DRV',path,n)
-                except zipfile.BadZipFile:pass
-            elif re.search(r'(/lib/.*\.so|/bin/[^/]+|\.ko)$',path):
-                data=reader.content(node)
-                if path.split('/')[-1] in ('audio.primary.amlogic.so','libamlaudiorc.so','libhbg.so','libhbgdecode.so','libnano.so','libiflyblesvc_xiri_d.so'):audio_info(path,data)
-                vals=[s for s in re.findall(rb'[ -~]{5,180}',data) if re.search(rb'(?i)CMCC_Voice|voice.remote|btvoice|bt_voice|ble.voice|remote.mic|audio.mic|hidraw|AudioRemote|remote.audio|rc_audio|hbg_|rcu_audio|rcu.mic|hid.audio|audio.remote|btmic|bluetooth.voice|audio.ble|voice.ble|audio.hid|/remote.txt|AUDIOKEY_VALUE|voice_rc|dynam[i]c_ble|hidrc|btaudio|rc_mic|bt_mic|voice_hid|aml.voice',s)]
-                if vals: print('HAL',path,vals[:75])
-                if 'audio.primary' in path or 'hbg' in path.lower():
-                    for s in re.findall(rb'[ -~]{5,180}',data):
-                        if re.search(rb'(?i)record|remote|bluetooth|ble_|mic_|hid|rcu|sco|pcm.*in|capture|input_source|audio_source|voice',s):print('HW',path,s)
+                    if re.search(rb'(?i)(?:\b0416|0x0416|00c9|CMCC_Voice|005d|\b1d5a\b|0x7545|xiri|kehwin|smartctrl|/dev/vaudio)',s) and len(s)<250:print('CONF',path,s)
+            if p in ('Vendor_0416_Product_0602.kl','Vendor_0416_Product_0300.kl','Vendor_00c9_Product_2766.kl','Vendor_005d_Product_0001.kl'):
+                print('KEY',path,[s for s in reader.content(node).splitlines() if re.search(rb'#|63\s|\bSEARCH|\bASSIST|VOICE|STEM',s) and not s.startswith(b'#')][:15])
