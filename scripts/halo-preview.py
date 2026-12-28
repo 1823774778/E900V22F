@@ -4,6 +4,8 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
+from fh8188.remote import key_policy
+
 SUITE = 'com.e900v22f.suite'
 HALO = 'app.halotv.launcher'
 HOME = HALO + '/app.orchard.tv.MainActivity'
@@ -50,6 +52,22 @@ def settings(action, *args):
     focus(SUITE)
 
 
+def fh_settings_key():
+    # The stock AVD has no FH key dispatcher. Its injected SETTINGS goes to
+    # AOSP Settings. Exercise the explicit route produced by the firmware patch.
+    home = (b'<keyFunction><packageName>com.dangbei.tvlauncher</packageName>'
+            b'<className>com.dangbei.launcher.ui.main.MainActivity</className></keyFunction>')
+    policy = key_policy(b'<keyType name="singlekey"><keyFunction><keyValue>176</keyValue>'
+                        b'<packageName>com.android.settings</packageName>'
+                        b'<className>com.android.settings.fh.MainActivity</className></keyFunction>'
+                        + home * 2 + b'</keyType>')
+    route = ET.fromstring(policy).find("keyFunction[keyValue='176']")
+    component = route.findtext('packageName') + '/' + route.findtext('className')
+    assert component == SUITE + '/' + SUITE + '.SettingsActivity', component
+    shell('am', 'start', '-W', '-n', component)
+    focus(SUITE + '/.SettingsActivity')
+
+
 def wallpaper():
     return shell('am', 'broadcast', '-a', 'app.orchard.tv.CONFIG', '-n', HALO + '/app.orchard.tv.guard.ConfigReceiver',
                  '--es', 'wallpaper', "''")
@@ -67,8 +85,7 @@ def run():
     time.sleep(4)
     shot('halo-home')
     focus(HOME)
-    shell('input', 'keyevent', 'SETTINGS')
-    focus(SUITE)
+    fh_settings_key()
     shot('halo-settings', '网络连接', '桌面与屏保')
     settings('android.settings.HOME_SETTINGS')
     shot('halo-default', '默认桌面', '当前默认', HALO)
@@ -96,7 +113,7 @@ def run():
     focus(HOME)
     crash = adb('logcat', '-b', 'crash', '-d')
     assert HALO not in crash and SUITE not in crash, crash[-2000:]
-    print('Passed HaloTV Standard HOME, settings key, default picker, layout, wallpaper readback and application details')
+    print('Passed HaloTV Standard HOME, FH settings route, default picker, layout, wallpaper readback and application details')
 
 
 if __name__ == '__main__':
