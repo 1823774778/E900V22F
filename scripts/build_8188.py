@@ -77,7 +77,9 @@ def check_apks(suite, gentv, tools, build):
             require(apk.testzip() is None, 'damaged APK')
             if app == suite:
                 require(all(name in apk.namelist() for name in ('lib/armeabi-v7a/libvosk.so',
-                        'lib/armeabi-v7a/libjnidispatch.so', 'assets/model-cn/am/final.mdl', 'assets/model-spell/am/final.mdl',
+                        'lib/armeabi-v7a/libjnidispatch.so', 'lib/armeabi-v7a/libe900voice.so',
+                        'assets/licenses/remote-voice/codec-g7221/COPYING.LGPLv2.1',
+                        'assets/licenses/remote-voice/codec-g7221/src/lib.rs', 'assets/model-cn/am/final.mdl', 'assets/model-spell/am/final.mdl',
                         'assets/model-spell/graph/words.txt', 'assets/licenses/VOICE-NOTICE.txt', 'assets/licenses/Apache-2.0.txt', 'classes.dex')), 'missing voice assets')
                 for model in ('model-cn', 'model-spell'):
                     root = ROOT / 'app/src/main/assets' / model

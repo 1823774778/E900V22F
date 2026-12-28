@@ -32,6 +32,31 @@ public final class RemoteTest extends Instrumentation {
         activity.dispatchKeyEvent(KeyEvent.changeAction(down, KeyEvent.ACTION_UP));
     }
 
+    private static byte[] bytes(String hex) {
+        byte[] result = new byte[hex.length() / 2];
+        for (int i = 0; i < result.length; i++) result[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        return result;
+    }
+
+    private void receiver() {
+        // One public 20 ms receiver compatibility vector from 10RemoteHub issue 34,
+        // v1/crates/core/src/protocols.rs. Only the frame data is used here.
+        RemoteFrames frames = new RemoteFrames();
+        require(frames.offer(bytes("b04e00003ef5e2471e90aff1858056244d553e54")) == null, "short frame");
+        require(frames.offer(bytes("b04e01005f272620baed0fd15a8e2d607315fe80")) == null, "short frame");
+        byte[] frame = frames.offer(bytes("b04e0200c6464611c5fa49551d00010000000000"));
+        short[] samples = new short[320];
+        RemoteDecoder.reset();
+        require(RemoteDecoder.decode(new byte[39], samples) == -1, "short payload");
+        require(RemoteDecoder.decode(frame, new short[319]) == -1, "short sample buffer");
+        require(RemoteDecoder.decode(frame, samples) == 1, "receiver frame did not decode");
+        int peak = 0;
+        for (short value : samples) peak = Math.max(peak, Math.abs((int) value));
+        require(peak > 0, "receiver returned only silence");
+        RemoteDecoder.reset();
+        Log.i("E900RemoteTest", "G.722.1 receiver produced 320 PCM samples");
+    }
+
     private void verify(SettingsActivity activity, InputDevice remote, InputDevice keyboard) {
         require(remote != null && keyboard != null, "missing physical input fixture");
         require(remote.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC, "expected full keyboard classification");
@@ -67,6 +92,7 @@ public final class RemoteTest extends Instrumentation {
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            receiver();
             InputDevice other = null;
             for (int id : InputDevice.getDeviceIds()) {
                 InputDevice device = InputDevice.getDevice(id);
