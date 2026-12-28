@@ -10,7 +10,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
 
-from fh8188 import media, panel, recovery, remote
+from fh8188 import contract, media, panel, recovery, remote
 from fh8188.filesystem import Reader, Transaction
 from fh8188.panel import require
 
@@ -173,6 +173,8 @@ def main():
     recovery_id, recovery_sha = recovery.build(args.base, items, parts[media.RECOVERY])
     system(work, args.suite, args.gentv, args.build, recovery_id)
     vendor(work)
+    handoff = contract.verify(args.base, items, work)
+    print('Verified Recovery paths, partition sizes, OTA access rules and ARM kernel requirements')
     for i in (media.SYSTEM, media.VENDOR):
         media.encode(work / (items[i].sub + '.raw'), parts[i])
     candidate = work / (USB + '.building')
@@ -183,7 +185,7 @@ def main():
                   base_sha256=media.BASE_SHA256, gentv_sha256=media.sha256(args.gentv), suite_sha256=media.sha256(args.suite),
                   panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
-                  remote_layouts=remote.VOICE_SCANS, hardware_tested=False)
+                  remote_layouts=remote.VOICE_SCANS, ota_checks=handoff, hardware_tested=False)
     candidate.replace(output / USB)
     for src, dest in [(args.suite, 'E900V22FSuite.apk'), (args.gentv, 'GenTV.apk')]:
         if src.resolve() != (output / dest).resolve():

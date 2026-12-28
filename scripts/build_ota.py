@@ -66,7 +66,7 @@ def build(work, engine, number, key, output):
         archive = tmp / 'update.zip'
         with zipfile.ZipFile(archive, 'w', allowZip64=False) as out:
             for name, data in {**controls, policy.METADATA+'.sig': sig}.items():
-                out.writestr(zipfile.ZipInfo(name), data)
+                out.writestr(recovery.zip_entry(name), data)
             for part in policy.SIZES:
                 print('compressing', part, flush=True)
                 out.write(work / (part+'.raw'), part+'.img', compress_type=zipfile.ZIP_DEFLATED, compresslevel=5)

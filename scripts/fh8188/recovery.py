@@ -37,10 +37,18 @@ def certificate():
     return pem
 
 
+def zip_entry(name):
+    # Keep control ZIPs byte-identical to the Linux release on Windows too.
+    entry = zipfile.ZipInfo(name)
+    entry.create_system = 3
+    entry.external_attr = 0o600 << 16
+    return entry
+
+
 def trust_store():
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, 'w') as archive:
-        archive.writestr(zipfile.ZipInfo('ota.x509.pem'), certificate())
+        archive.writestr(zip_entry('ota.x509.pem'), certificate())
     return buf.getvalue()
 
 

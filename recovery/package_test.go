@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -154,6 +155,54 @@ func TestVerifyBothBeforeWrite(t *testing.T) {
 	}
 }
 
+// Place the package in reversed physical extents with unrelated user data
+// before, between and after them. Only the read-only handle reaches the updater.
+func mappedUserData(t *testing.T, ota *os.File, size int64) (*blockMap, func() string) {
+	t.Helper()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const block, gap = int64(4096), int64(256)
+	total := (size + block - 1) / block
+	split := total / 3
+	high := 2*gap + total - split
+	length := (total + 3*gap) * block
+	disk := tempFile(t, "userdata.raw")
+	sample := bytes.Repeat([]byte("user-data-sample"), int(gap*block/16))
+	for _, offset := range []int64{0, (high - gap) * block, length - gap*block} {
+		_, err := disk.WriteAt(sample, offset)
+		must(err)
+	}
+	_, err := disk.Seek(high*block, io.SeekStart)
+	must(err)
+	_, err = io.CopyN(disk, ota, split*block)
+	must(err)
+	_, err = disk.Seek(gap*block, io.SeekStart)
+	must(err)
+	_, err = io.CopyN(disk, ota, size-split*block)
+	must(err)
+	must(disk.Close())
+	data, err := os.Open(disk.Name())
+	must(err)
+	t.Cleanup(func() { data.Close() })
+	digest := func() string {
+		h := sha256.New()
+		n, err := io.Copy(h, io.NewSectionReader(data, 0, length+1))
+		must(err)
+		if n != length {
+			t.Fatal("unexpected data partition length")
+		}
+		return fmt.Sprintf("%x", h.Sum(nil))
+	}
+	input := fmt.Sprintf("/dev/block/data\n%d 4096\n2\n%d %d\n%d %d\n", size, high, high+split, gap, gap+total-split)
+	mapped, err := parseMap(strings.NewReader(input), data, length)
+	must(err)
+	return mapped, digest
+}
+
 // Reuse the real release in CI, including the Android block-map code. Test files
 // live in a fresh temporary directory. No real block device is opened by tests.
 func TestSignedRelease(t *testing.T) {
@@ -170,17 +219,20 @@ func TestSignedRelease(t *testing.T) {
 	if err != nil || !st.Mode().IsRegular() {
 		t.Fatal("expected regular file")
 	}
-	blocks := (st.Size() + 4095) / 4096
-	input := fmt.Sprintf("/dev/block/data\n%d 4096\n1\n0 %d\n", st.Size(), blocks)
-	m, err := parseMap(strings.NewReader(input), f, blocks*4096)
-	if err != nil {
-		t.Fatal(err)
-	}
+	m, dataDigest := mappedUserData(t, f, st.Size())
+	before := dataDigest()
 	pkg, err := inspect(m, m.size)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = eligible(sourceProps(pkg.build-1), pkg.build); err != nil {
+	source := sourceProps(pkg.build - 1)
+	if path := os.Getenv("E900_TEST_SOURCE_PROPS"); path != "" {
+		source, err = os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = eligible(source, pkg.build); err != nil {
 		t.Fatal(err)
 	}
 	if eligible(sourceProps(pkg.build), pkg.build) == nil {
@@ -190,6 +242,10 @@ func TestSignedRelease(t *testing.T) {
 	if err = pkg.apply(system, vendor, func(s string) { t.Log(s) }); err != nil {
 		t.Fatal(err)
 	}
+	if after := dataDigest(); after != before {
+		t.Fatalf("userdata changed (%s -> %s)", before, after)
+	}
+	t.Logf("build %s -> %d, simulated userdata SHA-256 unchanged: %s", property(source, "ro.e900v22f.build"), pkg.build, before)
 	for f, size := range map[*os.File]int64{system: systemSize, vendor: vendorSize} {
 		info, err := f.Stat()
 		if err != nil || info.Size() != size {

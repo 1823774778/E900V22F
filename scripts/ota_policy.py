@@ -35,7 +35,7 @@ def compatibility(work):
             with Reader(work / (part+'.raw')) as fs:
                 data = fs.file(path)
             require(recovery.sha(data) == digest, 'VINTF input differs: '+path)
-            out.writestr(zipfile.ZipInfo(name), data)
+            out.writestr(recovery.zip_entry(name), data)
     return result.getvalue()
 
 

@@ -8,13 +8,26 @@ from unittest.mock import patch
 import zipfile
 
 from build_8188 import properties
-from fh8188 import media, panel, recovery, remote
+from fh8188 import contract, media, panel, recovery, remote
 import ota_policy as policy
 from release import changelog
 from verify_ota_signature import verify
 
 
 class FirmwareTest(unittest.TestCase):
+    def test_board_kernel_requirements(self):
+        matrix = b'''<compatibility-matrix><kernel version="4.9.84">
+            <conditions><config><key>CONFIG_ARM</key><value>y</value></config></conditions>
+            <config><key>CONFIG_SAMPLE</key><value>y</value></config>
+            <config><key>CONFIG_DISABLED</key><value>n</value></config>
+            </kernel></compatibility-matrix>'''
+        self.assertEqual(contract.kernel_requirements(b'CONFIG_ARM=y\nCONFIG_SAMPLE=y\n', matrix), 2)
+        self.assertEqual(contract.kernel_requirements(b'CONFIG_ARM64=y\n', matrix), 0)
+        with self.assertRaisesRegex(ValueError, 'CONFIG_SAMPLE'):
+            contract.kernel_requirements(b'CONFIG_ARM=y\n', matrix)
+        self.assertEqual(contract.mount_table(b'# comment\n/dev/block/data /data ext4 defaults # note\n'),
+                         {('/dev/block/data', '/data', 'ext4')})
+
     def test_only_one_copy_of_each_build_property(self):
         original = b'ro.product.device=p291_iptv\nro.e900v22f.build=1\nro.e900v22f.build=2\n'
         data = properties(original, {'ro.e900v22f.build': '15', 'ro.e900v22f.channel': recovery.CHANNEL})
@@ -23,6 +36,8 @@ class FirmwareTest(unittest.TestCase):
         self.assertTrue(data.startswith(b'ro.product.device=p291_iptv\n'))
 
     def test_trust_store(self):
+        self.assertEqual(recovery.sha(recovery.trust_store()),
+                         '74aad6ee75643f270808687b79f7a8982dd12f8549e668bf2a1c8d1bbc62fde4')
         with zipfile.ZipFile(io.BytesIO(recovery.trust_store())) as trust:
             self.assertEqual(trust.namelist(), ['ota.x509.pem'])
             self.assertEqual(recovery.sha(trust.read('ota.x509.pem')), recovery.CERT_SHA256)

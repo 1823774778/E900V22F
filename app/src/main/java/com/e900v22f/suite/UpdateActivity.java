@@ -54,7 +54,7 @@ public final class UpdateActivity extends Activity {
         if (!UpdateDevice.supported(this)) { finish(); return; }
         current = UpdateDevice.current(this);
         createPage();
-        idle("检查系统更新", "从 GitHub 获取最新版本和更新日志。下载完成后，你可以决定何时重启安装。");
+        idle("检查系统更新", "从 GitHub 获取最新版本和更新日志。完整 OTA 仅更新系统和厂商分区，保留用户数据。\n\n下载完成后由你确认重启安装。请提前备份重要数据，安装期间不要断电。");
     }
 
     private int px(int n) { return Math.round(scale * n); }
@@ -232,7 +232,7 @@ public final class UpdateActivity extends Activity {
     }
     private void offer() {
         long saved = archive().length();
-        page("发现新版本  #" + release.build, "套件 " + release.version + "    ·    完整包 " + size(release.size), release.notes);
+        page("发现新版本  #" + release.build, "套件 " + release.version + "    ·    完整包 " + size(release.size) + "    ·    保留用户数据", release.notes);
         button(saved == release.size ? "校验已下载的更新" : (saved > 0 && saved < release.size ? "继续下载" : "下载更新"), this::download);
         button("暂不更新", this::finish);
     }

@@ -127,7 +127,7 @@ jobs:
           python -u scripts/build_ota.py --work work/firmware --updater work/update-binary --build "$SUITE_BUILD" --key "$keys/ota.pk8"
           python scripts/release.py --build "$SUITE_BUILD" --commit "$GITHUB_SHA" --key "$keys/feed.pk8" --notes work/release-notes.md
 
-      - name: Exercise the shipped client and Recovery on the signed payload
+      - name: Verify the client, signed upgrade and simulated userdata preservation
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS.txt)
