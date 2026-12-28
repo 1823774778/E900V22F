@@ -4,6 +4,7 @@ on:
     branches: [codex/voice-8188]
 permissions:
   contents: read
+  actions: read
 jobs:
   audio:
     runs-on: ubuntu-24.04
@@ -19,3 +20,13 @@ jobs:
         run: |
           curl -fsSL --retry 4 --retry-all-errors --proto '=https' -o base.img https://github.com/1823774778/E900V22F/releases/download/base-fh8188/E900V22F-fh8188-base.img
           python scripts/inspect_voice.py
+      - name: Compare the earlier Skyworth vendor microphone configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/1823774778/E900V22F/actions/artifacts/17916513942/zip > board11.zip
+          echo 'e30f4d7bcdce54a50c53154b5b64ed9c781b839885973fc454290ba2b294dd43  board11.zip' | sha256sum -c -
+          unset GH_TOKEN
+          python -m pip install brotli
+          python scripts/inspect_voice.py --stock
