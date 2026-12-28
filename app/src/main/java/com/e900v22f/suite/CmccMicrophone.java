@@ -40,7 +40,7 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
     private final BooleanSupplier cancelled;
     private final AppOpsManager ops;
     private final AudioManager audio;
-    private BluetoothGatt connection;
+    private HidLink connection;
     private BluetoothGattCharacteristic command;
     private volatile BluetoothGattCharacteristic stream;
     private volatile boolean receiving, disconnected, commandPending;
@@ -91,24 +91,29 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
         BluetoothDevice peer = peer();
         if (peer == null) { problem = "没有唯一匹配的已配对语音遥控器"; return false; }
         if (cancelled.getAsBoolean() || !allowed()) return false;
+        BluetoothGatt gatt = peer.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE);
+        return gatt != null && startProtocol(HidLink.of(gatt));
+    }
+
+    boolean startProtocol(HidLink link) {
+        connection = link;
         deadline = SystemClock.elapsedRealtime() + 4500;
-        connection = peer.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE);
-        if (connection == null || !await(CONNECT, null, 2000)) return false;
+        if (!await(CONNECT, null, 2000)) return false;
         problem = "蓝牙语音服务未响应";
         // Three notifications every 20 ms. A power-saving keyboard interval can lose syllables.
-        try { priorityRaised = connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH); }
+        try { priorityRaised = connection.priority(BluetoothGatt.CONNECTION_PRIORITY_HIGH); }
         catch (RuntimeException ignored) { }
-        if (!connection.discoverServices() || !await(DISCOVER, null, 1800)) return false;
-        BluetoothGattService hid = connection.getService(HID);
+        if (!connection.discover() || !await(DISCOVER, null, 1800)) return false;
+        BluetoothGattService hid = connection.service(HID);
         problem = "未匹配遥控器语音协议";
         if (hid == null) { problem = "未找到蓝牙 HID 服务"; return false; }
         if (!selectReports(hid)) return false;
         if (cancelled.getAsBoolean() || !allowed()) return false;
         problem = "无法订阅遥控器语音";
-        if (!connection.setCharacteristicNotification(stream, true)) return false;
+        if (!connection.notifyAudio(stream, true)) return false;
         BluetoothGattDescriptor ccc = stream.getDescriptor(CCC);
         if (ccc == null || !ccc.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                || !connection.writeDescriptor(ccc) || !await(SUBSCRIBE, ccc, 800)) return false;
+                || !connection.subscribe(ccc) || !await(SUBSCRIBE, ccc, 800)) return false;
         // Android handles AppOps for AudioRecord. This transport must do the same itself.
         if (cancelled.getAsBoolean() || !allowed()) return false;
         if (ops == null || ops.startOpNoThrow(AppOpsManager.OPSTR_RECORD_AUDIO, Process.myUid(), context.getPackageName())
@@ -138,35 +143,33 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
         RemoteProfile profile = new RemoteProfile();
         List<BluetoothGattCharacteristic> all = hid.getCharacteristics();
         // Never subscribe to keys. Use only the HID report metadata to find this audio profile.
-        for (BluetoothGattCharacteristic c : all) {
+        for (int i = 0; i < all.size(); i++) {
+            BluetoothGattCharacteristic c = all.get(i);
             if (!REPORT.equals(c.getUuid())) continue;
             BluetoothGattDescriptor ref = c.getDescriptor(REFERENCE);
             if (ref == null) continue;
             if (cancelled.getAsBoolean()) return false;
-            if (!connection.readDescriptor(ref) || !await(READ, ref, 750)) {
+            if (!connection.read(ref) || !await(READ, ref, 750)) {
                 problem = "无法读取遥控器语音接口";
                 return false;
             }
             int flags = c.getProperties();
-            profile.add(c.getInstanceId(), ref.getValue(), (flags & NOTIFY) != 0 && c.getDescriptor(CCC) != null,
+            profile.add(i, ref.getValue(), (flags & NOTIFY) != 0 && c.getDescriptor(CCC) != null,
                     (flags & (WRITE | WRITE_FAST)) != 0);
         }
         if (!profile.matches()) {
             problem = "语音协议不匹配  ·  " + profile.summary();
             return false;
         }
-        for (BluetoothGattCharacteristic c : all) {
-            if (!REPORT.equals(c.getUuid())) continue;
-            if (c.getInstanceId() == profile.command) command = c;
-            if (c.getInstanceId() == profile.audio) stream = c;
-        }
-        return stream != null && command != null;
+        command = all.get(profile.command);
+        stream = all.get(profile.audio);
+        return command != stream;
     }
 
     private boolean writeCommand(boolean on) {
         command.setWriteType((command.getProperties() & WRITE_FAST) != 0 ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
                 : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
-        return command.setValue(new byte[]{(byte) (on ? 1 : 0)}) && connection.writeCharacteristic(command);
+        return command.setValue(new byte[]{(byte) (on ? 1 : 0)}) && connection.write(command);
     }
 
     private boolean await(int type, Object attribute, int maxMillis) {
@@ -192,8 +195,9 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
     }
 
     @Override public boolean damaged() { return receiver.damaged() || disconnected; }
+    boolean hasFrames() { return receiver.received() > 0; }
     String status() {
-        if (receiver.received() > 0) return "已解码 " + receiver.received() + " 帧" + (damaged() ? "，传输有中断" : "");
+        if (hasFrames()) return "已解码 " + receiver.received() + " 帧" + (damaged() ? "，传输有中断" : "");
         if (disconnected) return "蓝牙语音连接已断开";
         return receiver.damaged() ? "语音帧不完整或格式不匹配" : problem;
     }
@@ -219,10 +223,10 @@ final class CmccMicrophone extends BluetoothGattCallback implements VoiceSignal.
                 catch (RuntimeException ignored) { }
             }
             // Do not disable the shared HID host's CCCD or disconnect the user's keyboard.
-            try { if (stream != null) connection.setCharacteristicNotification(stream, false); }
+            try { if (stream != null) connection.notifyAudio(stream, false); }
             catch (RuntimeException ignored) { }
             if (priorityRaised && !disconnected) {
-                try { connection.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED); }
+                try { connection.priority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED); }
                 catch (RuntimeException ignored) { }
             }
             try { connection.close(); } catch (RuntimeException ignored) { }

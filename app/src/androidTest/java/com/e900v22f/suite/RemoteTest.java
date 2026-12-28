@@ -40,6 +40,12 @@ public final class RemoteTest extends Instrumentation {
         return result;
     }
 
+    static byte[][] fragments() {
+        // 20 ms of public receiver compatibility data. See 10RemoteHub issue 34, v1/crates/core/src/protocols.rs.
+        return new byte[][]{bytes("b04e00003ef5e2471e90aff1858056244d553e54"),
+                bytes("b04e01005f272620baed0fd15a8e2d607315fe80"), bytes("b04e0200c6464611c5fa49551d00010000000000")};
+    }
+
     private static final class Take implements VoiceSignal.Source, VoiceSignal.Sink {
         final RemoteAudio audio = new RemoteAudio();
         long time;
@@ -47,9 +53,7 @@ public final class RemoteTest extends Instrumentation {
         boolean closed, damaged;
         public boolean open() {
             audio.start();
-            for (String hex : new String[]{"b04e00003ef5e2471e90aff1858056244d553e54",
-                    "b04e01005f272620baed0fd15a8e2d607315fe80", "b04e0200c6464611c5fa49551d00010000000000"}) {
-                byte[] part = bytes(hex);
+            for (byte[] part : fragments()) {
                 audio.offer(part);
                 Arrays.fill(part, (byte) 0);  // The Bluetooth stack can reuse callback storage.
             }
@@ -76,12 +80,10 @@ public final class RemoteTest extends Instrumentation {
     }
 
     private void receiver() {
-        // One public 20 ms receiver compatibility vector from 10RemoteHub issue 34,
-        // v1/crates/core/src/protocols.rs. Only the frame data is used here.
         RemoteFrames frames = new RemoteFrames();
-        require(frames.offer(bytes("b04e00003ef5e2471e90aff1858056244d553e54")) == null, "short frame");
-        require(frames.offer(bytes("b04e01005f272620baed0fd15a8e2d607315fe80")) == null, "short frame");
-        byte[] frame = frames.offer(bytes("b04e0200c6464611c5fa49551d00010000000000"));
+        byte[][] parts = fragments();
+        require(frames.offer(parts[0]) == null && frames.offer(parts[1]) == null, "short frame");
+        byte[] frame = frames.offer(parts[2]);
         short[] samples = new short[320];
         RemoteDecoder.reset();
         require(RemoteDecoder.decode(new byte[39], samples) == -1, "short payload");
@@ -151,13 +153,14 @@ public final class RemoteTest extends Instrumentation {
             SettingsActivity activity = (SettingsActivity) startActivitySync(
                     new Intent(getTargetContext(), SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             waitForIdleSync();
+            HidLinkTest.verify(activity);
             final Throwable[] failure = new Throwable[1];
             runOnMainSync(() -> {
                 try { verify(activity, RemoteKeys.cmccDevice(), keyboard); }
                 catch (Throwable t) { failure[0] = t; }
             });
             if (failure[0] != null) throw failure[0];
-            result.putString("stream", "CMCC F12/63 binding passed");
+            result.putString("stream", "CMCC F12/63 binding passed, GATT handshake and receiver passed");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
             Log.e("E900RemoteTest", "Failed", failure);

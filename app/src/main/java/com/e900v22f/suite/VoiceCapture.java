@@ -98,7 +98,7 @@ final class VoiceCapture {
         CmccMicrophone mic = new CmccMicrophone(context, sink::stopped);
         try {
             boolean captured = receive(mic);
-            remote = mic.status();
+            remote = !captured && mic.hasFrames() ? "遥控器传回的音频为静音" : mic.status();
             return captured;
         } catch (LinkageError missing) {
             if (sink.hasAudio()) throw missing;
@@ -122,6 +122,7 @@ final class VoiceCapture {
             throw denied;
         } catch (RuntimeException unavailable) {
             if (sink.hasAudio()) throw unavailable;
+            last = remote + (remote.isEmpty() ? "" : "\n") + "系统录音接口不可用";
             Log.w(TAG, "Audio input unavailable for source " + source);
             return false;
         }
@@ -205,10 +206,22 @@ final class VoiceCapture {
             if (requested != null && !record.setPreferredDevice(requested)) return false;
             record.startRecording();
             if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) return false;
-            actual = record.getRoutedDevice();
-            if (requested != null && (actual == null || actual.getId() != requested.getId())) return false;
+            actual = route();
+            if (requested != null) {
+                long end = SystemClock.elapsedRealtime() + 250;
+                while (actual == null || actual.getId() != requested.getId()) {
+                    if (sink.stopped() || SystemClock.elapsedRealtime() >= end) return false;
+                    SystemClock.sleep(20);
+                    actual = route();
+                }
+            }
             Log.i(TAG, "capture source=" + source + " routed=" + (actual == null ? "none" : actual.getType()) + " rate=" + rate);
             return true;
+        }
+
+        private AudioDeviceInfo route() {
+            try { return record.getRoutedDevice(); }
+            catch (RuntimeException unavailable) { return null; }
         }
 
         @Override public String label() { return describe(actual); }
@@ -219,7 +232,7 @@ final class VoiceCapture {
             if (now >= checkAt) {
                 checkAccess();
                 checkAt = now + 200;
-                AudioDeviceInfo current = record.getRoutedDevice();
+                AudioDeviceInfo current = route();
                 if (actual != null && (current == null || actual.getId() != current.getId())) { lost = true; return -1; }
             }
             short[] buffer = narrow == null ? pcm : narrow;

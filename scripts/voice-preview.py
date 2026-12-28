@@ -45,13 +45,11 @@ def screenshot(name):
         subprocess.run(['adb', 'exec-out', 'screencap', '-p'], stdout=f, check=True, timeout=10)
 
 
-def tree():
-    for attempt in range(3):
-        time.sleep(.5)
-        path = '/sdcard/voice' + str(attempt) + '.xml'
-        if 'dumped to' in shell('uiautomator', 'dump', path):
-            return ET.fromstring(adb('exec-out', 'cat', path))
-    raise AssertionError('no stable voice window')
+def saved_binding():
+    # Only the test APK is debuggable, on the disposable AVD. Check the actual
+    # saved key without using UIAutomator, which would disconnect the service.
+    body = shell('run-as', PACKAGE, 'cat', 'shared_prefs/remote.xml')
+    return ET.fromstring(body).findtext("string[@name='custom-voice-key']", '')
 
 
 def learn(hid):
@@ -66,12 +64,11 @@ def learn(hid):
     time.sleep(.5)
     press(hid, 1, 0x3e)
     screenshot('voice-confirm')
-    content = '\n'.join(n.get('text', '') for n in tree().iter('node'))
-    assert all(x in content for x in ('使用此键唤醒语音助手', 'CMCC_Voice_Remote', '63')), content
+    assert focused('SettingsActivity') and not saved_binding(), 'key saved before confirmation'
     assert 'capture source=' not in logs(), 'learning triggered microphone'
     shell('input', 'keyevent', 'DPAD_RIGHT', 'DPAD_CENTER')
-    assert any(n.get('text') == '清除自定义按键' for n in tree().iter('node')), 'did not save binding'
-    time.sleep(.6)  # UIAutomator unbinds its automation service before the cross-app test.
+    wait_for(lambda: saved_binding().startswith('cmcc/') and saved_binding().endswith('/63'), 'did not save binding')
+    screenshot('voice-bound')
     print('Passed HID key learning with the global service enabled')
 
 
@@ -91,11 +88,11 @@ def run(hid):
         report(hid, n, 'register', name=name, vid=0xF010, pid=n, descriptor=list(DESCRIPTOR))
     wait_for(lambda: 'Test Keyboard' in shell('dumpsys', 'input') and 'CMCC_Voice_Remote' in shell('dumpsys', 'input'),
              'Android did not register both USB/HID fixtures')
+    shell('pm', 'grant', PACKAGE, 'android.permission.RECORD_AUDIO')
     result = shell('am', 'instrument', '-w', '-r', PACKAGE + '.test/' + PACKAGE + '.RemoteTest')
     print(result)
-    assert 'CMCC F12/63 binding passed' in result and 'INSTRUMENTATION_CODE: -1' in result
+    assert 'CMCC F12/63 binding passed, GATT handshake and receiver passed' in result and 'INSTRUMENTATION_CODE: -1' in result
     shell('am', 'start', '-W', '-n', PACKAGE + '/.SettingsActivity')
-    shell('pm', 'grant', PACKAGE, 'android.permission.RECORD_AUDIO')
     adb('logcat', '-c')
     shell('settings', 'put', 'secure', 'enabled_accessibility_services', PACKAGE + '/.VoiceKeyService')
     shell('settings', 'put', 'secure', 'accessibility_enabled', '1')
