@@ -12,7 +12,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.location.LocationManager;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Handler;
@@ -101,7 +100,7 @@ final class SettingsRemote {
             try { host.registerReceiver(changes, f); registered = true; }
             catch (RuntimeException ignored) { }
         }
-        if (pendingScan) { pendingScan = false; handler.post(this::scan); }
+        if (pendingScan) { pendingScan = false; handler.post(this::resumeScan); }
     }
 
     void pause() {
@@ -130,7 +129,11 @@ final class SettingsRemote {
         if (adapter != null) host.row("蓝牙与配对", adapter.isEnabled() ? "蓝牙已开启  ·  管理遥控器和配件" : "蓝牙已关闭", this::pairing);
         else if (host.getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH))
             host.routeRow("蓝牙与配对", "管理系统蓝牙设备", new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
-        host.row("离线语音助手", "打开后按确定说话，语音识别在本机完成", () -> RemoteKeys.launch(host, false));
+        host.row("离线语音助手", "控制盒子、打开应用和语音听写", () -> {
+            if (!RemoteKeys.launch(host, false)) host.tip("请解锁盒子后重试");
+        });
+        host.row("语音听写", "中文、英文字母和数字，可分段追加和复制", () ->
+                host.launch(new Intent(host, VoiceAssistantActivity.class).putExtra("dictate", true)));
         boolean enabled = AccessibilityAccess.enabled(host, service);
         String state = RemoteKeys.connected ? "已连接  ·  可接收语音、设置和主页键" : enabled ? "已启用，正在等待系统连接" : "未启用";
         if (SystemRoutes.secure(host)) host.row("遥控按键服务", state, !RemoteKeys.connected, () -> toggleService(enabled));
@@ -190,7 +193,7 @@ final class SettingsRemote {
                 });
             } else host.row("蓝牙", enabled ? "已开启" : state == BluetoothAdapter.STATE_OFF ? "已关闭" : "正在切换", null);
             if (enabled) {
-                if (canEdit && registered && host.locationAvailable())
+                if (canEdit && registered)
                     host.row(scanning ? "停止搜索" : "搜索蓝牙设备", status, () -> {
                         if (scanning) { stopDiscovery(); status = "搜索已停止"; refresh(); } else scan();
                     });
@@ -210,7 +213,11 @@ final class SettingsRemote {
     void permissionResult() {
         denied = !SystemRoutes.has(host, Manifest.permission.ACCESS_FINE_LOCATION);
         if (denied) { host.tip("搜索蓝牙设备需要位置权限"); return; }
-        if (registered) scan(); else pendingScan = true;
+        if (registered) resumeScan(); else pendingScan = true;
+    }
+
+    private void resumeScan() {
+        if (host.showing(SettingsUi.Page.REMOTE)) host.perform(this::scan);
     }
 
     private void scan() {
@@ -218,12 +225,11 @@ final class SettingsRemote {
         if (adapter == null || !adapter.isEnabled() || !registered) return;
         if (!SystemRoutes.has(host, Manifest.permission.ACCESS_FINE_LOCATION)) {
             if (denied && !host.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
-                if (!host.external(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + host.getPackageName()))))
-                    host.tip("系统已禁止位置授权");
+                host.locationPermissionPage();
             } else host.requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION);
             return;
         }
-        if (!host.getSystemService(LocationManager.class).isLocationEnabled()) { host.location(true, this::scan); return; }
+        if (!LocationAccess.scanEnabled(host)) { LocationAccess.change(host, true, this::scan); return; }
         stopDiscovery();
         found.clear();
         try { classic = !adapter.isDiscovering() && adapter.startDiscovery(); } catch (RuntimeException ignored) { }

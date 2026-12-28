@@ -5,7 +5,7 @@ from pathlib import Path
 import struct
 import zipfile
 
-from fh8188 import media, recovery
+from fh8188 import contract, media, recovery
 from fh8188.filesystem import Reader
 from fh8188.panel import require
 
@@ -72,11 +72,10 @@ def controls(work, engine, build):
         require(raw.stat().st_size == size, 'wrong size: '+part)
         hashes[part] = media.sha256(raw)
     with Reader(work / 'system.raw') as fs:
+        contract.verify_identity(fs, build)
         props = fs.file('/build.prop').splitlines()
-        for key, value in [('ro.e900v22f.build', str(build)), ('ro.e900v22f.channel', recovery.CHANNEL),
-                           ('ro.e900v22f.recovery', recovery.RELEASE_SHA256), ('ro.build.fingerprint', recovery.FINGERPRINT)]:
-            require([l for l in props if l.startswith(key.encode()+b'=')] == [(key+'='+value).encode()], 'wrong '+key)
-        require(fs.file('/etc/security/otacerts.zip') == recovery.trust_store(), 'wrong system OTA certificate')
+        require([line for line in props if line.startswith(b'ro.build.fingerprint=')] ==
+                [b'ro.build.fingerprint=' + recovery.FINGERPRINT.encode()], 'wrong ro.build.fingerprint')
     return {BINARY: binary, VINTF: vintf, CERT: recovery.certificate(), METADATA: metadata(build, hashes)}
 
 

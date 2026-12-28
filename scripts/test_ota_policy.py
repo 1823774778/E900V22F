@@ -4,10 +4,10 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
-from build_8188 import properties
+from build_8188 import SUITE_VERSION, properties
 from fh8188 import contract, media, panel, recovery, remote
 import ota_policy as policy
 from release import changelog
@@ -34,6 +34,29 @@ class FirmwareTest(unittest.TestCase):
         self.assertEqual(data.count(b'ro.e900v22f.build='), 1)
         self.assertIn(b'ro.e900v22f.build=15\n', data)
         self.assertTrue(data.startswith(b'ro.product.device=p291_iptv\n'))
+
+    def test_readable_system_identity(self):
+        marker = contract.ota_marker(18)
+        files = {contract.MARKER: marker, '/build.prop': b'ro.product.device=p291_iptv\n' + marker,
+                 '/etc/security/otacerts.zip': recovery.trust_store()}
+        fs = Mock()
+        fs.file.side_effect = files.__getitem__
+        fs.find.side_effect = lambda path: path if path in files else None
+        label = b'u:object_r:system_file:s0\0'
+        fs.metadata.return_value = (0o100644, 0, 0, label)
+        contract.verify_identity(fs, 18)
+        for mode, uid, context in [(0o100600, 0, label), (0o100644, 1000, label), (0o100644, 0, b'')]:
+            fs.metadata.return_value = (mode, uid, 0, context)
+            with self.assertRaisesRegex(ValueError, 'not readable'):
+                contract.verify_identity(fs, 18)
+        fs.metadata.return_value = (0o100644, 0, 0, label)
+        for path, value in [(contract.MARKER, contract.ota_marker(19)), ('/build.prop', marker + marker),
+                            ('/build.prop', contract.ota_marker(16)), ('/etc/security/otacerts.zip', b'')]:
+            with patch.dict(files, {path: value}), self.assertRaises(ValueError):
+                contract.verify_identity(fs, 18)
+        del files[contract.MARKER]
+        with self.assertRaisesRegex(ValueError, 'not readable'):
+            contract.verify_identity(fs, 18)
 
     def test_trust_store(self):
         self.assertEqual(recovery.sha(recovery.trust_store()),
@@ -91,7 +114,7 @@ class FirmwareTest(unittest.TestCase):
                 policy.metadata(invalid, hashes)
         self.assertEqual(set(policy.SIZES), {'system', 'vendor'})
         self.assertLessEqual(sum(policy.SIZES.values()), policy.LIMIT)
-        self.assertEqual(changelog()[0], '1.3.0')
+        self.assertEqual(changelog()[0], SUITE_VERSION)
 
     def test_reject_incorrect_archive(self):
         def validate(extra=None, stored=False, missing=None, short=False):

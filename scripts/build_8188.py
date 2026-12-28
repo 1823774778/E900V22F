@@ -17,7 +17,10 @@ from fh8188.panel import require
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / 'work/build14'
 USB = 'E900V22F-Suite-USB.img'
-SUITE_APK = 'E900V22FSuite-1.3.0-signed.apk'
+GRADLE = (ROOT / 'app/build.gradle').read_text(encoding='utf8')
+SUITE_VERSION = re.search(r"versionName '([0-9.]+)'", GRADLE)[1]
+DEFAULT_BUILD = int(re.search(r"versionCode\s*=.*\?:\s*'(\d+)'", GRADLE)[1])
+SUITE_APK = f'E900V22FSuite-{SUITE_VERSION}-signed.apk'
 APK_CERT = '590f48560b220da12bc0ae0be0c4ea029e5fc524375239be329bf41745832153'
 GENTV_CERT = '6a8264ce6645cb5a2c9e9bea0413de9f9122f5db0a6c8cee238b2cb8031e6f5b'
 REMOVED = ['/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServiced.apk',
@@ -41,7 +44,7 @@ def properties(data, updates):
 
 
 def check_apks(suite, gentv, tools, build):
-    for app, package, version in [(suite, remote.SUITE, '1.3.0'), (gentv, remote.GENTV, '3.7.37')]:
+    for app, package, version in [(suite, remote.SUITE, SUITE_VERSION), (gentv, remote.GENTV, '3.7.37')]:
         result = subprocess.check_output(['java', '-jar', tools / 'lib/apksigner.jar', 'verify', '--min-sdk-version',
                                           '28', '--print-certs', app], stderr=subprocess.STDOUT)
         digest = APK_CERT if app == suite else GENTV_CERT
@@ -57,7 +60,14 @@ def check_apks(suite, gentv, tools, build):
             require(apk.testzip() is None, 'damaged APK')
             if app == suite:
                 require(all(name in apk.namelist() for name in ('lib/armeabi-v7a/libvosk.so',
-                        'lib/armeabi-v7a/libjnidispatch.so', 'assets/model-cn/am/final.mdl', 'classes.dex')), 'missing voice assets')
+                        'lib/armeabi-v7a/libjnidispatch.so', 'assets/model-cn/am/final.mdl', 'assets/model-spell/am/final.mdl',
+                        'assets/model-spell/graph/words.txt', 'assets/licenses/VOICE-NOTICE.txt', 'assets/licenses/Apache-2.0.txt', 'classes.dex')), 'missing voice assets')
+                for model in ('model-cn', 'model-spell'):
+                    root = ROOT / 'app/src/main/assets' / model
+                    for source in root.rglob('*'):
+                        if source.is_file():
+                            name = 'assets/' + model + '/' + source.relative_to(root).as_posix()
+                            require(apk.read(name) == source.read_bytes(), 'missing or changed model file: ' + name)
                 require(not any(k.startswith('lib/x86') for k in apk.namelist()), 'emulator build cannot ship')
                 require(apk.read('assets/ota/release-public.der') ==
                         (ROOT / 'app/src/main/assets/ota/release-public.der').read_bytes(), 'wrong update key')
@@ -103,6 +113,7 @@ def system(work, suite, gentv, build, recovery_id):
         tx.write('/opt/etc/delayWhiteApps.txt', allow)
         tx.write('/etc/init/e900-panel.rc', ROOT / 'rootfs/e900-panel.rc')
         tx.write('/etc/security/otacerts.zip', recovery.trust_store())
+        tx.write(contract.MARKER, contract.ota_marker(build))
         # The donor patch targets a different boot/recovery pair. Do not allow
         # boot-time writes to recovery. A matching USB image provisions it once.
         tx.remove('/recovery-from-boot.p')
@@ -113,7 +124,7 @@ def system(work, suite, gentv, build, recovery_id):
                 'missing RecoverySystem service')
         tx.edit('/build.prop', lambda data: properties(data, {**PROPS, 'ro.e900v22f.build': str(build),
                 'ro.expect.recovery_id': recovery_id, 'ro.e900v22f.recovery': recovery.RELEASE_SHA256,
-                'ro.e900v22f.suite': '1.3.0', 'ro.e900v22f.desktop': 'gentv',
+                'ro.e900v22f.suite': SUITE_VERSION, 'ro.e900v22f.desktop': 'gentv',
                 'ro.e900v22f.settings': remote.SUITE, 'ro.e900v22f.channel': recovery.CHANNEL}))
 
 
@@ -156,7 +167,7 @@ def main():
     parser.add_argument('--tools', type=Path, default=Path('work/tools/android/android-14'))
     parser.add_argument('--work', type=Path, default=WORK / 'firmware')
     parser.add_argument('--output', type=Path, default=ROOT / 'dist')
-    parser.add_argument('--build', type=int, default=14)
+    parser.add_argument('--build', type=int, default=DEFAULT_BUILD)
     args = parser.parse_args()
     require(14 <= args.build <= 2100000000, 'bad build number')
     work = args.work
@@ -173,7 +184,7 @@ def main():
     recovery_id, recovery_sha = recovery.build(args.base, items, parts[media.RECOVERY])
     system(work, args.suite, args.gentv, args.build, recovery_id)
     vendor(work)
-    handoff = contract.verify(args.base, items, work)
+    handoff = contract.verify(args.base, items, work, args.build)
     print('Verified Recovery paths, partition sizes, OTA access rules and ARM kernel requirements')
     for i in (media.SYSTEM, media.VENDOR):
         media.encode(work / (items[i].sub + '.raw'), parts[i])

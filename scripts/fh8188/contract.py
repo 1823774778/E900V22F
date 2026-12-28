@@ -8,6 +8,28 @@ from .filesystem import Reader
 from .panel import require
 
 SIZES = {'system': 768 << 20, 'vendor': 256 << 20, 'boot': 16 << 20, 'recovery': 24 << 20}
+MARKER = '/etc/e900v22f-ota.prop'
+
+
+def ota_marker(build):
+    require(type(build) is int and 14 <= build <= 2100000000, 'invalid firmware build')
+    return (f'ro.e900v22f.build={build}\nro.e900v22f.channel={recovery.CHANNEL}\n'
+            f'ro.e900v22f.recovery={recovery.RELEASE_SHA256}\n').encode('ascii')
+
+
+def verify_identity(system, build):
+    # The 8188 build.prop is 0600. Verify the same public, minimal file the UI reads.
+    paths = {MARKER: ota_marker(build), '/etc/security/otacerts.zip': recovery.trust_store()}
+    for path, expected in paths.items():
+        node = system.find(path)
+        require(node is not None and system.metadata(node) == (0o100644, 0, 0, b'u:object_r:system_file:s0\0'),
+                'OTA file is not readable by Suite: ' + path)
+        require(system.file(path) == expected, 'OTA file mismatch: ' + path)
+    props = system.file('/build.prop').splitlines()
+    for expected in paths[MARKER].splitlines():
+        name = expected.split(b'=', 1)[0]
+        require([line for line in props if line.partition(b'=')[0].strip() == name] == [expected],
+                'OTA marker and Recovery source identity differ: ' + name.decode())
 
 
 def kernel_requirements(config, matrix):
@@ -30,7 +52,7 @@ def mount_table(raw):
     return {(fields[0], fields[1], fields[2]) for fields in rows if len(fields) >= 3}
 
 
-def verify(base, items, work):
+def verify(base, items, work, build):
     tree = panel.target(gzip.decompress((work / 'dt.img').read_bytes()))[2]
     for name, size in SIZES.items():
         actual = int.from_bytes(tree.props['/partitions/' + name]['size'], 'big')
@@ -54,6 +76,7 @@ def verify(base, items, work):
         table = mount_table(vendor.file('/etc/fstab.amlogic'))
         require(('/dev/block/data', '/data', 'ext4') in table, 'unexpected uncrypt data mapping')
     with Reader(work / 'system.raw') as system:
+        verify_identity(system, build)
         checks = kernel_requirements(config, system.file('/compatibility_matrix.xml'))
         require(checks == 188, 'unexpected ARM kernel requirement count')
         platform = ET.fromstring(system.file('/etc/permissions/platform.xml'))
@@ -68,4 +91,5 @@ def verify(base, items, work):
                      b'(allow uncrypt app_data_file (file (ioctl read getattr lock map open)))'):
             require(rule in policy, 'missing OTA policy rule: ' + rule.decode())
     return {'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
-            'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True}
+            'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
+            'readable_ota_identity': MARKER, 'identity_matches_build_prop': True}

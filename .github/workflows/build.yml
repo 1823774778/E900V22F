@@ -65,8 +65,8 @@ jobs:
           set -euo pipefail
           python -m unittest discover -s scripts -p 'test_*.py' -v
           src=app/src/main/java/com/e900v22f/suite
-          javac --release 8 -encoding UTF-8 -cp work/json.jar -d work/classes "$src"/{VoiceCommand,UpdateManifest,UpdateTransfer,OtaPreflight}.java tests/*.java
-          for test in VoiceCommandTest UpdateTransferTest; do
+          javac --release 8 -encoding UTF-8 -cp work/json.jar -d work/classes "$src"/{VoiceCommand,VoiceAppMatch,VoiceText,Dictation,FirmwareIdentity,UpdateManifest,UpdateTransfer,OtaPreflight}.java tests/*.java
+          for test in VoiceCommandTest VoiceTextTest FirmwareIdentityTest UpdateTransferTest; do
             java -cp work/classes:work/json.jar "com.e900v22f.suite.$test"
           done
           cd recovery

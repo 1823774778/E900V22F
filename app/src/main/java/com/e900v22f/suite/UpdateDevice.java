@@ -4,65 +4,69 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
 import android.os.UserManager;
+import android.util.Log;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.zip.ZipFile;
+import java.io.IOException;
 
-/** Read firmware identity from the read-only system image, never from APK versionCode, intent extras or network. */
+/** Only the OTA worker may inspect firmware files. Recheck mutable install conditions at handoff. */
 final class UpdateDevice {
     static final String ACTION = "android.settings.SYSTEM_UPDATE_SETTINGS";
-    private static final String BUILD = "ro.e900v22f.build", CHANNEL = "ro.e900v22f.channel",
-            RECOVERY = "ro.e900v22f.recovery";
+    private static final String TAG = "E900Update";
+    private static final File SYSTEM = new File("/system");
+    private static final File CACHE = new File("/cache/recovery");
     private static volatile long cached;
     private UpdateDevice() {}
 
-    static long current(Context c) {
-        if (!SystemRoutes.system(c.getApplicationInfo()) || Build.VERSION.SDK_INT != 28
-                || !OtaPreflight.DEVICE.equals(Build.DEVICE) || !OtaPreflight.FINGERPRINT.equals(Build.FINGERPRINT)) return 0;
-        try {
-            UserManager users = c.getSystemService(UserManager.class);
-            if (users == null || !users.isSystemUser() || !users.isUserUnlocked()) return 0;
-            if (cached != 0) return cached;
-            Map<String,String> props = new HashMap<>();
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                    new FileInputStream("/system/build.prop"), StandardCharsets.ISO_8859_1))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    int cut = line.indexOf('=');
-                    if (cut <= 0) continue;
-                    String k = line.substring(0, cut).trim();
-                    if (!BUILD.equals(k) && !CHANNEL.equals(k) && !RECOVERY.equals(k)) continue;
-                    if (props.put(k, line.substring(cut+1).trim()) != null) return 0;
-                }
-            }
-            long build = OtaPreflight.decimal(props.get(BUILD), "当前版本");
-            if (!UpdateManifest.matches(props.get(CHANNEL), Build.FINGERPRINT, Build.DEVICE, Build.VERSION.SDK_INT, build)
-                    || !OtaPreflight.RECOVERY.equals(props.get(RECOVERY))) return 0;
-            try (ZipFile trust = new ZipFile("/system/etc/security/otacerts.zip")) {
-                if (trust.size() != 1 || trust.getEntry("ota.x509.pem") == null) return 0;
-                byte[] key = UpdateTransfer.read(trust.getInputStream(trust.getEntry("ota.x509.pem")), 4096);
-                if (!OtaPreflight.CERT_SHA.equals(OtaPreflight.hex(MessageDigest.getInstance("SHA-256").digest(key)))) return 0;
-            }
-            cached = build;
-            return build;
-        } catch (Exception unsupported) { return 0; }
+    static final class Status {
+        final long build;
+        final String issue;
+        Status(long build, String issue) { this.build = build; this.issue = issue; }
+        boolean canInstall() { return build > 0 && issue == null; }
     }
 
-    static boolean supported(Context c) {
+    static Status inspect(Context c) {
         try {
-            return current(c) != 0 && SystemRoutes.has(c, "android.permission.RECOVERY")
-                    && SystemRoutes.has(c, "android.permission.REBOOT")
-                    && SystemRoutes.has(c, "android.permission.ACCESS_CACHE_FILESYSTEM")
-                    && SystemRoutes.has(c, "android.permission.INTERNET") && c.getSystemService("recovery") != null
-                    && new File("/cache/recovery").canWrite();
-        } catch (RuntimeException ignored) { return false; }
+            if (Build.VERSION.SDK_INT != 28 || !OtaPreflight.DEVICE.equals(Build.DEVICE)
+                    || !OtaPreflight.FINGERPRINT.equals(Build.FINGERPRINT))
+                return new Status(0, "系统版本、机型或指纹不匹配。仅支持本项目的 Android 9 / 8188 固件。");
+            if (!SystemRoutes.system(c.getApplicationInfo()))
+                return new Status(0, "设置未预装在此固件中。单装 APK 不能更换 Recovery 或切换通道。");
+            UserManager users = c.getSystemService(UserManager.class);
+            if (users == null || !users.isSystemUser() || !users.isUserUnlocked())
+                return new Status(0, "请在主用户解锁后重新检查。");
+            long build = cached;
+            if (build == 0) {
+                build = FirmwareIdentity.read(SYSTEM);
+                FirmwareIdentity.verifyTrust(new File(SYSTEM, "etc/security/otacerts.zip"));
+                cached = build;
+            }
+            return new Status(build, installIssue(c));
+        } catch (Exception unavailable) {
+            Log.w(TAG, "Cannot verify firmware identity", unavailable);
+            String detail = unavailable.getClass() == IOException.class ? unavailable.getMessage() : null;
+            return new Status(0, detail == null ? "无法读取系统版本标识或更新证书，请核对固件来源。" : detail);
+        }
+    }
+
+    private static String installIssue(Context c) {
+        try {
+            for (String name : new String[]{"RECOVERY", "REBOOT", "ACCESS_CACHE_FILESYSTEM", "INTERNET"}) {
+                if (!SystemRoutes.has(c, "android.permission." + name)) return "设置缺少系统权限 " + name + "。";
+            }
+            if (c.getSystemService("recovery") == null) return "系统 Recovery 服务不可用。";
+            if (!CACHE.isDirectory() || !CACHE.canWrite() || !CACHE.canExecute())
+                return "系统更新缓存目录 /cache/recovery 不可写或未挂载，请重启后重试。";
+            return null;
+        } catch (RuntimeException unavailable) {
+            Log.w(TAG, "Recovery unavailable", unavailable);
+            return "无法检查 Recovery 服务或缓存分区。";
+        }
+    }
+
+    static boolean ready(Context c, long expected) {
+        Status status = inspect(c);
+        return status.canInstall() && status.build == expected;
     }
 
     static Intent picker(Context c) {

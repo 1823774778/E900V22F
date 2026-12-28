@@ -2,76 +2,116 @@ package com.e900v22f.suite;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.ComponentName;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.media.AudioManager;
-import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.speech.RecognizerIntent;
 import android.provider.Settings;
 import android.view.WindowManager;
 import android.view.KeyEvent;
 
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/** A single, explicit press authorizes one utterance, never continuous background listening. */
+import static com.e900v22f.suite.VoiceText.Mode;
+
+/** One explicit press authorizes one utterance. No recording while in the background. */
 public class VoiceAssistantActivity extends Activity implements VoiceInput.Listener {
     public static final String EXTRA_AUTO_START = "com.e900v22f.suite.AUTO_START";
     private static final int MIC_PERMISSION = 41;
     static boolean visible;
     private VoiceStage stage;
     private VoiceInput input;
-    private boolean active, asking, grantedOnReturn, resumed, permissionSettings, autoStartPending;
+    private final Dictation draft = new Dictation();
+    private final ExecutorService apps = Executors.newSingleThreadExecutor();
+    private Mode mode;
+    private int lookup;
+    private boolean active, speaking, processing, asking, grantedOnReturn, resumed, permissionSettings, autoStartPending, panel;
+
+    boolean dictationOnly() { return false; }
+    boolean hasCaller() { return dictationOnly() && getCallingPackage() != null; }
+    String destination() {
+        return hasCaller() ? "确认后返回给  " + getCallingPackage() : "上键切换模式     右键编辑或复制     返回退出";
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setStatusBarColor(VoiceStage.BG);
         getWindow().setNavigationBarColor(VoiceStage.BG);
         input = new VoiceInput(this, this);
-        stage = new VoiceStage(this, this::toggle, this::example);
+        stage = new VoiceStage(this);
         setContentView(stage);
-        stage.focusTalk();
-        autoStartPending = state == null && getIntent().getBooleanExtra(EXTRA_AUTO_START, false);
-        getIntent().removeExtra(EXTRA_AUTO_START);
+        select(dictationOnly() ? Mode.MIXED : Mode.CONTROL);
+        readLaunch(getIntent());
+        if (state != null) autoStartPending = false;
+    }
+
+    private void readLaunch(Intent intent) {
+        // An external speech request may only show the empty dictation UI.
+        if (dictationOnly()) return;
+        autoStartPending = intent.getBooleanExtra(EXTRA_AUTO_START, false);
+        intent.removeExtra(EXTRA_AUTO_START);
+        if (intent.getBooleanExtra("dictate", false)) {
+            intent.removeExtra("dictate");
+            select(Mode.MIXED);
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (intent.getBooleanExtra(EXTRA_AUTO_START, false)) {
-            intent.removeExtra(EXTRA_AUTO_START);
-            autoStartPending = true;
-            if (resumed) beginAuto();
-        }
+        readLaunch(intent);
+        if (resumed) beginAuto();
     }
 
-    private boolean permitted() {
-        return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    private boolean permitted() { return SystemRoutes.has(this, Manifest.permission.RECORD_AUDIO); }
+
+    void select(Mode next) {
+        if (active || asking || (dictationOnly() && next == Mode.CONTROL)) return;
+        lookup++;
+        panel = false;
+        mode = next;
+        stage.mode(mode, draft);
+        if (permissionSettings && !permitted()) stage.permissionButton();
     }
 
-    private void toggle() {
+    void toggle() {
         if (!resumed || asking) return;
         autoStartPending = false;
         if (active) {
-            stop();
-            stage.show("已取消", "按确定可以重新说话", false);
-        } else if (permitted()) {
+            if (speaking) {
+                input.finishUtterance();
+                onProcessing();
+            } else cancel();
+            return;
+        }
+        lookup++;
+        if (panel) closePanel();
+        if (permitted()) {
             active = true;
             permissionSettings = false;
             stage.prepare();
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            input.start();
+            input.start(mode);
         } else if (permissionSettings) {
-            try {
-                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
-            } catch (RuntimeException e) {
-                stage.show("未获得麦克风权限", "请在系统的应用权限中允许录音", true);
+            Intent page = SystemRoutes.permissionPage(this);
+            if (page != null) {
+                try { startActivity(page); return; } catch (RuntimeException ignored) { }
             }
+            stage.show("未获得麦克风权限", "系统没有权限管理页，请在设备的应用管理中允许录音", true);
         } else {
             asking = true;
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION);
+            try { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MIC_PERMISSION); }
+            catch (RuntimeException e) {
+                asking = false;
+                stage.show("无法请求录音权限", "请检查系统权限管理组件", true);
+            }
         }
     }
 
@@ -83,7 +123,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
             if (resumed) toggle(); else grantedOnReturn = true;
         } else {
             permissionSettings = !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO);
-            stage.show("需要麦克风权限", "也可以用方向键选择右侧指令", true);
+            stage.show("需要麦克风权限", "允许录音后才可在本机识别语音", true);
             if (permissionSettings) stage.permissionButton();
         }
     }
@@ -93,88 +133,152 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         resumed = visible = true;
         if (permissionSettings && permitted()) {
             permissionSettings = false;
-            stage.idle();
-            stage.show("麦克风权限已开启", "按确定开始说话", false);
+            select(mode);
         }
         if (grantedOnReturn) {
             grantedOnReturn = false;
             toggle();
         }
-        if (autoStartPending) beginAuto();
+        beginAuto();
     }
 
-    /** A voice-key launch starts listening without requiring a second OK press. */
     private void beginAuto() {
         if (!autoStartPending || !resumed || asking) return;
         autoStartPending = false;
-        if (active) return;
-        if (permitted()) {
-            active = true;
-            permissionSettings = false;
-            stage.prepare();
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            input.start();
-        } else {
-            toggle();
-        }
+        if (!active) toggle();
     }
 
     private void stop() {
-        active = false;
+        active = speaking = processing = false;
         input.cancel();
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         stage.idle();
     }
 
+    private void cancel() {
+        stop();
+        if (mode == Mode.CONTROL) stage.show("已停止收音", "按确定可以重新说话", false);
+        else stage.draft(draft, "本次听写已取消，之前的内容已保留", false);
+    }
+
     @Override protected void onPause() {
         resumed = visible = false;
-        grantedOnReturn = false;
-        if (!asking && !permissionSettings) autoStartPending = false;
-        if (active) {
-            stop();
-            stage.show("已停止收音", "按确定可以重新说话", false);
-        }
+        lookup++;
+        grantedOnReturn = autoStartPending = false;
+        if (active) cancel();
         input.release();
         super.onPause();
     }
 
+    @Override protected void onDestroy() {
+        apps.shutdownNow();
+        super.onDestroy();
+    }
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (RemoteKeys.voice(this, e)) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && !active && !asking) toggle();
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && !active && !asking
+                    && !e.isCanceled() && RemoteKeys.allowed(this)) toggle();
             return true;
         }
         return super.dispatchKeyEvent(e);
     }
 
     @Override public void onBackPressed() {
-        if (active) toggle(); else finish();
+        if (active) cancel();
+        else if (panel) closePanel();
+        else finish();
     }
 
-    @Override public void onLevel(float level) { stage.level(level); }
-    @Override public void onPartial(String text) { stage.transcript(text); }
-    @Override public void onResult(String text) {
+    void closePanel() { select(mode); }
+
+    @Override public void onLevel(float level) {
+        if (!active || processing) return;
+        speaking = true;
+        stage.level(level);
+    }
+    @Override public void onPartial(String text) { if (active && !processing) stage.transcript(text); }
+    @Override public void onProcessing() {
+        if (!active || processing) return;
+        speaking = false;
+        processing = true;
+        stage.processing();
+    }
+    @Override public void onResult(VoiceText.Result result) {
         stop();
-        if (text.trim().isEmpty()) {
-            stage.show("没有听清", "靠近麦克风再试一次，或选择右侧指令", true);
-        } else execute(text);
+        if (!resumed || isFinishing()) return;
+        if (result.text.isEmpty()) {
+            if (mode == Mode.CONTROL) stage.show("没有听清", "靠近麦克风再试一次，或选择右侧指令", true);
+            else stage.draft(draft, "没有听清，请分段再说一次。本段未追加", true);
+        } else if (mode == Mode.CONTROL) {
+            if (result.interrupted && VoiceCommand.parse(result.text).action != VoiceCommand.Action.UNKNOWN) {
+                panel = true;
+                stage.show(result.text, "收音中断或超时，尚未执行。请核对指令", true);
+                stage.suggestions("确认指令", Collections.singletonList(result.text), i -> {
+                    closePanel(); execute(result);
+                });
+            } else execute(result);
+        } else if (draft.append(result)) {
+            stage.draft(draft, result.interrupted ? "收音中断或超时，请核对本段，右键可撤销" : "按确定继续追加，右键编辑或确认", result.interrupted);
+        } else stage.draft(draft, "内容已满，请先复制或返回文字", true);
     }
     @Override public void onError(String hint) {
         stop();
-        stage.show("暂时无法收音", hint, true);
+        if (mode == Mode.CONTROL) stage.show("暂时无法收音", hint, true);
+        else stage.draft(draft, hint, true);
     }
 
-    private void example(String text) {
-        if (!resumed || asking) return;
-        if (active) stop();
-        execute(text);
+    void edit(Runnable edit) {
+        if (!resumed || active || mode == Mode.CONTROL) return;
+        edit.run();
+        stage.draft(draft, "下一段字母将使用" + (draft.lower() ? "小写" : "大写") + "，按确定继续追加", false);
+        stage.focusTalk();
     }
 
-    private void execute(String text) {
-        if (!resumed || isFinishing()) return;
-        String phrase = text.replace(" ", "");
-        VoiceCommand command = VoiceCommand.parse(text);
+    void preview() {
+        if (!resumed || active || mode == Mode.CONTROL) return;
+        panel = true;
+        stage.preview(draft.text());
+    }
+
+    void deliver() {
+        if (!resumed || !hasWindowFocus() || active || mode == Mode.CONTROL || draft.text().isEmpty()) return;
+        if (hasCaller()) {
+            ArrayList<String> results = new ArrayList<>();
+            results.add(draft.text());
+            setResult(RESULT_OK, new Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, results));
+            finish();
+            return;
+        }
+        try {
+            getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("听写", draft.text()));
+            stage.draft(draft, "已复制到系统剪贴板，可在其他应用中粘贴", false);
+        } catch (RuntimeException unavailable) { stage.draft(draft, "系统剪贴板不可用", true); }
+        stage.focusTalk();
+    }
+
+    void example(String text) {
+        if (!resumed || asking || active || mode != Mode.CONTROL) return;
+        execute(new VoiceText.Result(text, ""));
+    }
+
+    private void execute(VoiceText.Result result) {
+        if (!resumed || isFinishing() || mode != Mode.CONTROL || dictationOnly()) return;
+        lookup++;
+        String phrase = result.text;
+        VoiceCommand command = VoiceCommand.parse(phrase);
         try {
             switch (command.action) {
+                case DICTATE: select(Mode.MIXED); return;
+                case STORAGE: settings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS); return;
+                case DATE: settings(Settings.ACTION_DATE_SETTINGS); return;
+                case LOCATION: settings(Settings.ACTION_LOCATION_SOURCE_SETTINGS); return;
+                case ACCESS: settings(Settings.ACTION_ACCESSIBILITY_SETTINGS); return;
+                case HOMES: settings(Settings.ACTION_HOME_SETTINGS); return;
+                case PLAY: media(KeyEvent.KEYCODE_MEDIA_PLAY, phrase); return;
+                case PAUSE: media(KeyEvent.KEYCODE_MEDIA_PAUSE, phrase); return;
+                case NEXT: media(KeyEvent.KEYCODE_MEDIA_NEXT, phrase); return;
+                case PREVIOUS: media(KeyEvent.KEYCODE_MEDIA_PREVIOUS, phrase); return;
                 case EXIT: finish(); return;
                 case HOME:
                     if (BootReceiver.openHome(this)) finish();
@@ -186,8 +290,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
                     return;
                 case UPDATE:
                     // No URI, package, install flag or extras from speech may reach the updater.
-                    if (SystemRoutes.ota(this)) launch(new Intent(this, UpdateActivity.class));
-                    else stage.show(phrase, "当前固件没有匹配的系统更新服务", true);
+                    launch(new Intent(this, UpdateActivity.class));
                     return;
                 case SETTINGS: settings(Settings.ACTION_SETTINGS); return;
                 case WIFI: settings(Settings.ACTION_WIFI_SETTINGS); return;
@@ -199,13 +302,29 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
                 case SOUND: settings(Settings.ACTION_SOUND_SETTINGS); return;
                 case APPS: settings(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS); return;
                 case INFO: settings(Settings.ACTION_DEVICE_INFO_SETTINGS); return;
-                case OPEN: openApp(command.argument, phrase); return;
-                case UNKNOWN: stage.show(phrase, "未执行。试试右侧的说法", true); return;
+                case OPEN: openApp(command.argument, result); return;
+                case UNKNOWN:
+                    if (VoiceText.retryAudio(phrase) && VoiceCommand.parse(result.alternative).action == VoiceCommand.Action.UNMUTE) {
+                        panel = true;
+                        stage.show(phrase, "没有自动执行，请确认右侧候选", true);
+                        stage.suggestions("你想说的是", Collections.singletonList(result.alternative), i -> {
+                            closePanel(); example(result.alternative);
+                        });
+                    } else stage.show(phrase, "没有执行。试试右侧指令，或切换听写", true);
+                    return;
                 default: volume(command, phrase);
             }
         } catch (RuntimeException e) {
             stage.show(phrase, "操作未完成，请检查应用或系统权限", true);
         }
+    }
+
+    private void media(int key, String phrase) {
+        AudioManager audio = getSystemService(AudioManager.class);
+        long down = SystemClock.uptimeMillis();
+        audio.dispatchMediaKeyEvent(new KeyEvent(down, down, KeyEvent.ACTION_DOWN, key, 0));
+        audio.dispatchMediaKeyEvent(new KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, key, 0));
+        stage.show(phrase, "已发送媒体按键，需要播放器支持", false);
     }
 
     private void launch(Intent intent) {
@@ -217,25 +336,36 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         launch(new Intent(action).setClass(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP));
     }
 
-    private void openApp(String name, String phrase) {
-        PackageManager pm = getPackageManager();
-        Map<ComponentName, Intent> matches = new LinkedHashMap<>();
-        for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
-            Intent query = new Intent(Intent.ACTION_MAIN).addCategory(category);
-            for (ResolveInfo info : pm.queryIntentActivities(query, 0)) {
-                if (info.activityInfo == null || !info.activityInfo.exported
-                        || getPackageName().equals(info.activityInfo.packageName)) continue;
-                CharSequence label = info.loadLabel(pm);
-                if (label == null || !name.equals(VoiceCommand.normalize(label.toString()))) continue;
-                ComponentName component = new ComponentName(info.activityInfo.packageName, info.activityInfo.name);
-                if (!matches.containsKey(component)) matches.put(component, new Intent(query).setComponent(component));
-            }
+    private void openApp(String name, VoiceText.Result result) {
+        int id = ++lookup;
+        stage.show(result.text, "正在查找已安装的应用", false);
+        apps.execute(() -> {
+            List<VoiceApps.Match> matches = VoiceApps.find(this, name, result.alternative);
+            runOnUiThread(() -> {
+                if (lookup != id || !resumed || isFinishing() || mode != Mode.CONTROL) return;
+                if (matches.isEmpty()) {
+                    stage.show(result.text, "没有找到应用，请说“打开”加完整应用名", true);
+                } else if (matches.get(0).score == VoiceAppMatch.EXACT
+                        && (matches.size() == 1 || matches.get(1).score != VoiceAppMatch.EXACT)) {
+                    open(matches.get(0));
+                } else {
+                    List<String> labels = new ArrayList<>();
+                    for (VoiceApps.Match match : matches) labels.add(match.label + "\n" + match.component.getPackageName());
+                    panel = true;
+                    stage.show(result.text, "找到 " + labels.size() + " 个可能的应用，请选择", false);
+                    stage.suggestions("选择应用", labels, index -> open(matches.get(index)));
+                }
+            });
+        });
+    }
+
+    private void open(VoiceApps.Match match) {
+        if (!resumed || mode != Mode.CONTROL || active) return;
+        if (SystemRoutes.available(this, match.component)) {
+            try { launch(match.intent); return; } catch (RuntimeException ignored) { }
         }
-        if (matches.size() != 1) {
-            stage.show(phrase, matches.isEmpty() ? "没有找到应用，请说完整名称" : "有多个同名入口，请在桌面选择", true);
-            return;
-        }
-        launch(matches.values().iterator().next().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        closePanel();
+        stage.show(match.label, "应用已不可用，请检查是否已停用或卸载", true);
     }
 
     private void volume(VoiceCommand command, String phrase) {

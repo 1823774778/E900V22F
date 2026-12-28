@@ -1,3 +1,4 @@
+.gitattributes text eol=lf
 *.java text eol=lf
 *.py text eol=lf
 *.go text eol=lf
@@ -12,3 +13,5 @@
 *.gradle text eol=lf
 *.yml text eol=lf
 *.mod text eol=lf
+app/src/main/assets/model-*/** binary
+app/src/main/assets/licenses/*.txt text eol=lf

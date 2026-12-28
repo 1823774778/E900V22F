@@ -50,6 +50,8 @@ public class VoiceKeyService extends AccessibilityService {
         handled.remove(id);
         if (factoryScreen || e.isCanceled()) return false;
         boolean voice = RemoteKeys.voice(this, e);
+        // The foreground session owns its selected mode, including caller-only dictation.
+        if (voice && VoiceAssistantActivity.visible && RemoteKeys.inspector == null) return false;
         if (!voice && k != KeyEvent.KEYCODE_SETTINGS && k != KeyEvent.KEYCODE_HOME) return false;
         if (!RemoteKeys.allowed(this)) return false;
         if (RemoteKeys.inspector != null) {

@@ -67,6 +67,13 @@ final class SystemRoutes {
         return external(c, new Intent("fiberhome.intent.action." + page).setPackage(FIBERHOME));
     }
 
+    static Intent permissionPage(Context c) {
+        Intent manager = external(c, new Intent("android.intent.action.MANAGE_APP_PERMISSIONS")
+                .putExtra(Intent.EXTRA_PACKAGE_NAME, c.getPackageName()));
+        return manager != null ? manager : external(c, new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package", c.getPackageName(), null)));
+    }
+
     static boolean wifi(Context c) {
         if (!c.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI)) return false;
         try {
@@ -84,11 +91,11 @@ final class SystemRoutes {
     }
 
     static boolean adjustableVolume(Context c) {
-        AudioManager manager = c.getSystemService(AudioManager.class);
-        return manager != null && !manager.isVolumeFixed() && manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) > 0;
+        try {
+            AudioManager manager = c.getSystemService(AudioManager.class);
+            return manager != null && !manager.isVolumeFixed() && manager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) > 0;
+        } catch (RuntimeException e) { return false; }
     }
-
-    static boolean ota(Context c) { return UpdateDevice.supported(c); }
 
     static Intent homeIntent() {
         return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addCategory(Intent.CATEGORY_DEFAULT);
@@ -157,7 +164,6 @@ final class SystemRoutes {
     /** Keep optional system actions aligned with the hardware. */
     static void publish(Context c) {
         if (vendorHome(c)) publishHome(c, resolvedHome(c));
-        alias(c, "SystemUpdateSettings", ota(c));
         alias(c, "WifiSettings", wifi(c));
         alias(c, "BluetoothSettings", bluetooth(c) != null);
         alias(c, "EthernetSettings", c.getPackageManager().hasSystemFeature(PackageManager.FEATURE_ETHERNET)

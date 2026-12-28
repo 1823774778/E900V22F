@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import zipfile
 
-from fh8188 import media, recovery
+from fh8188 import contract, media, recovery
 from fh8188.panel import require
 import ota_policy
 
@@ -35,6 +35,9 @@ def index(dist, number, commit, version, notes):
                     recovery_sha256=recovery.RELEASE_SHA256, sha256=media.sha256(dist/USB),
                     suite_sha256=media.sha256(dist/'E900V22FSuite.apk'), gentv_sha256=media.sha256(dist/'GenTV.apk'))
     require(all(report.get(k) == v for k, v in expected.items()), 'mismatched USB, apps or report')
+    checks = report.get('ota_checks', {})
+    require(checks.get('readable_ota_identity') == contract.MARKER and checks.get('identity_matches_build_prop') is True,
+            'missing readable firmware identity check')
     ota = dist / OTA
     size = ota.stat().st_size
     require(0 < size <= ota_policy.LIMIT, 'incorrect OTA size')
@@ -79,6 +82,7 @@ def publish(dist, number, commit, key, notes_path, gentv):
 ### 安装与适用范围
 
 - 初次迁移使用 `{USB}`。请核对板型并先备份，线刷可能清空数据。旧版和原始 8188 的 Recovery 不接受本项目的 OTA。
+- **构建 16、17 找不到更新入口时**，先用本页的 `E900V22FSuite.apk` 覆盖更新“E900 设置”，已授权 ADB 的设备可运行 `adb install -r E900V22FSuite.apk`。保留原应用和数据。更新 APK 后仍会显示原固件构建号。
 - 已安装带 `{recovery.CHANNEL}` 通道的较低构建时，在「设置 → 系统与权限 → 系统更新」检查更新。可跨版本使用 `{OTA}`，安装时请勿断电。单槽设备没有自动回滚能力。
 - 旧版第 4、9 构建曾有黑屏或遥控异常反馈，第 9 版 OTA 会清空数据。请勿混刷。
 - 用 `sha256sum -c SHA256SUMS.txt` 核对发布文件。系统还会验证更新清单和整包签名。两个 APK 使用本项目独立签名，单装 APK 无法迁移 Recovery。

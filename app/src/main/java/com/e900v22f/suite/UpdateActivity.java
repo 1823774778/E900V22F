@@ -40,7 +40,8 @@ public final class UpdateActivity extends Activity {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> new Thread(r, "e900-ota"));
     private float scale;
     private long current;
-    private TextView title, detail, caption;
+    private TextView title, detail, caption, buildLabel;
+    private UpdateDevice.Status device;
     private LinearLayout actions;
     private ScrollView scroll;
     private ProgressBar progress;
@@ -51,10 +52,28 @@ public final class UpdateActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (!UpdateDevice.supported(this)) { finish(); return; }
-        current = UpdateDevice.current(this);
         createPage();
-        idle("检查系统更新", "从 GitHub 获取最新版本和更新日志。完整 OTA 仅更新系统和厂商分区，保留用户数据。\n\n下载完成后由你确认重启安装。请提前备份重要数据，安装期间不要断电。");
+        inspectDevice();
+    }
+
+    private void inspectDevice() {
+        page("正在读取系统版本", "正在检查本机更新条件…", "此步骤在本机完成。");
+        IO.execute(() -> {
+            UpdateDevice.Status status = UpdateDevice.inspect(this);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                setDevice(status);
+                idle(status.canInstall() ? "检查系统更新" : "当前仅可查看版本",
+                        status.canInstall() ? "从 GitHub 获取最新版本和更新日志。完整 OTA 仅更新系统和厂商分区，保留用户数据。\n\n下载完成后由你确认重启安装。请提前备份重要数据，安装期间不要断电。"
+                                : "仍可查看项目发布的版本与更新日志。条件满足前不会下载或安装固件。");
+            });
+        });
+    }
+
+    private void setDevice(UpdateDevice.Status status) {
+        device = status;
+        current = status.build;
+        buildLabel.setText(current > 0 ? "#" + current : "未识别");
     }
 
     private int px(int n) { return Math.round(scale * n); }
@@ -96,8 +115,9 @@ public final class UpdateActivity extends Activity {
         info.addView(name, -1, px(60));
         info.addView(new View(this), -1, px(51));
         info.addView(label("当前构建", 16, MIST), -1, px(28));
-        info.addView(label("#" + current, 42, WHITE), -1, px(63));
-        info.addView(label("Android 9  ·  " + OtaPreflight.CHANNEL, 15, MIST), -1, px(35));
+        buildLabel = label("…", 42, WHITE);
+        info.addView(buildLabel, -1, px(63));
+        info.addView(label("更新通道  ·  " + OtaPreflight.CHANNEL, 15, MIST), -1, px(35));
         info.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         info.addView(label("上 / 下  滚动更新日志", 14, MIST), -1, px(25));
         info.addView(label("左 / 右  选择操作", 14, MIST), -1, px(25));
@@ -151,8 +171,14 @@ public final class UpdateActivity extends Activity {
     }
     private void idle(String heading, String body) {
         release = null;
-        page(heading, "GitHub Releases  ·  8188 完整系统包", body);
+        boolean writable = device.canInstall();
+        page(heading, writable ? "GitHub Releases  ·  8188 完整系统包" : "安装条件未满足  ·  仅查看发布信息",
+                writable ? body : device.issue + "\n\n" + body);
         button("检查更新", this::checkOnline);
+        if (!writable) {
+            button("重新检测本机", this::inspectDevice);
+            return;
+        }
         Intent picker = UpdateDevice.picker(this);
         if (picker != null) button("检查本地包", () -> {
             try { startActivityForResult(picker, PICK); }
@@ -219,8 +245,12 @@ public final class UpdateActivity extends Activity {
         work("正在检查更新", "正在验证发布签名、机型和系统通道。", transfer -> {
             byte[] key = UpdateTransfer.read(getAssets().open("ota/release-public.der"), 1024);
             UpdateManifest found = transfer.latest(key, OtaPreflight.CHANNEL);
+            UpdateDevice.Status status = UpdateDevice.inspect(this);
             return () -> {
-                if (found.build <= current) {
+                setDevice(status);
+                if (!status.canInstall()) {
+                    idle("项目发布版本  #" + found.build, found.notes);
+                } else if (found.build <= current) {
                     idle(found.build == current ? "当前已是最新版本" : "当前构建高于发布版本",
                             "GitHub 发布版本  #" + found.build + "\n\n" + found.notes);
                 } else {
@@ -241,6 +271,7 @@ public final class UpdateActivity extends Activity {
         File file = archive();
         work((file.length() == target.size ? "校验系统包  #" : "下载系统包  #") + target.build,
                 "下载中断后可续传。校验完成前不会安装。", transfer -> {
+            require(UpdateDevice.ready(this, current), "设备环境已变化，请重新检查更新");
             cleanup(this, file);
             int[] last = {-1};
             transfer.download(target, file, (bytes, total) -> {
@@ -255,7 +286,7 @@ public final class UpdateActivity extends Activity {
         });
     }
     private void verify(UpdateTransfer transfer, UpdateManifest target, File file) throws Exception {
-        require(UpdateDevice.supported(this) && UpdateDevice.current(this) == current, "设备环境已变化");
+        require(UpdateDevice.ready(this, current), "设备环境已变化，请重新检查更新");
         try {
             transfer.check();
             transfer.verify(file, target, (bytes, total) -> meter(transfer, "校验文件摘要", (int)(bytes * 100 / total)));
@@ -291,7 +322,7 @@ public final class UpdateActivity extends Activity {
         });
     }
     private void handoff(File file) {
-        if (!resumed || !hasWindowFocus() || !UpdateDevice.supported(this)) {
+        if (!resumed || !hasWindowFocus() || !UpdateDevice.ready(this, current)) {
             idle("已停止安装", "请回到更新页重新检查并确认安装。");
             return;
         }
@@ -347,7 +378,6 @@ public final class UpdateActivity extends Activity {
         }
     }
     static void afterBoot(Context context) {
-        if (UpdateDevice.current(context) == 0) return;
         Context app = context.getApplicationContext();
         IO.execute(() -> {
             File[] files = app.getNoBackupFilesDir().listFiles();
@@ -356,7 +386,7 @@ public final class UpdateActivity extends Activity {
                 if (!file.getName().matches("ota-[a-f0-9]{64}\\.zip")) continue;
                 try {
                     long target = OtaPreflight.inspect(file, OtaPreflight.MIN_BUILD, 0, false);
-                    if (target <= UpdateDevice.current(app)) file.delete();
+                    if (target <= UpdateDevice.inspect(app).build) file.delete();
                 } catch (Exception ignored) { /* A partial download can still be resumed. */ }
             }
         });

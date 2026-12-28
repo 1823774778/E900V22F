@@ -9,7 +9,6 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.res.Resources;
-import android.location.LocationManager;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Build;
@@ -171,7 +170,7 @@ final class SettingsDevice {
                 if (audio.isStreamMute(MUSIC) == muted) host.tip("设备未切换静音状态");
                 host.refresh();
             });
-        }
+        } else host.row("媒体音量", "当前输出音量固定或无法调节，请使用电视或功放遥控器", null);
         List<String> names = new ArrayList<>();
         for (AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
             String type;
@@ -199,13 +198,13 @@ final class SettingsDevice {
         TextView current = host.ui.text("", 19, CYAN, false);
         panel.addView(current, -1, host.px(45));
         SeekBar level = new SeekBar(host);
-        level.setMin(audio.getStreamMinVolume(MUSIC));
         level.setMax(audio.getStreamMaxVolume(MUSIC));
+        level.setMin(audio.getStreamMinVolume(MUSIC));
         level.setProgress(audio.getStreamVolume(MUSIC));
         level.setKeyProgressIncrement(1);
         level.setFocusable(true);
         level.setFocusableInTouchMode(true);
-        Runnable update = () -> current.setText(level.getProgress() + " / " + level.getMax() + "     左右调整，确定保存");
+        Runnable update = () -> current.setText(level.getProgress() + " / " + level.getMax() + "     左右调整，确定保存，返回取消");
         update.run();
         level.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar view, int progress, boolean user) { update.run(); }
@@ -220,29 +219,32 @@ final class SettingsDevice {
             d.dismiss(); host.refresh();
         });
         panel.addView(save, -1, host.px(45));
-        level.setOnKeyListener((v, key, event) -> {
-            if (key != KeyEvent.KEYCODE_DPAD_CENTER && key != KeyEvent.KEYCODE_ENTER) return false;
-            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) save.performClick();
-            return true;
+        d.setOnKeyListener((v, key, event) -> {
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN)
+                    level.incrementProgressBy(key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
+                return true;
+            }
+            return d.confirm(event, save);
         });
         host.ui.open(d);
         level.requestFocus();
     }
 
-    void system() {
-        if (SystemRoutes.ota(host)) host.row("系统更新", "当前构建 " + UpdateDevice.current(host) + "  ·  通过 GitHub 检查更新",
+    private void updateRow() {
+        host.row("系统更新", "检查在线更新、查看版本和安装条件",
                 () -> host.launch(new Intent(host, UpdateActivity.class)));
+    }
+
+    void system() {
+        updateRow();
         host.row("存储与内存", storageSummary(), this::storage);
         if (SystemRoutes.secure(host) && !AccessibilityAccess.installed(host).isEmpty())
             host.row("无障碍服务", "管理遥控按键与已安装的辅助服务", this::accessibility);
         else host.routeRow("无障碍服务", "管理已安装的辅助服务", new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         host.routeRow("使用情况访问权限", "在系统中管理应用使用记录的访问权限", new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
         host.routeRow("通知使用权", "在系统中管理通知监听权限", new Intent(SystemRoutes.NOTIFICATION));
-        LocationManager manager = host.getSystemService(LocationManager.class);
-        if (manager != null && SystemRoutes.secure(host)) {
-            boolean on = manager.isLocationEnabled();
-            host.row("位置信息", (on ? "已开启" : "已关闭") + "  ·  用于扫描附近的无线设备", () -> host.location(!on, null));
-        } else host.routeRow("位置信息", "管理系统定位开关", new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+        LocationAccess.row(host);
         host.row("日期与时间", DateFormat.getDateFormat(host).format(new Date()) + "  ·  " + TimeZone.getDefault().getDisplayName(), this::date);
         InputMethodManager input = host.getSystemService(InputMethodManager.class);
         if (input != null) {
@@ -333,13 +335,12 @@ final class SettingsDevice {
     }
 
     void about() {
+        updateRow();
         host.row("设备型号", Build.MANUFACTURER + "  ·  " + Build.MODEL, () -> host.info("设备信息",
                 "型号  " + Build.MODEL + "\n设备  " + Build.DEVICE + "\n主板  " + Build.BOARD + "\n硬件  " + Build.HARDWARE + "\n\n" + Build.FINGERPRINT));
         host.routeRow("系统信息", "查看厂商提供的硬件和版本信息", SystemRoutes.fh(host, "INFORMATION"));
         host.row("Android 版本", Build.VERSION.RELEASE + "  ·  API " + Build.VERSION.SDK_INT, null);
         host.row("固件版本", Build.DISPLAY, null);
-        if (SystemRoutes.ota(host)) host.row("系统更新", "8188  ·  构建 " + UpdateDevice.current(host),
-                () -> host.launch(new Intent(host, UpdateActivity.class)));
         if (!TextUtils.isEmpty(Build.VERSION.SECURITY_PATCH)) host.row("安全补丁", Build.VERSION.SECURITY_PATCH, null);
         host.row("设置与语音助手", host.version(host.getPackageName()), null);
         if (SystemRoutes.available(host, BootReceiver.GENTV)) host.row("GenTV 桌面", host.version(GEN), () -> host.appDetails(GEN));

@@ -6,7 +6,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
-import android.location.LocationManager;
 import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
@@ -21,7 +20,6 @@ import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.SystemClock;
-import android.provider.Settings;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.WindowManager;
@@ -44,7 +42,7 @@ final class SettingsWifi {
     private final ConnectivityManager connectivity;
     private final Handler handler = new Handler();
     private final List<ScanResult> results = new ArrayList<>();
-    private boolean active, registered, scanning, denied;
+    private boolean active, registered, scanning, denied, pendingScan;
     private String message = "查找可连接的无线网络";
     private int joining = -1;
     private long deadline;
@@ -89,6 +87,7 @@ final class SettingsWifi {
         }
         catch (RuntimeException error) { message = "无法监听网络变化，请手动刷新"; }
         if (scanning || joining >= 0) handler.post(repaint);
+        if (pendingScan) { pendingScan = false; handler.post(this::resumeScan); }
     }
 
     void pause() {
@@ -174,9 +173,9 @@ final class SettingsWifi {
             if (state == WifiManager.WIFI_STATE_ENABLED || state == WifiManager.WIFI_STATE_DISABLED)
                 host.row(enabled ? "关闭 Wi-Fi" : "开启 Wi-Fi", info, () -> toggle(!enabled));
             else host.row("Wi-Fi", state == WifiManager.WIFI_STATE_ENABLING ? "正在开启" : "正在关闭", null);
-            if (!enabled || !host.locationAvailable()) return;
+            if (!enabled) return;
             host.row(scanning ? "正在扫描…" : joining >= 0 ? "等待连接" : "扫描附近网络", message, denied, this::scan);
-            if (!permitted() || !locationOn()) { results.clear(); return; }
+            if (!permitted() || !LocationAccess.scanEnabled(host)) { results.clear(); return; }
             for (ScanResult ap : results) {
                 String security = security(ap);
                 host.row(ap.SSID, security + "  ·  " + ap.level + " dBm  ·  " + ap.frequency + " MHz",
@@ -198,36 +197,37 @@ final class SettingsWifi {
         return host.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
-    private boolean locationOn() {
-        LocationManager lm = host.getSystemService(LocationManager.class);
-        return lm != null && lm.isLocationEnabled();
-    }
-
     void permissionResult() {
         denied = !permitted();
-        if (!denied) { scan(); return; }
+        if (!denied) {
+            if (active) resumeScan(); else pendingScan = true;
+            return;
+        }
         results.clear();
-        message = "扫描需要位置权限，请在应用详情中授权后再试";
+        message = "扫描需要位置权限，请按确定重新授权";
         host.tip(message);
         host.networkChanged();
+    }
+
+    private void resumeScan() {
+        if (host.showing(SettingsUi.Page.NETWORK)) host.perform(this::scan);
     }
 
     private void scan() {
         if (scanning || joining >= 0) { host.tip("请等待当前操作完成"); return; }
         if (!permitted()) {
             if (denied && !host.shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
-                if (!host.external(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + host.getPackageName()))))
-                    host.tip("系统已禁止位置授权，请在可用的系统权限管理中恢复");
+                host.locationPermissionPage();
             }
             else host.requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, LOCATION);
             return;
         }
         denied = false;
         try {
-            if (!locationOn()) {
+            if (!LocationAccess.scanEnabled(host)) {
                 results.clear();
                 message = "Android 9 扫描需要开启系统位置信息";
-                host.location(true, this::scan);
+                LocationAccess.change(host, true, this::scan);
             } else if (wifi.startScan()) {
                 scanning = true;
                 message = "正在搜索附近的 Wi-Fi…";
@@ -243,7 +243,7 @@ final class SettingsWifi {
         scanning = false;
         results.clear();
         try {
-            if (!permitted() || !locationOn()) { message = "请检查位置权限和系统定位开关"; return; }
+            if (!permitted() || !LocationAccess.scanEnabled(host)) { message = "请检查位置权限和系统定位开关"; return; }
             List<ScanResult> accessPoints = new ArrayList<>(wifi.getScanResults());
             accessPoints.sort((a,b) -> Integer.compare(b.level, a.level));
             Set<String> seen = new HashSet<>();

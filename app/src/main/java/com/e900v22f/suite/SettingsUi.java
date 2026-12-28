@@ -68,6 +68,9 @@ final class SettingsUi {
     private Page current;
     private boolean building;
     private int selected;
+    private int pressedKey = -1;
+    private long pressedTime;
+    private Row pressedRow;
     private static final int LINE = 0xFF304255, FOCUS = 0xFFE4F3FF;
 
     SettingsUi(SettingsActivity host) {
@@ -279,11 +282,26 @@ final class SettingsUi {
         int k = event.getKeyCode();
         boolean ok = k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER;
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
-        if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT || ok) {
+        // Complete the press before attaching a dialog. Otherwise the same key-up
+        // can save a newly focused slider or reach a confirmation button.
+        if (ok) {
+            if (down && event.getRepeatCount() == 0) {
+                pressedKey = k;
+                pressedTime = event.getDownTime();
+                pressedRow = inList() && index() < items.size() ? items.get(index()) : null;
+            } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                boolean paired = pressedKey == k && pressedTime == event.getDownTime() && !event.isCanceled();
+                pressedKey = -1;
+                if (paired && !inList() && pressedRow == null) enter();
+                else if (paired && inList() && index() < items.size() && items.get(index()) == pressedRow) run(index());
+                pressedRow = null;
+            }
+            return true;
+        }
+        if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
             if (down && event.getRepeatCount() == 0) {
                 if (k == KeyEvent.KEYCODE_DPAD_LEFT) host.backToRail();
                 else if (!inList()) enter();
-                else if (ok) run(index());
             }
             return true;
         }
@@ -348,6 +366,9 @@ final class SettingsUi {
         private final boolean restoreList = inList();
         private final int restoreIndex = index();
         private View.OnKeyListener keyListener;
+        private View pressedAction;
+        private int confirmKey = -1;
+        private long confirmTime;
         private Runnable dismissed;
         Modal(LinearLayout panel) {
             shade.setBackgroundColor(0x99040B13);
@@ -356,6 +377,22 @@ final class SettingsUi {
         }
         void setOnKeyListener(View.OnKeyListener listener) { keyListener = listener; }
         void setOnDismissListener(Runnable listener) { dismissed = listener; }
+        boolean confirm(KeyEvent event, View action) {
+            int key = event.getKeyCode();
+            if (key != KeyEvent.KEYCODE_DPAD_CENTER && key != KeyEvent.KEYCODE_ENTER
+                    && key != KeyEvent.KEYCODE_NUMPAD_ENTER) return false;
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                confirmKey = key;
+                confirmTime = event.getDownTime();
+                pressedAction = action;
+            } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                boolean paired = confirmKey == key && confirmTime == event.getDownTime() && action == pressedAction;
+                confirmKey = -1;
+                pressedAction = null;
+                if (paired && action != null && !event.isCanceled()) action.performClick();
+            }
+            return true;
+        }
         boolean key(KeyEvent e) {
             int code = e.getKeyCode();
             if (keyListener != null && keyListener.onKey(shade, code, e)) return true;
@@ -428,7 +465,15 @@ final class SettingsUi {
         buttons.addView(cancel, new LinearLayout.LayoutParams(0, px(45), 1));
         if (action != null) {
             buttons.addView(new View(host), px(12), 1);
-            buttons.addView(action(accept, () -> { d.dismiss(); action.run(); }), new LinearLayout.LayoutParams(0, px(45), 1));
+            TextView confirm = action(accept, () -> { d.dismiss(); action.run(); });
+            buttons.addView(confirm, new LinearLayout.LayoutParams(0, px(45), 1));
+            d.setOnKeyListener((view, key, event) -> {
+                if (key != KeyEvent.KEYCODE_DPAD_RIGHT && key != KeyEvent.KEYCODE_DPAD_LEFT)
+                    return d.confirm(event, confirm.hasFocus() ? confirm : cancel.hasFocus() ? cancel : null);
+                if (event.getAction() == KeyEvent.ACTION_DOWN)
+                    (key == KeyEvent.KEYCODE_DPAD_RIGHT ? confirm : cancel).requestFocus();
+                return true;
+            });
         }
         panel.addView(buttons, -1, -2);
         open(d);

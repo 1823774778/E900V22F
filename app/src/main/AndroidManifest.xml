@@ -56,6 +56,7 @@
                 <action android:name="android.settings.APPLICATION_SETTINGS"/>
                 <action android:name="android.settings.MANAGE_APPLICATIONS_SETTINGS"/>
                 <action android:name="android.settings.DEVICE_INFO_SETTINGS"/>
+                <action android:name="android.settings.SYSTEM_UPDATE_SETTINGS"/>
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
             <intent-filter android:priority="999">
@@ -64,13 +65,6 @@
                 <data android:scheme="package"/>
             </intent-filter>
         </activity>
-        <activity-alias android:name=".SystemUpdateSettings" android:targetActivity=".SettingsActivity"
-            android:exported="true" android:enabled="false">
-            <intent-filter android:priority="999">
-                <action android:name="android.settings.SYSTEM_UPDATE_SETTINGS"/>
-                <category android:name="android.intent.category.DEFAULT"/>
-            </intent-filter>
-        </activity-alias>
         <activity-alias android:name=".WifiSettings" android:targetActivity=".SettingsActivity"
             android:exported="true" android:enabled="false">
             <intent-filter android:priority="999">
@@ -112,7 +106,16 @@
         </activity>
         <activity android:name=".VoiceAssistantActivity" android:exported="false"
             android:launchMode="singleTask" android:excludeFromRecents="true"
+            android:configChanges="keyboard|keyboardHidden|navigation"
             android:screenOrientation="landscape" android:windowSoftInputMode="stateAlwaysHidden"/>
+        <activity android:name=".DictationActivity" android:exported="true" android:label="离线语音听写"
+            android:configChanges="keyboard|keyboardHidden|navigation" android:excludeFromRecents="true"
+            android:screenOrientation="landscape" android:windowSoftInputMode="stateAlwaysHidden">
+            <intent-filter>
+                <action android:name="android.speech.action.RECOGNIZE_SPEECH"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+        </activity>
         <service android:name=".VoiceKeyService" android:exported="true" android:label="遥控按键服务"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>

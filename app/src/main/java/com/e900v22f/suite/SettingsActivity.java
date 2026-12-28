@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
-import android.location.LocationManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -38,6 +37,7 @@ public final class SettingsActivity extends Activity {
     private SettingsApps apps;
     private SettingsDevice device;
     private boolean active;
+    private int locationRequest;
     private Toast toast;
 
     @Override protected void onCreate(Bundle saved) {
@@ -54,6 +54,7 @@ public final class SettingsActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         ui.closeModal();
+        locationRequest++;
         setIntent(intent);
         route(intent);
     }
@@ -68,11 +69,10 @@ public final class SettingsActivity extends Activity {
         else if (Settings.ACTION_APPLICATION_SETTINGS.equals(action) || Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS.equals(action)
                 || Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS.equals(action) || Settings.ACTION_APPLICATION_DETAILS_SETTINGS.equals(action)) target = Page.APPS;
         else if (Settings.ACTION_DEVICE_INFO_SETTINGS.equals(action)) target = Page.ABOUT;
-        else if (Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(action) || Settings.ACTION_LOCATION_SOURCE_SETTINGS.equals(action)
+        else if (UpdateDevice.ACTION.equals(action) || Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(action) || Settings.ACTION_LOCATION_SOURCE_SETTINGS.equals(action)
                 || Settings.ACTION_DATE_SETTINGS.equals(action) || Settings.ACTION_INTERNAL_STORAGE_SETTINGS.equals(action)) target = Page.SYSTEM;
         select(target);
-        if (UpdateDevice.ACTION.equals(action) && SystemRoutes.ota(this)) {
-            select(Page.SYSTEM);
+        if (UpdateDevice.ACTION.equals(action)) {
             launch(new Intent(this, UpdateActivity.class));
         } else if (Settings.ACTION_APPLICATION_DETAILS_SETTINGS.equals(action)) {
             Uri uri = intent.getData();
@@ -112,6 +112,7 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onPause() {
         active = false;
+        locationRequest++;
         wifi.pause();
         remote.pause();
         super.onPause();
@@ -130,6 +131,7 @@ public final class SettingsActivity extends Activity {
 
     void select(Page next) {
         if (page == Page.REMOTE) remote.stopDiscovery();
+        locationRequest++;
         page = next;
         stack.clear();
         stack.push(new Screen(next.title, this::populate));
@@ -155,8 +157,15 @@ public final class SettingsActivity extends Activity {
     }
 
     void refresh(Page target) { if (active && page == target) refresh(); }
+    boolean showing(Page target) { return active && page == target && !isFinishing() && !ui.hasModal(); }
+    void locationPermissionPage() {
+        Intent page = SystemRoutes.permissionPage(this);
+        if (page != null) launch(page);
+        else info("位置权限未授予", "此系统没有可用的权限管理页。请让设备管理员为“系统设置”恢复位置权限，再重新扫描。");
+    }
     void networkChanged() { refresh(Page.NETWORK); }
     void backToRail() {
+        locationRequest++;
         if (stack.size() > 1) {
             if (page == Page.REMOTE) remote.stopDiscovery();
             stack.pop();
@@ -254,30 +263,20 @@ public final class SettingsActivity extends Activity {
         catch (PackageManager.NameNotFoundException | RuntimeException missing) { return ""; }
     }
 
-    boolean locationAvailable() {
-        return getSystemService(LocationManager.class) != null && (SystemRoutes.secure(this)
-                || SystemRoutes.external(this, new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) != null
-                || getSystemService(LocationManager.class).isLocationEnabled());
-    }
-
-    void location(boolean enabled, Runnable after) {
-        if (!SystemRoutes.secure(this)) {
-            if (!external(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))) tip("此设备未提供位置开关");
-            return;
-        }
-        String label = enabled ? "开启" : "关闭";
-        confirm(label + "位置信息", enabled ? "Android 9 扫描 Wi-Fi 和蓝牙设备时需要开启系统位置开关。已获授权的应用也能访问位置。"
-                : "关闭后可能无法扫描附近的 Wi-Fi 和蓝牙设备。", label, () -> {
-            int mode = enabled ? Settings.Secure.LOCATION_MODE_HIGH_ACCURACY : Settings.Secure.LOCATION_MODE_OFF;
-            if (!Settings.Secure.putInt(getContentResolver(), Settings.Secure.LOCATION_MODE, mode)) {
-                tip("系统未接受位置设置"); return;
-            }
-            getWindow().getDecorView().postDelayed(() -> {
-                if (!active) return;
-                if (getSystemService(LocationManager.class).isLocationEnabled() != enabled) tip("位置开关未切换，请检查系统限制");
-                else if (after != null) perform(after);
+    void checkLocation(boolean enabled, Runnable after, boolean accepted, int attempt) {
+        int request = ++locationRequest;
+        getWindow().getDecorView().postDelayed(() -> {
+            if (!active || request != locationRequest) return;
+            if (LocationAccess.scanEnabled(this) == enabled) {
                 refresh();
-            }, 500);
-        });
+                if (after != null) perform(after);
+                else tip(enabled ? "已开启位置信息" : "已关闭位置信息");
+            } else if (attempt < 3) checkLocation(enabled, after, accepted, attempt + 1);
+            else {
+                refresh();
+                info("位置开关未切换", accepted ? "系统回读的扫描开关没有变化，请检查设备策略或稍后重试。"
+                        : "系统拒绝了位置设置，请检查当前用户的系统权限和设备限制。");
+            }
+        }, 150L << attempt);
     }
 }
