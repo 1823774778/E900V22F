@@ -31,9 +31,11 @@ jobs:
           mkdir -p work/screens
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           image='system-images;android-28;default;x86'
-          "$sdk/sdkmanager" 'platforms;android-34' 'build-tools;34.0.0' 'emulator' "$image"
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          "$sdk/sdkmanager" 'platform-tools' 'platforms;android-34' 'build-tools;34.0.0' 'emulator' "$image" < <(yes)
           echo no | "$sdk/avdmanager" create avd -n tv -k "$image" --force
-          sudo setfacl -m u:"$(id -un)":rw /dev/kvm
+          sudo chown "$(id -un)" /dev/kvm
           adb start-server
           nohup "$ANDROID_HOME/emulator/emulator" -avd tv -skin 1280x720 -no-window -no-boot-anim -no-audio \
             -no-snapshot -accel on -cores 2 -memory 2048 -gpu swiftshader_indirect >work/emulator.log 2>&1 </dev/null &
