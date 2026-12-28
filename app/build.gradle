@@ -7,8 +7,8 @@ android {
         minSdk 28
         testInstrumentationRunner 'com.e900v22f.suite.RemoteTest'
         targetSdk 34
-        versionCode = Integer.parseInt(System.getenv('SUITE_BUILD') ?: '21')
-        versionName '1.5.1'
+        versionCode = Integer.parseInt(System.getenv('SUITE_BUILD') ?: '22')
+        versionName '1.6.0'
         ndk { abiFilters (project.hasProperty('tvPreview') ? 'x86' : 'armeabi-v7a') }
     }
     sourceSets {

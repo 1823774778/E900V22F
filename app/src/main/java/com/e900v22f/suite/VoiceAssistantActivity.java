@@ -288,9 +288,10 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
                     if (BootReceiver.openHome(this)) finish();
                     else stage.show(phrase, "桌面暂时无法打开", true);
                     return;
-                case GENTV:
-                    if (BootReceiver.launch(this, BootReceiver.GENTV)) finish();
-                    else stage.show(phrase, "GenTV 暂时无法打开", true);
+                case HALO_SETTINGS: settings(HaloSettings.ACTION); return;
+                case HALOTV:
+                    if (BootReceiver.launch(this, BootReceiver.HALOTV)) finish();
+                    else stage.show(phrase, "HaloTV 暂时无法打开", true);
                     return;
                 case SETTINGS: settings(Settings.ACTION_SETTINGS); return;
                 case WIFI: settings(Settings.ACTION_WIFI_SETTINGS); return;

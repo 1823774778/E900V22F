@@ -98,8 +98,10 @@ final class SettingsApps {
         if (installed != null) for (Entry entry : installed) if (!entry.system) user++;
         host.row("全部应用", installed == null ? "读取安装列表…" : "共 " + installed.size() + " 个应用，包含系统组件", () -> show(false));
         if (user > 0) host.row("用户安装的应用", user + " 个应用", () -> show(true));
-        if (SystemRoutes.available(host, BootReceiver.GENTV))
-            host.row("GenTV", "应用详情与权限  ·  " + host.version(BootReceiver.GENTV.getPackageName()), () -> details(BootReceiver.GENTV.getPackageName()));
+        if (SystemRoutes.available(host, BootReceiver.HALOTV)) {
+            String halo = BootReceiver.HALOTV.getPackageName();
+            host.iconRow("HaloTV", "应用详情与权限  ·  " + host.version(halo), halo, () -> details(halo));
+        }
         host.row("设置与语音助手", "查看麦克风和位置等权限状态", () -> details(host.getPackageName()));
         host.routeRow("系统应用管理", "使用设备自带的应用管理工具", new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS), new Intent(Settings.ACTION_APPLICATION_SETTINGS));
         host.routeRow("管理存储空间", "使用设备自带的空间管理工具", SystemRoutes.fh(host, "SPACEMANAGER"), new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS));
@@ -170,6 +172,10 @@ final class SettingsApps {
                             + (app.enabled ? "  ·  已启用" : "  ·  已停用") + "\n目标 API  " + app.targetSdkVersion));
             Intent open = launchIntent(pkg);
             if (open != null) host.row("打开应用", host.label(pkg), () -> host.launch(open));
+            if (BootReceiver.HALOTV.getPackageName().equals(pkg)) {
+                HaloSettings halo = new HaloSettings(host);
+                if (halo.available()) host.row("HaloTV 桌面设置", "布局、时钟、壁纸与动效", halo::open);
+            }
             if (info.requestedPermissions != null && info.requestedPermissions.length > 0)
                 host.row("权限明细", "查看应用请求的权限和授权状态", () -> permissions(info));
             Uri data = Uri.fromParts("package", pkg, null);
@@ -188,7 +194,9 @@ final class SettingsApps {
             if (requests(info, Manifest.permission.REQUEST_INSTALL_PACKAGES))
                 host.routeRow("安装未知应用", "由系统管理此应用的安装请求", new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, data));
             UserManager users = host.getSystemService(UserManager.class);
+            ComponentName current = SystemRoutes.resolvedHome(host);
             if (!SystemRoutes.system(app) && !pkg.equals(host.getPackageName()) && users != null
+                    && (current == null || !pkg.equals(current.getPackageName()))
                     && !users.hasUserRestriction(UserManager.DISALLOW_UNINSTALL_APPS)) {
                 Intent remove = SystemRoutes.external(host, new Intent(Intent.ACTION_DELETE, data));
                 if (remove != null) host.row("卸载应用", "在系统卸载页面确认", true, () -> host.launch(remove));

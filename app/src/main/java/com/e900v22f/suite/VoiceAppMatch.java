@@ -18,7 +18,7 @@ final class VoiceAppMatch {
             case "爱奇艺": case "银河奇异果": return "爱奇艺";
             case "优酷": case "酷喵": case "优酷酷喵影视": return "优酷";
             case "央视影音": case "cctv影音": return "央视影音";
-            case "电视桌面": case "gentv": return "gentv";
+            case "电视桌面": case "halotv": case "halotv电视桌面": case "哈喽电视": return "halotv";
             default: return name;
         }
     }

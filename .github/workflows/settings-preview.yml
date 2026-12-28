@@ -21,7 +21,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          submodules: true
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -54,21 +53,22 @@ jobs:
         run: bash scripts/build_remote_voice.sh preview
       - name: Stage launcher and build debug APK from the same sources
         run: |
-          python3 scripts/prepare_gentv.py
-          chmod +x gradlew gentv/launcher/gradlew
+          set -euo pipefail
+          bash scripts/fetch_halotv.sh
+          chmod +x gradlew
           ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -PtvPreview=true
       - name: Check the staged launcher and release manifest before merging
         if: github.ref != 'refs/heads/main'
         run: |
           set -euo pipefail
-          export E900_GENTV_JAVA="$GITHUB_WORKSPACE/work/gentv-java"
-          (cd gentv/launcher && ./gradlew --no-daemon -I "$GITHUB_WORKSPACE/scripts/gentv-distribution.gradle" :app:assembleSuite -PgentvApiBaseUrl=https://api.gentv.app/tv/)
           ./gradlew --no-daemon :app:assembleRelease
           PYTHONPATH=scripts python3 -c 'from pathlib import Path; from build_8188 import check_settings; import os; check_settings(Path(os.environ["ANDROID_HOME"]) / "build-tools/34.0.0/aapt", Path("app/build/outputs/apk/release/app-release-unsigned.apk"))'
       - name: Exercise the remote on Android 9
         run: bash scripts/settings-preview.sh
       - name: Exercise physical HID keys and the offline voice session
         run: python3 scripts/voice-preview.py
+      - name: Verify HaloTV HOME, settings navigation and wallpaper on Android 9
+        run: python3 scripts/halo-preview.py
       - name: Collect the screen captures and diagnostics
         if: always()
         run: |

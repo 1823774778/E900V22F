@@ -17,7 +17,7 @@ import java.util.List;
 
 import static com.e900v22f.suite.SettingsUi.Page;
 
-/** A single navigation stack for the remote, GenTV deep links and ordinary launcher entry. */
+/** A single navigation stack for the remote, Android settings intents and the app icon. */
 public final class SettingsActivity extends Activity {
     static final int BG = 0xFF0B1428, WHITE = 0xFFF7FAFF, MIST = 0xFFBECDE6,
             CYAN = 0xFF83D9FF, AQUA = 0xFFA0E8DB, AMBER = 0xFFFFC48C, SIDE = 0xFF22304B;
@@ -71,7 +71,8 @@ public final class SettingsActivity extends Activity {
         Page target = null;
         if (Settings.ACTION_WIFI_SETTINGS.equals(action) || Settings.ACTION_WIRELESS_SETTINGS.equals(action)
                 || SystemRoutes.ETHERNET.equals(action)) target = Page.NETWORK;
-        else if (Settings.ACTION_HOME_SETTINGS.equals(action)) target = Page.HOME;
+        else if (Settings.ACTION_HOME_SETTINGS.equals(action) || SystemRoutes.DREAM.equals(action)
+                || HaloSettings.ACTION.equals(action)) target = Page.HOME;
         else if (Settings.ACTION_BLUETOOTH_SETTINGS.equals(action)) target = Page.REMOTE;
         else if (Settings.ACTION_SOUND_SETTINGS.equals(action) || Settings.ACTION_DISPLAY_SETTINGS.equals(action)) target = Page.MEDIA;
         else if (Settings.ACTION_APPLICATION_SETTINGS.equals(action) || Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS.equals(action)
@@ -86,6 +87,8 @@ public final class SettingsActivity extends Activity {
             String pkg = uri == null || !"package".equals(uri.getScheme()) ? null : uri.getSchemeSpecificPart();
             if (pkg != null && pkg.matches("[A-Za-z0-9_.]{1,255}")) appDetails(pkg);
         } else if (Settings.ACTION_HOME_SETTINGS.equals(action)) device.homes();
+        else if (SystemRoutes.DREAM.equals(action)) device.openDreams();
+        else if (HaloSettings.ACTION.equals(action)) new HaloSettings(this).open();
         else if (Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS.equals(action)
                 || Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS.equals(action)) apps.show(false);
         else if (Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(action)) device.accessibility();

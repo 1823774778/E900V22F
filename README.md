@@ -2,13 +2,13 @@
 
 [![固件构建](https://github.com/1823774778/E900V22F/actions/workflows/build.yml/badge.svg)](https://github.com/1823774778/E900V22F/actions/workflows/build.yml) · [固件下载](https://github.com/1823774778/E900V22F/releases/latest) · [更新日志](CHANGELOG.md)
 
-面向创维 E900V22F 的 Android 9 实验固件，内置 [GenTV](https://github.com/joyce677/GenTV)、电视版系统设置和离线语音助手，支持中文、英文字母与数字。目标板为 GXLX3 AZ201 2G（S905L3S / S905L3SB，`p291_iptv`）。同型号盒子可能存在不同板型，刷机前请核对芯片、内存和板号，备份重要数据并准备匹配的恢复包。
+面向创维 E900V22F 的 Android 9 实验固件，默认使用 [HaloTV 5.4 标准版](https://github.com/Null9797/halo-tv/releases/tag/v5.4-halo)，内置电视版系统设置和离线语音助手，支持中文、英文字母与数字。目标板为 GXLX3 AZ201 2G（S905L3S / S905L3SB，`p291_iptv`）。同型号盒子可能存在不同板型，刷机前请核对芯片、内存和板号，备份重要数据并准备匹配的恢复包。
 
 > **实体盒子待验证。** 离线构建和模拟器测试无法证明实际冷启动、面板接线、蓝牙麦克风和断电恢复正常。历史第 4、9 版有黑屏或遥控异常反馈，第 9 版 OTA 会清空数据。请勿混用旧附件。
 
 ## 在线系统更新已停用
 
-构建 16 升 19 时有实机一直停留在蓝色 **Smart home** 开机图，未见安装进度。套件 1.5.0 起移除系统更新页面、下载器、安装接口、开机更新任务和相关权限。GenTV 快捷设置及关于页不再提供更新按钮。语音无法触发系统升级。今后的发布没有 OTA 包和更新清单，旧版已经下载的文件、缓存或历史发布仍可能存在，请勿重试。
+构建 16 升 19 时有实机一直停留在蓝色 **Smart home** 开机图，未见安装进度。套件 1.5.0 起移除系统更新页面、下载器、安装接口、开机更新任务和相关权限。HaloTV 的软件更新只更新桌面应用。语音无法触发系统升级。今后的发布没有 OTA 包和更新清单，旧版已经下载的文件、缓存或历史发布仍可能存在，请勿重试。
 
 ### 卡在蓝色开机图怎么办
 
@@ -28,12 +28,16 @@
 | --- | --- |
 | 更新按键、设置和语音助手 | 在本项目旧系统上覆盖安装同签名的 **E900V22FSuite.apk**。不用 ADB，原固件构建号不变。先试点按、学习和系统音频。 |
 | 使用移动遥控器蓝牙直连收音 | 需要匹配的遥控器协议和固件内的蓝牙授权。旧固件单装 APK 不能增加此授权，构建 21 的 USB 镜像已加入。 |
-| 同时移除旧桌面上的更新按钮 | 再覆盖安装同一发布页的 **GenTV.apk**。若提示签名不匹配，停止安装并核对来源。 |
+| 旧版项目固件切换到 HaloTV | 先安装 **HaloTV.apk**，再覆盖安装同一发布页的 **E900V22FSuite.apk**，到「设置 → 桌面与屏保 → 默认桌面」选 HaloTV。不要卸载原桌面。若签名冲突请停止并核对来源。 |
 | 更换完整系统 | 仅在板型、内存和芯片已核对，已备份且有匹配的恢复方案时，评估使用 USB 镜像。线刷可能清空数据。 |
 
 「关于设备」分开显示系统固件和设置应用的版本。构建 16、17 的系统属性文件仅 root 可读，设置通过核对预装 APK 辨认原系统。后续固件通过只读标记识别构建号。未识别出本项目固件时只显示设备报告的信息。
 
 ## 桌面、设置与遥控器
+
+- 新固件默认启动 HaloTV 标准版 `app.halotv.launcher/app.orchard.tv.MainActivity`。在 8188 上，厂商的 HOME 分发程序仍可能显示为 Android 的主屏幕应用，以盒子「默认桌面」显示的实际选择为准。无需额外开启桌面守护。
+- 「桌面与屏保 → HaloTV 桌面设置」可设置每行 4 至 8 个图标、单行或多行、名称显示、时钟、内置壁纸、动效与屏保样式。Android 系统屏保服务在「屏幕保护程序」单独选择。照片、视频及更多个性化内容在 HaloTV 控制中心管理。
+- 仅在有系统授权且桌面支持配置接口时显示直接设置。手动安装到其他 Android 设备时可用 HaloTV 自带控制中心。语音“返回桌面”遵循用户选择，“打开电视桌面”指定 HaloTV。
 
 - 首页用方向键移动，按确定进入。详情页按左键或返回逐级退出。网络、显示与声音、遥控与蓝牙和应用管理位于第一行。
 - 在「桌面与屏保 → 默认桌面」切换桌面，在「应用管理」查看应用和权限。系统按可用组件、权限和硬件显示网络、音频、显示及其他操作。
@@ -77,18 +81,18 @@
 | 附件 | 用途 |
 | --- | --- |
 | `E900V22F-Suite-USB.img` | Amlogic USB 线刷镜像 |
-| `E900V22FSuite.apk`、`GenTV.apk` | 已内置在固件中的两个应用，单装 APK 无法迁移 Recovery |
-| `CHANGELOG.md`、`GenTV-Licenses.zip` | 更新日志与上游许可声明 |
+| `E900V22FSuite.apk`、`HaloTV.apk` | 设置与官方标准版桌面，单装 APK 无法迁移 Recovery |
+| `CHANGELOG.md`、`HaloTV-Licenses.zip` | 更新日志与上游许可声明 |
 | `boot-contract.json`、`SHA256SUMS.txt` | 分区与固件检查报告、同版附件的校验值 |
 
 下载同一版本的全部附件后，在对应目录运行 `sha256sum -c SHA256SUMS.txt`。请勿把基线镜像当作本项目发布版。
 
 ## 源码与构建
 
-`main` 的推送及手动运行 [GitHub Actions](.github/workflows/build.yml) 会执行测试、从固定子模块构建 GenTV、构建设置应用、签名 APK 并组装、回读 USB 镜像。工作流只接受上表的七个附件。发布前复核附件与当前提交，完成后将完整版本设为 Latest。构建号为工作流运行编号加 3，14 和 15 留给本地验证。
+`main` 的推送及手动运行 [GitHub Actions](.github/workflows/build.yml) 会执行测试、校验官方桌面、构建并签名设置应用、组装并回读 USB 镜像。工作流只接受上表的七个附件。发布前复核附件与当前提交，完成后将完整版本设为 Latest。构建号为工作流运行编号加 3，14 和 15 留给本地验证。
 
 - 固件输入固定为 [8188 基线](https://github.com/1823774778/E900V22F/releases/tag/base-fh8188)，SHA-256 为 `83b5fbcb2cd1a3899912e0e8ee0f2f70bd4d7aed73bc36bdc1d235070008466d`。此为第三方底包，散列值只能核对文件一致性，未进行完整安全审计。
 - `fh8188-v1` 的专用 Recovery 镜像 SHA-256 为 `84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e`。更换 Recovery、密钥或分区布局需重新评估通道兼容性。参见[签名说明](signing/README.md)。
-- 使用 `git submodule update --init` 获取固定的 GenTV 源码。`scripts/prepare_gentv.py` 在构建目录中接入本机桌面、管理权限并移除升级入口，保留上游源文件和许可声明。
+- `scripts/fetch_halotv.sh` 固定获取 [Null9797 的 HaloTV](https://github.com/Null9797/halo-tv) 5.4 Standard 443 原包及许可材料，核对 SHA-256 和官方证书。原包不修改、不重签，作为普通系统应用安装，不授予特权白名单。仅供个人、家庭非商业使用，遵循[上游许可](https://github.com/Null9797/halo-tv/blob/v5.4-halo/LICENSE-HaloTV.md)。本项目由社区独立维护。
 - 语音模型来自 [Alpha Cephei](https://alphacephei.com/vosk/models)，许可见 [VOICE-NOTICE.txt](app/src/main/assets/licenses/VOICE-NOTICE.txt)。中文模型为 small-cn-0.22。英文模型从 small-en-us-0.15 派生，保留拼读所需词表。用 `python scripts/build_spell_model.py vosk-model-small-en-us-0.15.zip` 可从固定哈希的原始压缩包重建。
 - 开发环境使用 GitHub Actions、JDK 17、Android SDK 34、Python 3.12、OpenSSL 和 e2fsprogs。所有测试与打包在 GitHub 上完成。单独的 [Android 9 设置预览](.github/workflows/settings-preview.yml) 在模拟器执行遥控器操作并保留截图，不使用发布签名或发布固件。历史 Recovery 升级工具保留用于分析旧包，发布流程不再构建或调用它们。

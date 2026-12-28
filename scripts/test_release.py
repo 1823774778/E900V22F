@@ -19,27 +19,37 @@ class UsbReleaseTest(unittest.TestCase):
         self.root = Path(tmp.name)
         self.dist = self.root / 'dist'
         self.dist.mkdir()
-        for name in (release.USB, 'GenTV.apk', 'E900V22FSuite.apk'):
+        for name in (release.USB, 'E900V22FSuite.apk'):
             (self.dist/name).write_bytes(name.encode('ascii'))
+        with zipfile.ZipFile(self.dist/'HaloTV.apk', 'w') as apk:
+            apk.writestr('assets/licenses/example.txt', b'notice')
+        for name in release.LICENSES:
+            (self.root/name).write_text(name)
+        pinned = patch.object(remote, 'HALO_SHA256', media.sha256(self.dist/'HaloTV.apk'))
+        pinned.start()
+        self.addCleanup(pinned.stop)
         self.commit = '1' * 40
-        self.report = dict(build=21, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
+        self.report = dict(build=22, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
                            recovery_sha256=recovery.RELEASE_SHA256, online_ota=False,
                            image_checks=dict(readable_ota_identity=contract.MARKER, identity_matches_build_prop=True,
+                                             default_home='app.halotv.launcher/app.orchard.tv.MainActivity',
                                              remote_voice=dict(mic_idc=remote.CMCC_IDC, bluetooth_privileged=remote.SUITE,
                                                                arm_receiver=True)),
                            sha256=media.sha256(self.dist/release.USB),
                            suite_sha256=media.sha256(self.dist/'E900V22FSuite.apk'),
-                           gentv_sha256=media.sha256(self.dist/'GenTV.apk'))
+                           halotv_sha256=remote.HALO_SHA256)
         self.notes = self.root/'notes.md'
 
     def publish(self):
         (self.dist/'boot-contract.json').write_text(json.dumps(self.report), encoding='utf8')
-        release.publish(self.dist, 21, self.commit, self.notes, release.ROOT/'gentv')
+        release.publish(self.dist, 22, self.commit, self.notes, self.root)
 
     def test_only_usb_apks_and_documentation(self):
         self.publish()
-        expected = {'GenTV.apk', 'E900V22FSuite.apk', 'E900V22F-Suite-USB.img', 'boot-contract.json',
-                    'CHANGELOG.md', 'GenTV-Licenses.zip'}
+        expected = {'HaloTV.apk', 'E900V22FSuite.apk', 'E900V22F-Suite-USB.img', 'boot-contract.json',
+                    'CHANGELOG.md', 'HaloTV-Licenses.zip'}
+        with zipfile.ZipFile(self.dist/'HaloTV-Licenses.zip') as docs:
+            self.assertEqual(set(docs.namelist()), set(release.LICENSES) | {'assets/licenses/example.txt'})
         self.assertEqual({p.name for p in self.dist.iterdir()}, expected | {'SHA256SUMS.txt'})
         self.assertEqual((self.dist/'SHA256SUMS.txt').read_text().splitlines(),
                          [media.sha256(self.dist/name) + '  ' + name for name in sorted(expected)])
@@ -88,8 +98,8 @@ class UsbReleaseTest(unittest.TestCase):
         self.assertEqual({p.get('name') for p in ET.parse(path).iter('permission')},
                          {'android.permission.WRITE_SECURE_SETTINGS', 'android.permission.PACKAGE_USAGE_STATS',
                           'android.permission.BLUETOOTH_PRIVILEGED'})
-        gentv = release.ROOT/'rootfs/privapp-permissions-gentv.xml'
-        self.assertNotIn('android.permission.BLUETOOTH_PRIVILEGED', {p.get('name') for p in ET.parse(gentv).iter('permission')})
+        for policy in (release.ROOT/'rootfs').glob('privapp-permissions-*.xml'):
+            self.assertNotIn(remote.HALOTV, policy.read_text())
         grants = b'android.permission.BLUETOOTH_PRIVILEGED android.permission.RECORD_AUDIO'
         app = self.root/'suite.apk'
         for manifest, name, data in [(b'android.settings.SYSTEM_UPDATE_SETTINGS', 'classes.dex', b''),

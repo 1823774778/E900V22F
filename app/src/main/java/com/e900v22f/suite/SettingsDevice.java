@@ -41,7 +41,7 @@ final class SettingsDevice {
     private final SettingsActivity host;
     private final PackageManager pm;
     private final ContentResolver resolver;
-    private static final String GEN = BootReceiver.GENTV.getPackageName();
+    private static final String HALO = BootReceiver.HALOTV.getPackageName();
     private static final int MUSIC = AudioManager.STREAM_MUSIC;
 
     SettingsDevice(SettingsActivity host) {
@@ -58,17 +58,20 @@ final class SettingsDevice {
             if (homes.size() > 1) summary += "  ·  " + homes.size() + " 个可用桌面";
             host.row("默认桌面", summary, this::homes);
         }
-        if (SystemRoutes.available(host, BootReceiver.GENTV)) {
-            host.row("GenTV 桌面设置", "外观、桌面内容和遥控快捷方式", () -> host.launch(new Intent(SystemRoutes.GENTV_SETTINGS)
-                    .setComponent(BootReceiver.GENTV).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)));
-            host.row("打开 GenTV", "版本 " + host.version(GEN), () -> open(BootReceiver.GENTV));
+        boolean halo = SystemRoutes.available(host, BootReceiver.HALOTV);
+        if (halo) {
+            HaloSettings settings = new HaloSettings(host);
+            if (settings.available()) host.iconRow("HaloTV 桌面设置", "布局、时钟、壁纸与动效", HALO, settings::open);
+            host.row("打开 HaloTV", "版本 " + host.version(HALO), () -> open(BootReceiver.HALOTV));
+            host.row("HaloTV 应用详情", "权限与存储空间", () -> host.appDetails(HALO));
         }
-        if (current != null && !BootReceiver.GENTV.equals(current))
+        if (current != null && !BootReceiver.HALOTV.equals(current))
             host.row("返回默认桌面", host.label(current.getPackageName()), () -> open(current));
         if (SystemRoutes.secure(host) && !dreams().isEmpty()) {
-            host.row("屏幕保护程序", dreamSummary(), () -> host.push("屏幕保护程序", this::screenSaver));
+            host.row("屏幕保护程序", dreamSummary(), this::openDreams);
         } else host.routeRow("屏幕保护程序", "选择系统屏保和启动时间", new Intent(SystemRoutes.DREAM));
-        host.routeRow("壁纸", "选择系统桌面壁纸", new Intent(Intent.ACTION_SET_WALLPAPER));
+        if (!BootReceiver.HALOTV.equals(current))
+            host.routeRow("系统壁纸", "仅适用于使用系统壁纸的桌面", new Intent(Intent.ACTION_SET_WALLPAPER));
         if (homes.isEmpty()) host.row("桌面应用", "当前没有启用的桌面，查看已安装应用", () -> host.select(SettingsUi.Page.APPS));
     }
 
@@ -126,6 +129,11 @@ final class SettingsDevice {
             return service.loadLabel(pm).toString();
         return "系统默认";
     }
+    void openDreams() {
+        if (SystemRoutes.secure(host) && !dreams().isEmpty()) host.push("屏幕保护程序", this::screenSaver);
+        else if (!host.external(new Intent(SystemRoutes.DREAM))) host.tip("系统未提供屏保服务");
+    }
+
     private void screenSaver() {
         ComponentName current = dream();
         boolean on = dreamOn();
@@ -347,7 +355,7 @@ final class SettingsDevice {
         host.row("固件版本", (version > 0 ? "构建 " + version + "  ·  " : "") + Build.DISPLAY, null);
         if (!TextUtils.isEmpty(Build.VERSION.SECURITY_PATCH)) host.row("安全补丁", Build.VERSION.SECURITY_PATCH, null);
         host.row("设置与语音助手", host.version(host.getPackageName()), null);
-        if (SystemRoutes.available(host, BootReceiver.GENTV)) host.row("GenTV 桌面", host.version(GEN), () -> host.appDetails(GEN));
+        if (SystemRoutes.available(host, BootReceiver.HALOTV)) host.row("HaloTV 桌面", host.version(HALO), () -> host.appDetails(HALO));
         long minutes = SystemClock.elapsedRealtime() / 60000;
         host.row("运行时间", minutes / 60 + " 小时 " + minutes % 60 + " 分钟", null);
         host.row("启动与按键记录", "仅保存在本机的最近 24 条事件", () -> host.info("启动与按键记录", BootTrace.read(host)));

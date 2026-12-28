@@ -11,7 +11,7 @@ import android.util.Log;
 
 /** The FH image needs an explicit launch when it misses the cold-boot HOME intent. */
 public class BootReceiver extends BroadcastReceiver {
-    static final ComponentName GENTV = new ComponentName("com.gentv.tv", "com.gentv.tv.MainActivity");
+    static final ComponentName HALOTV = new ComponentName("app.halotv.launcher", "app.orchard.tv.MainActivity");
     static final ComponentName MBOX = new ComponentName("com.droidlogic.mboxlauncher", "com.droidlogic.mboxlauncher.Launcher");
     static final String VOICE_COMPONENT = "com.e900v22f.suite/com.e900v22f.suite.VoiceKeyService";
 
@@ -73,6 +73,6 @@ public class BootReceiver extends BroadcastReceiver {
                 return true;
             } catch (RuntimeException ignored) { }
         }
-        return launch(c, GENTV) || launch(c, MBOX) || launch(c, new ComponentName(c, HomeActivity.class));
+        return launch(c, HALOTV) || launch(c, MBOX) || launch(c, new ComponentName(c, HomeActivity.class));
     }
 }

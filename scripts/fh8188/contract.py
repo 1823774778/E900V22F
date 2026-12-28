@@ -34,16 +34,30 @@ def verify_identity(system, build):
 
 def verify_voice(system, vendor):
     require(vendor.file(remote.CMCC_IDC) == remote.CMCC_MIC, 'missing CMCC microphone capability')
-    for package, name in ((remote.SUITE, 'e900-suite'), (remote.GENTV, 'gentv')):
-        root = ET.fromstring(system.file('/etc/permissions/privapp-permissions-' + name + '.xml'))
-        grant = root.find('privapp-permissions')
-        require(grant is not None and grant.get('package') == package, 'invalid microphone grant owner')
-        privileged = grant.find("permission[@name='android.permission.BLUETOOTH_PRIVILEGED']") is not None
-        require(privileged == (package == remote.SUITE), 'unexpected Bluetooth HID grant')
+    root = ET.fromstring(system.file('/etc/permissions/privapp-permissions-e900-suite.xml'))
+    grant = root.find('privapp-permissions')
+    require(grant is not None and grant.get('package') == remote.SUITE, 'invalid microphone grant owner')
+    require(grant.find("permission[@name='android.permission.BLUETOOTH_PRIVILEGED']") is not None,
+            'missing Bluetooth HID grant')
     decoder = system.file('/priv-app/E900V22FSuite/lib/arm/libe900voice.so')
     require(decoder[:5] == b'\x7fELF\x01' and decoder[18:20] == b'(\0' and
             b'Java_com_e900v22f_suite_RemoteDecoder_decode' in decoder, 'missing ARM remote receiver')
     return {'mic_idc': remote.CMCC_IDC, 'bluetooth_privileged': remote.SUITE, 'arm_receiver': True}
+
+
+def verify_home(system, vendor):
+    require(recovery.sha(system.file('/app/HaloTV/HaloTV.apk')) == remote.HALO_SHA256,
+            'unexpected HaloTV image content')
+    require(all(system.find(path) is None for path in ('/priv-app/HaloTV', '/priv-app/GenTV',
+            '/etc/permissions/privapp-permissions-gentv.xml')), 'unexpected privileged launcher')
+    for path, image in [('/build.prop', system)] + [('/' + name, vendor) for name in remote.STB_PROPS]:
+        rows = image.file(path).splitlines()
+        for key, value in remote.HOME_PROPS.items():
+            require([row for row in rows if row.partition(b'=')[0].strip() == key.encode()] ==
+                    [f'{key}={value}'.encode()], 'wrong launcher property: ' + path + ' ' + key)
+    require((remote.HALOTV + ';').encode() in system.file('/opt/etc/delayWhiteApps.txt').splitlines(),
+            'missing startup allowlist entry')
+    return remote.HALOTV + '/' + remote.HALO_ACTIVITY
 
 
 def kernel_requirements(config, matrix):
@@ -90,6 +104,7 @@ def verify(base, items, work, build):
         table = mount_table(vendor.file('/etc/fstab.amlogic'))
         require(('/dev/block/data', '/data', 'ext4') in table, 'unexpected uncrypt data mapping')
         voice = verify_voice(system, vendor)
+        home = verify_home(system, vendor)
         verify_identity(system, build)
         checks = kernel_requirements(config, system.file('/compatibility_matrix.xml'))
         require(checks == 188, 'unexpected ARM kernel requirement count')
@@ -104,6 +119,6 @@ def verify(base, items, work, build):
                      b'(allow priv_app cache_recovery_file (file (ioctl read write create',
                      b'(allow uncrypt app_data_file (file (ioctl read getattr lock map open)))'):
             require(rule in policy, 'missing OTA policy rule: ' + rule.decode())
-    return {'remote_voice': voice, 'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
+    return {'default_home': home, 'remote_voice': voice, 'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
             'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
             'readable_ota_identity': MARKER, 'identity_matches_build_prop': True}

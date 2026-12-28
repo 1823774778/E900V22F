@@ -3,7 +3,18 @@ import re
 import xml.etree.ElementTree as ET
 
 SUITE = 'com.e900v22f.suite'
-GENTV = 'com.gentv.tv'
+HALOTV = 'app.halotv.launcher'
+HALO_ACTIVITY = 'app.orchard.tv.MainActivity'
+HALO_SHA256 = 'e1baa73fef30c70a7551a0313d7edc3a6d59dc36efb864e8bfeaeb544aa2c4a8'
+HALO_CERT = 'ed28a19770dac5f926e7adf27224f05dd07d1a6dd54af89fc663bbcf102c41dd'
+HOME_PROPS = {
+    'sys.deflauncher.pkg': HALOTV,
+    'sys.deflauncher.cls': HALO_ACTIVITY,
+    'sys.deflaunchersetting.pkg': SUITE,
+    'sys.lunch.wait.enable': '1',
+    'sys.lunch.wait.pkg': HALOTV + ',' + SUITE,
+}
+STB_PROPS = ('default_stb.prop', 'default_stb_lc.prop', 'default_stb_lcs.prop')
 START = 'HomeDispatchActivity'
 VOICE = 'STEM_3'  # KEYCODE 267, supported by 8188 libinput and not reserved by Assistant policy.
 HBG = ('1d5a_c081', '1d5a_c082')

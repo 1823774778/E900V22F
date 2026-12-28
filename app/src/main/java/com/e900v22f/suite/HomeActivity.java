@@ -21,7 +21,7 @@ public final class HomeActivity extends TvPage {
         BootTrace.record(this, "home_created", "local HOME");
         line("E900V22F", 40, WHITE);
         status = line("", 17, AQUA);
-        if (SystemRoutes.available(this, BootReceiver.GENTV)) action("打开 GenTV", () -> desktop(BootReceiver.GENTV)).requestFocus();
+        if (SystemRoutes.available(this, BootReceiver.HALOTV)) action("打开 HaloTV", () -> desktop(BootReceiver.HALOTV)).requestFocus();
         action("电视设置", () -> open(SettingsActivity.class));
         action("离线语音助手", () -> open(VoiceAssistantActivity.class));
         if (SystemRoutes.available(this, BootReceiver.MBOX)) action("备用桌面  ·  Mbox", () -> desktop(BootReceiver.MBOX));

@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 
 /** Parse a complete utterance, never a partial transcript or an arbitrary substring. */
 final class VoiceCommand {
-    enum Action { HOME, GENTV, EXIT, SETTINGS, WIFI, BLUETOOTH, DISPLAY, SOUND, APPS, INFO,
+    enum Action { HOME, HALOTV, HALO_SETTINGS, EXIT, SETTINGS, WIFI, BLUETOOTH, DISPLAY, SOUND, APPS, INFO,
         RAISE, LOWER, MUTE, UNMUTE, LEVEL, OPEN, STORAGE, DATE, LOCATION, ACCESS,
         HOMES, PLAY, PAUSE, NEXT, PREVIOUS, DICTATE, UNKNOWN }
 
@@ -42,8 +42,11 @@ final class VoiceCommand {
             case "首页": case "主屏": case "主页": case "桌面": case "回到桌面": case "返回桌面":
             case "返回主页": case "打开桌面": case "回到主页": case "返回主屏":
                 return new VoiceCommand(Action.HOME);
-            case "打开gentv": case "进入gentv": case "启动gentv": case "打开电视桌面":
-                return new VoiceCommand(Action.GENTV);
+            case "打开halotv": case "进入halotv": case "启动halotv": case "打开电视桌面":
+            case "打开哈喽电视": case "打开哈啰电视": case "打开哈罗电视": case "打开光环桌面":
+                return new VoiceCommand(Action.HALOTV);
+            case "打开halotv设置": case "打开halotv桌面设置": case "打开电视桌面设置":
+            case "打开桌面设置": case "打开哈喽电视设置": return new VoiceCommand(Action.HALO_SETTINGS);
             case "听写": case "开始听写": case "混合听写": case "打开听写": case "语音输入":
                 return new VoiceCommand(Action.DICTATE);
             case "播放": case "继续播放": case "恢复播放": return new VoiceCommand(Action.PLAY);

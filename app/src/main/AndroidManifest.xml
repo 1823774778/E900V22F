@@ -44,6 +44,7 @@
             <intent-filter android:priority="999">
                 <action android:name="android.settings.SETTINGS"/>
                 <action android:name="android.settings.HOME_SETTINGS"/>
+                <action android:name="android.settings.DREAM_SETTINGS"/>
                 <action android:name="android.settings.WIRELESS_SETTINGS"/>
                 <action android:name="android.settings.INTERNAL_STORAGE_SETTINGS"/>
                 <action android:name="android.settings.MANAGE_ALL_APPLICATIONS_SETTINGS"/>

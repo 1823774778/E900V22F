@@ -22,18 +22,9 @@ SUITE_VERSION = re.search(r"versionName '([0-9.]+)'", GRADLE)[1]
 DEFAULT_BUILD = int(re.search(r"versionCode\s*=.*\?:\s*'(\d+)'", GRADLE)[1])
 SUITE_APK = f'E900V22FSuite-{SUITE_VERSION}-signed.apk'
 APK_CERT = '590f48560b220da12bc0ae0be0c4ea029e5fc524375239be329bf41745832153'
-GENTV_CERT = '6a8264ce6645cb5a2c9e9bea0413de9f9122f5db0a6c8cee238b2cb8031e6f5b'
 REMOVED = ['/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServiced.apk',
            '/app/SystemXiri_release-2.0.4', '/app/SettingBridge',
            '/app/SoftDetector_V6.1.0_20220905_37284_x087_encrypt.apk']
-PROPS = {
-    'sys.deflauncher.pkg': remote.GENTV,
-    'sys.deflauncher.cls': remote.GENTV + '.MainActivity',
-    'sys.deflaunchersetting.pkg': remote.SUITE,
-    'sys.lunch.wait.enable': '1',
-    'sys.lunch.wait.pkg': remote.GENTV + ',' + remote.SUITE,
-}
-STB_PROPS = ['default_stb.prop', 'default_stb_lc.prop', 'default_stb_lcs.prop']
 
 
 def properties(data, updates):
@@ -62,11 +53,12 @@ def check_settings(aapt, app):
                         b'/UpdateTransfer;', b'gh-proxy.com/')), 'updater code in settings APK')
 
 
-def check_apks(suite, gentv, tools, build):
-    for app, package, version in [(suite, remote.SUITE, SUITE_VERSION), (gentv, remote.GENTV, '3.7.37')]:
+def check_apks(suite, halotv, tools, build):
+    require(media.sha256(halotv) == remote.HALO_SHA256, 'not the pinned HaloTV Standard release')
+    for app, package, version in [(suite, remote.SUITE, SUITE_VERSION), (halotv, remote.HALOTV, '5.4')]:
         result = subprocess.check_output(['java', '-jar', tools / 'lib/apksigner.jar', 'verify', '--min-sdk-version',
                                           '28', '--print-certs', app], stderr=subprocess.STDOUT)
-        digest = APK_CERT if app == suite else GENTV_CERT
+        digest = APK_CERT if app == suite else remote.HALO_CERT
         require(digest.encode() in result and b'Signer #2' not in result, 'unexpected APK certificate')
         aapt = tools / ('aapt.exe' if os.name == 'nt' else 'aapt')
         details = subprocess.check_output([aapt, 'dump', 'badging', app])
@@ -75,6 +67,11 @@ def check_apks(suite, gentv, tools, build):
         require(b'application-debuggable' not in details, 'debug APK cannot ship')
         if app == suite:
             require(f"versionCode='{build}'".encode() in details, 'APK and firmware build numbers differ')
+        else:
+            tree = subprocess.check_output([aapt, 'dump', 'xmltree', app, 'AndroidManifest.xml'])
+            require(b"versionCode='443'" in details and remote.HALO_ACTIVITY.encode() in tree
+                    and b'android.intent.category.HOME"' in tree and b'app.orchard.tv.guard.ConfigReceiver' in tree,
+                    'HaloTV Standard HOME or configuration receiver is missing')
         with zipfile.ZipFile(app) as apk:
             require(apk.testzip() is None, 'damaged APK')
             if app == suite:
@@ -93,40 +90,43 @@ def check_apks(suite, gentv, tools, build):
         print(f'{package} {version}, APK signature and ABI checked')
 
 
-def install(tx, apk, name, permissions, package):
-    prefix = '/priv-app/' + name
+def install(tx, apk, name, package):
+    privileged = package == remote.SUITE
+    prefix = ('/priv-app/' if privileged else '/app/') + name
     tx.mkdir(prefix)
     tx.write(prefix + '/' + name + '.apk', apk)
-    tx.mkdir(prefix + '/lib')
-    tx.mkdir(prefix + '/lib/arm')
     with zipfile.ZipFile(apk) as z:
         libs = [key for key in z.namelist() if re.fullmatch(r'lib/armeabi-v7a/lib[\w.-]+\.so', key)]
-        require(libs, 'missing ARM libraries')
+        if privileged or any(k.startswith('lib/') and k.endswith('.so') for k in z.namelist()):
+            require(libs, 'missing ARM libraries')
+            tx.mkdir(prefix + '/lib')
+            tx.mkdir(prefix + '/lib/arm')
         for key in libs:
             data = z.read(key)
             require(data[:5] == b'\x7fELF\x01' and data[18:20] == b'(\0', 'not an ARM32 library')
             tx.write(prefix + '/lib/arm/' + Path(key).name, data)
+    if not privileged:
+        return
+    permissions = 'privapp-permissions-e900-suite.xml'
     xml = ROOT / 'rootfs' / permissions
     grant = ET.parse(xml).getroot().find('privapp-permissions')
     require(grant.get('package') == package, 'permission label mismatch')
-    expected = {'WRITE_SECURE_SETTINGS', 'PACKAGE_USAGE_STATS'}
-    if package == remote.SUITE:
-        expected.add('BLUETOOTH_PRIVILEGED')
+    expected = {'WRITE_SECURE_SETTINGS', 'PACKAGE_USAGE_STATS', 'BLUETOOTH_PRIVILEGED'}
     require({p.get('name') for p in grant.findall('permission')} == {'android.permission.'+p for p in expected},
             'unexpected privileged permissions')
     tx.write('/etc/permissions/' + permissions, xml)
 
 
-def system(work, suite, gentv, build, recovery_id):
+def system(work, suite, halotv, build, recovery_id):
     with Transaction(work / 'system.raw') as tx:
         for path in REMOVED:
             tx.remove(path)
-        install(tx, suite, 'E900V22FSuite', 'privapp-permissions-e900-suite.xml', remote.SUITE)
-        install(tx, gentv, 'GenTV', 'privapp-permissions-gentv.xml', remote.GENTV)
+        install(tx, suite, 'E900V22FSuite', remote.SUITE)
+        install(tx, halotv, 'HaloTV', remote.HALOTV)
         tx.edit('/opt/etc/starthome.xml', remote.start_home)
         tx.edit('/opt/etc/fhkeyfunction.xml', remote.key_policy)
         allow = tx.reader.file('/opt/etc/delayWhiteApps.txt').rstrip() + b'\n'
-        for name in [remote.SUITE, remote.GENTV]:
+        for name in [remote.SUITE, remote.HALOTV]:
             if (name + ';').encode() not in allow.splitlines():
                 allow += (name + ';\n').encode()
         tx.write('/opt/etc/delayWhiteApps.txt', allow)
@@ -141,16 +141,16 @@ def system(work, suite, gentv, build, recovery_id):
         require(('ro.build.fingerprint=' + recovery.FINGERPRINT).encode() in props.splitlines(), 'unexpected base')
         require(tx.reader.find('/bin/uncrypt') is not None and b'service setup-bcb ' in tx.reader.file('/etc/init/uncrypt.rc'),
                 'missing RecoverySystem service')
-        tx.edit('/build.prop', lambda data: properties(data, {**PROPS, 'ro.e900v22f.build': str(build),
+        tx.edit('/build.prop', lambda data: properties(data, {**remote.HOME_PROPS, 'ro.e900v22f.build': str(build),
                 'ro.expect.recovery_id': recovery_id, 'ro.e900v22f.recovery': recovery.RELEASE_SHA256,
-                'ro.e900v22f.suite': SUITE_VERSION, 'ro.e900v22f.desktop': 'gentv',
+                'ro.e900v22f.suite': SUITE_VERSION, 'ro.e900v22f.desktop': 'halotv',
                 'ro.e900v22f.settings': remote.SUITE, 'ro.e900v22f.channel': recovery.CHANNEL}))
 
 
 def vendor(work):
     with Transaction(work / 'vendor.raw') as tx:
-        for name in STB_PROPS:
-            tx.edit('/' + name, lambda data: properties(data, PROPS))
+        for name in remote.STB_PROPS:
+            tx.edit('/' + name, lambda data: properties(data, remote.HOME_PROPS))
         tx.edit('/etc/init/hw/init.amlogic.rc', remote.vendor_init)
         tx.edit('/etc/init/hw/init.amlogic.board.rc', remote.board_init)
         loader = tx.reader.file('/bin/remotecfg.sh')
@@ -186,7 +186,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base', type=Path, default=Path('work/base/dangbei-8188-s905l3s-l3sb.img'))
     parser.add_argument('--suite', type=Path, default=WORK / SUITE_APK)
-    parser.add_argument('--gentv', type=Path, default=Path('work/downloads/GenTV.apk'))
+    parser.add_argument('--halotv', type=Path, default=Path('work/downloads/HaloTV.apk'))
     parser.add_argument('--tools', type=Path, default=Path('work/tools/android/android-14'))
     parser.add_argument('--work', type=Path, default=WORK / 'firmware')
     parser.add_argument('--output', type=Path, default=ROOT / 'dist')
@@ -197,7 +197,7 @@ def main():
     work.mkdir(exist_ok=True, parents=True)
     output = args.output
     output.mkdir(exist_ok=True)
-    check_apks(args.suite, args.gentv, args.tools, args.build)
+    check_apks(args.suite, args.halotv, args.tools, args.build)
     header, items, original = media.extract(args.base, work)
     require(items[media.RECOVERY].size == recovery.SIZE, 'bad recovery partition size')
     parts = {media.DT: work / 'dt.img', media.SYSTEM: work / 'system.sparse', media.VENDOR: work / 'vendor.sparse'}
@@ -205,7 +205,7 @@ def main():
     print('AZ201 2G LED wiring updated, all other boards byte-identical')
     parts[media.RECOVERY] = work / 'recovery.img'
     recovery_id, recovery_sha = recovery.build(args.base, items, parts[media.RECOVERY])
-    system(work, args.suite, args.gentv, args.build, recovery_id)
+    system(work, args.suite, args.halotv, args.build, recovery_id)
     vendor(work)
     handoff = contract.verify(args.base, items, work, args.build)
     print('Verified remote mic profile, Suite Bluetooth grant, ARM decoder and platform image checks')
@@ -216,12 +216,12 @@ def main():
     report = media.verify(args.base, candidate, items, parts, work)
     panel.verify(original, parts[media.DT].read_bytes())
     report.update(build=args.build, channel=recovery.CHANNEL, recovery_sha256=recovery_sha,
-                  base_sha256=media.BASE_SHA256, gentv_sha256=media.sha256(args.gentv), suite_sha256=media.sha256(args.suite),
+                  base_sha256=media.BASE_SHA256, halotv_sha256=media.sha256(args.halotv), suite_sha256=media.sha256(args.suite),
                   panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
                   remote_layouts=remote.VOICE_SCANS, image_checks=handoff, online_ota=False, hardware_tested=False)
     candidate.replace(output / USB)
-    for src, dest in [(args.suite, 'E900V22FSuite.apk'), (args.gentv, 'GenTV.apk')]:
+    for src, dest in [(args.suite, 'E900V22FSuite.apk'), (args.halotv, 'HaloTV.apk')]:
         if src.resolve() != (output / dest).resolve():
             shutil.copyfile(src, output / dest)
     (output / 'boot-contract.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf8')

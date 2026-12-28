@@ -49,7 +49,12 @@ final class VoiceCommandTest {
         expect("继续播放", PLAY, "");
         expect("下一集", NEXT, "");
         expect("上一首", PREVIOUS, "");
-        expect("打开电视桌面", GENTV, "");
+        expect("打开电视桌面", HALOTV, "");
+        expect("帮我打开 Halo TV", HALOTV, "");
+        expect("打开哈喽电视", HALOTV, "");
+        expect("打开桌面设置", HALO_SETTINGS, "");
+        expect("打开 HaloTV 桌面设置", HALO_SETTINGS, "");
+        expect("不要打开 HaloTV", UNKNOWN, "");
         expect("你好，帮我返回首页", HOME, "");
         for (String text : new String[]{"音量调到一百零五", "音量101%", "打开重启", "安装某应用",
                 "打开固件更新然后重启", "打开恢复出厂设置", "不要静音", "", "  ", null,

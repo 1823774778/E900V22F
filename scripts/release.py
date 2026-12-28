@@ -12,7 +12,8 @@ from fh8188.panel import require
 ROOT = Path(__file__).resolve().parents[1]
 REPO = '1823774778/E900V22F'
 USB = 'E900V22F-Suite-USB.img'
-ASSETS = {USB, 'GenTV.apk', 'E900V22FSuite.apk', 'boot-contract.json', 'CHANGELOG.md', 'GenTV-Licenses.zip'}
+ASSETS = {USB, 'HaloTV.apk', 'E900V22FSuite.apk', 'boot-contract.json', 'CHANGELOG.md', 'HaloTV-Licenses.zip'}
+LICENSES = ('LICENSE', 'LICENSE-HaloTV.md', 'LICENSE-SCOPE.md', 'LICENSE-MIT.txt', 'NOTICE.md', 'FONT-LICENSE-OFL.txt')
 
 
 def changelog():
@@ -29,10 +30,12 @@ def verify(dist, number, commit):
     report = json.loads((dist/'boot-contract.json').read_text(encoding='utf8'))
     expected = dict(build=number, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
                     recovery_sha256=recovery.RELEASE_SHA256, sha256=media.sha256(dist/USB),
-                    suite_sha256=media.sha256(dist/'E900V22FSuite.apk'), gentv_sha256=media.sha256(dist/'GenTV.apk'))
+                    suite_sha256=media.sha256(dist/'E900V22FSuite.apk'), halotv_sha256=media.sha256(dist/'HaloTV.apk'))
+    require(expected['halotv_sha256'] == remote.HALO_SHA256, 'unexpected launcher hash')
     require(all(report.get(k) == v for k, v in expected.items()), 'mismatched USB, apps or report')
     require(report.get('online_ota') is False, 'online installation must be disabled')
     checks = report.get('image_checks', {})
+    require(checks.get('default_home') == remote.HALOTV + '/' + remote.HALO_ACTIVITY, 'unexpected default home')
     voice = checks.get('remote_voice', {})
     require(voice.get('mic_idc') == remote.CMCC_IDC and voice.get('bluetooth_privileged') == remote.SUITE
             and voice.get('arm_receiver') is True, 'missing remote microphone image checks')
@@ -40,14 +43,16 @@ def verify(dist, number, commit):
             'missing readable firmware identity check')
 
 
-def publish(dist, number, commit, notes_path, gentv):
+def publish(dist, number, commit, notes_path, halotv):
     version, notes = changelog()
     verify(dist, number, commit)
     (dist/'CHANGELOG.md').write_bytes((ROOT/'CHANGELOG.md').read_bytes())
-    with zipfile.ZipFile(dist/'GenTV-Licenses.zip', 'w') as docs:
-        for name in ['LICENSE', 'licenses/Outfit-OFL.txt', 'licenses/Apache-2.0.txt', 'licenses/TV-NOTICE.txt',
-                     'licenses/aerial-tv-MIT.txt', 'licenses/ChinaGeoJson-MIT.txt']:
-            docs.writestr(zipfile.ZipInfo(name), (gentv/name).read_bytes())
+    with zipfile.ZipFile(dist/'HaloTV-Licenses.zip', 'w') as docs, zipfile.ZipFile(dist/'HaloTV.apk') as apk:
+        for name in LICENSES:
+            docs.writestr(zipfile.ZipInfo(name), (halotv/name).read_bytes())
+        for name in sorted(apk.namelist()):
+            if name.startswith('assets/licenses/') and not name.endswith('/') and '..' not in Path(name).parts:
+                docs.writestr(zipfile.ZipInfo(name), apk.read(name))
     sums = dist/'SHA256SUMS.txt'
     require({p.name for p in dist.iterdir() if p != sums} == ASSETS, 'unexpected release files')
     sums.write_bytes(''.join(f'{media.sha256(dist/name)}  {name}\n' for name in sorted(ASSETS)).encode('ascii'))
@@ -59,7 +64,8 @@ def publish(dist, number, commit, notes_path, gentv):
 
 ### 如何安装
 
-- 已在使用本项目固件的盒子，可先覆盖安装同签名的 `E900V22FSuite.apk`，验证点按、学习和系统麦克风。遇到签名冲突请停止，不要卸载系统应用。
+- 默认桌面为 [HaloTV 5.4 标准版](https://github.com/Null9797/halo-tv/releases/tag/v5.4-halo)，保留官方原包与签名，仅供个人家庭非商业使用。本固件由 E900V22F 项目维护。
+- 已使用本项目固件的盒子可先安装 `HaloTV.apk`，再覆盖安装 `E900V22FSuite.apk`，在「设置 → 桌面与屏保 → 默认桌面」选择 HaloTV。遇到签名冲突请停止，不要卸载系统应用。
 - 旧固件单装 APK 无法增加系统蓝牙授权。若「设置 → 语音助手 → 音频输入」显示「蓝牙直连未授权」，遥控器直连收音需要新固件和匹配的语音协议。
 - `{USB}` 仅供匹配的 S905L3S / S905L3SB、GXLX3 AZ201 2G 板测试。线刷可能清空数据，请核对板号、备份并准备对应恢复方案。没有完成实体盒子冷启动、蓝牙语音和断电恢复验证。
 - 用 `SHA256SUMS.txt` 核对所下载附件。查看[故障说明和恢复注意事项](https://github.com/{REPO}/blob/{commit}/README.md)。
@@ -76,6 +82,6 @@ if __name__ == '__main__':
     parser.add_argument('--build', type=int, required=True)
     parser.add_argument('--commit', required=True)
     parser.add_argument('--notes', type=Path, required=True)
-    parser.add_argument('--gentv', type=Path, default=Path('gentv'))
+    parser.add_argument('--halotv', type=Path, default=Path('work/halotv'))
     args = parser.parse_args()
-    publish(args.dist, args.build, args.commit, args.notes, args.gentv)
+    publish(args.dist, args.build, args.commit, args.notes, args.halotv)

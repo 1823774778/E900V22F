@@ -12,7 +12,7 @@ from fh8188.remote import ir_loader
 class TraceTests(unittest.TestCase):
     def test_missing_is_not_failure(self):
         self.assertEqual(summarize(['no serial output'])['events'], {})
-        result = summarize(['E900Boot: Requested HOME com.gentv.tv/.MainActivity'])
+        result = summarize(['E900Boot: Requested HOME app.halotv.launcher/app.orchard.tv.MainActivity'])
         self.assertEqual(list(result['events']), ['home_request'])
 
     def test_boot_stages_are_distinct_and_redacted(self):

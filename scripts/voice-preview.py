@@ -116,25 +116,28 @@ def run(hid):
     screenshot('voice-button')
     shell('input', 'keyevent', 'BACK')
     wait_for(lambda: 'capture closed' in logs(), 'back did not release microphone')
-    adb('logcat', '-c')
+    # Clearing logcat may leave earlier buffers visible. Count events in this session instead.
+    before = logs()
+    assert focused('VoiceAssistantActivity'), 'back must keep the assistant in the foreground'
     press(hid, 1, 0x3e)
-    wait_for(lambda: 'capture source=' in logs(), 'foreground mic key did not restart capture')
-    assert 'remote_key' not in logs(), 'global service should delegate to the foreground assistant'
+    wait_for(lambda: logs().count('capture source=') > before.count('capture source='),
+             'foreground mic key did not restart capture')
+    assert logs().count('remote_key') == before.count('remote_key'), 'global service should delegate to the foreground assistant'
     shell('input', 'keyevent', 'BACK')
-    wait_for(lambda: 'capture closed' in logs(), 'foreground mic was not released')
+    wait_for(lambda: logs().count('capture closed') > before.count('capture closed'), 'foreground mic was not released')
     shell('input', 'keyevent', 'BACK')
     wait_for(lambda: not focused('VoiceAssistantActivity'), 'assistant did not finish')
-    adb('logcat', '-c')
+    manual = logs()
     # An external intent must never stand in for a physical button press.
     shell('am', 'start', '-W', '-a', 'android.intent.action.VOICE_ASSIST', '-n', PACKAGE + '/.VoiceEntryActivity',
           '--ez', PACKAGE + '.AUTO_START', 'true')
     wait_for(lambda: focused('VoiceAssistantActivity'), 'missing manual assistant screen')
     time.sleep(.65)
-    assert 'capture source=' not in logs(), 'untrusted intent started recording'
+    assert logs().count('capture source=') == manual.count('capture source='), 'untrusted intent started recording'
     shell('input', 'keyevent', 'DPAD_CENTER')
-    wait_for(lambda: 'capture source=' in logs(), 'manual record did not open microphone')
+    wait_for(lambda: logs().count('capture source=') > manual.count('capture source='), 'manual record did not open microphone')
     shell('input', 'keyevent', 'HOME')
-    wait_for(lambda: 'capture closed' in logs(), 'background session left microphone open')
+    wait_for(lambda: logs().count('capture closed') > manual.count('capture closed'), 'background session left microphone open')
     assert PACKAGE not in adb('logcat', '-d', '-b', 'crash')
     print('Passed real HID dispatch, keyboard isolation, single-tap wake, manual capture, trusted start and background cleanup')
 

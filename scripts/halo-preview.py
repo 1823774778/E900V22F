@@ -1,0 +1,103 @@
+"""Exercise the unmodified launcher with Suite on the disposable Android 9 AVD."""
+from pathlib import Path
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+SUITE = 'com.e900v22f.suite'
+HALO = 'app.halotv.launcher'
+HOME = HALO + '/app.orchard.tv.MainActivity'
+OUT = Path('work/screens')
+
+
+def adb(*args):
+    return subprocess.check_output(['adb', *args], text=True, timeout=60).strip()
+
+
+def shell(*args):
+    return adb('shell', *args)
+
+
+def focus(component):
+    for _ in range(40):
+        current = [s for s in shell('dumpsys', 'window', 'windows').splitlines() if 'mCurrentFocus=' in s]
+        if any(component in line for line in current):
+            return
+        time.sleep(.3)
+    raise AssertionError((component, current))
+
+
+def shot(name, *labels):
+    time.sleep(.8)
+    image = subprocess.check_output(['adb', 'exec-out', 'screencap', '-p'], timeout=15)
+    assert image.startswith(b'\x89PNG') and len(image) > 10000, (name, len(image))
+    (OUT / (name + '.png')).write_bytes(image)
+    if labels:
+        focus(SUITE)
+        for _ in range(3):
+            if 'dumped to' in shell('uiautomator', 'dump', '/sdcard/halo.xml'):
+                break
+        else:
+            raise AssertionError('missing hierarchy ' + name)
+        data = adb('exec-out', 'cat', '/sdcard/halo.xml')
+        (OUT / (name + '.xml')).write_text(data, encoding='utf8')
+        shown = [n.get('text', '') for n in ET.fromstring(data).iter('node')]
+        assert all(any(label in text for text in shown) for label in labels), (name, labels, shown)
+
+
+def settings(action, *args):
+    shell('am', 'start', '-W', '-a', action, '-n', SUITE + '/.SettingsActivity', *args)
+    focus(SUITE)
+
+
+def wallpaper():
+    return shell('am', 'broadcast', '-a', 'app.orchard.tv.CONFIG', '-n', HALO + '/app.orchard.tv.guard.ConfigReceiver',
+                 '--es', 'wallpaper', "''")
+
+
+def run():
+    assert shell('getprop', 'ro.kernel.qemu') == '1' and shell('getprop', 'ro.build.version.sdk') == '28'
+    shell('wm', 'size', '1280x720')
+    print(adb('install', '-r', 'work/halotv/HaloTV.apk'))
+    shell('cmd', 'package', 'set-home-activity', HOME)
+    assert HOME in shell('cmd', 'package', 'resolve-activity', '--brief', '-a', 'android.intent.action.MAIN',
+                         '-c', 'android.intent.category.HOME')
+    shell('input', 'keyevent', 'HOME')
+    focus(HOME)
+    time.sleep(4)
+    shot('halo-home')
+    focus(HOME)
+    shell('input', 'keyevent', 'SETTINGS')
+    focus(SUITE)
+    shot('halo-settings', '网络连接', '桌面与屏保')
+    settings('android.settings.HOME_SETTINGS')
+    shot('halo-default', '默认桌面', '当前默认', HALO)
+    shell('input', 'keyevent', 'BACK')
+    shot('halo-desktop', 'HaloTV 桌面设置', '打开 HaloTV', 'HaloTV 应用详情')
+    shell('input', 'keyevent', 'DPAD_DOWN', 'DPAD_CENTER')
+    shot('halo-options', '桌面布局', '内置壁纸', '时钟样式', '桌面动效')
+    shell('input', 'keyevent', 'DPAD_CENTER', 'DPAD_CENTER')
+    shot('halo-columns', '每行 4 个', '每行 6 个', '每行 8 个')
+    shell('input', 'keyevent', 'DPAD_CENTER', 'BACK', 'BACK', 'DPAD_DOWN', 'DPAD_CENTER')
+    shot('halo-wallpapers', '山海一日', '黑胶唱片')
+    before = wallpaper()
+    assert 'wallpaper_before=' in before and 'wallpaper_before=land:sea ' not in before, before
+    shell('input', 'keyevent', 'DPAD_DOWN', 'DPAD_CENTER')
+    time.sleep(1)
+    after = wallpaper()
+    assert 'wallpaper_before=land:sea ' in after, after
+    shell('am', 'start', '-W', '-n', SUITE + '/.HomeDispatchActivity')
+    focus(HOME)
+    time.sleep(2)
+    shot('halo-sea')
+    settings('android.settings.APPLICATION_DETAILS_SETTINGS', '-d', 'package:' + HALO)
+    shot('halo-details', HALO, 'HaloTV 桌面设置', '权限明细')
+    shell('input', 'keyevent', 'HOME')
+    focus(HOME)
+    crash = adb('logcat', '-b', 'crash', '-d')
+    assert HALO not in crash and SUITE not in crash, crash[-2000:]
+    print('Passed HaloTV Standard HOME, settings key, default picker, layout, wallpaper readback and application details')
+
+
+if __name__ == '__main__':
+    run()

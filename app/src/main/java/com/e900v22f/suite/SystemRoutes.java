@@ -20,7 +20,6 @@ import java.util.List;
 
 /** Resolve the actual handler before advertising or starting an OEM settings route. */
 final class SystemRoutes {
-    static final String GENTV_SETTINGS = "com.gentv.tv.action.LAUNCHER_SETTINGS";
     static final String NOTIFICATION = "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS";
     static final String DREAM = "android.settings.DREAM_SETTINGS";
     static final String ETHERNET = "android.settings.ETHERNET_SETTINGS";
@@ -123,8 +122,7 @@ final class SystemRoutes {
         publishHome(c, target);
     }
 
-    // The 8188 HOME resolver points to FHStartHome. Publish the actual downstream
-    // choice so GenTV can display the same selection as the firmware dispatcher.
+    // The 8188 resolver points to FHStartHome. Report the actual downstream HOME.
     static void publishHome(Context c, ComponentName chosen) {
         if (!secure(c) || !system(c.getApplicationInfo()) || !vendorHome(c)) return;
         try {
@@ -143,8 +141,8 @@ final class SystemRoutes {
                 String saved = c.getSharedPreferences("home", Context.MODE_PRIVATE).getString("selected", "");
                 ComponentName chosen = ComponentName.unflattenFromString(saved);
                 if (options.contains(chosen)) return chosen;
+                if (options.contains(BootReceiver.HALOTV)) return BootReceiver.HALOTV;
                 if (options.contains(current)) return current;
-                if (options.contains(BootReceiver.GENTV)) return BootReceiver.GENTV;
                 if (!options.isEmpty()) return options.get(0);
             }
             if (options.contains(current)) return current;
