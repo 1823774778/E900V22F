@@ -1,0 +1,21 @@
+name: Review pinned 8188 input and microphone configuration
+on:
+  push:
+    branches: [codex/voice-8188]
+permissions:
+  contents: read
+jobs:
+  audio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read board input and audio policy from the pinned baseline
+        run: |
+          curl -fsSL --retry 4 --retry-all-errors --proto '=https' -o base.img https://github.com/1823774778/E900V22F/releases/download/base-fh8188/E900V22F-fh8188-base.img
+          python scripts/inspect_voice.py
