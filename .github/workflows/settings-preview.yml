@@ -34,7 +34,11 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           "$sdk/sdkmanager" 'platform-tools' 'platforms;android-34' 'build-tools;34.0.0' 'emulator' "$image" < <(yes)
-          echo no | "$sdk/avdmanager" create avd -n tv -k "$image" --force
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd -n tv -k "$image" -p "$ANDROID_AVD_HOME/tv.avd" --force
+          test -f "$ANDROID_AVD_HOME/tv.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx tv
           sudo chown "$(id -un)" /dev/kvm
           adb start-server
           nohup "$ANDROID_HOME/emulator/emulator" -avd tv -skin 1280x720 -no-window -no-boot-anim -no-audio \
