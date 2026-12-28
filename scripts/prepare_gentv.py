@@ -25,6 +25,28 @@ def prepare(launcher, destination):
 
     edit('SystemSettings', '!isUsableSettingsActivity(info.name) || !info.enabled',
          '!isUsableSettingsActivity(info.name) || !SuiteFirmware.enabled(context, info)')
+    # Use the same installed system app for the launcher shortcut and the icon.
+    # Keep existing vendor resolution when the Suite isn't installed or enabled.
+    edit('SystemSettings', '        if (DeviceNativeRoutes.openSettings(context, action, tracked)',
+         '''        if (Settings.ACTION_SETTINGS.equals(action)
+                && trySystemActivity(context, SuiteFirmware.settings(), tracked)) return;
+        if (DeviceNativeRoutes.openSettings(context, action, tracked)''')
+    edit('QuickSettingsActivity', '''        glyph.setImageResource(iconRes);
+        CompatApi.imageTint(glyph, ColorStateList.valueOf(INK_LIGHT));
+        card.addView(glyph, new LinearLayout.LayoutParams(dp(18), dp(18)));''',
+         '''        boolean branded = labelRes == R.string.tv_settings && SuiteFirmware.settingsIcon(glyph);
+        if (!branded) {
+            glyph.setImageResource(iconRes);
+            CompatApi.imageTint(glyph, ColorStateList.valueOf(INK_LIGHT));
+        }
+        int glyphSize = dp(branded ? 22 : 18);
+        card.addView(glyph, new LinearLayout.LayoutParams(glyphSize, glyphSize));''')
+    edit('QuickSettingsActivity', '''            CompatApi.imageTint(glyph, ColorStateList.valueOf(focused ? INK_DARK : INK_LIGHT));
+            title.setTextColor(focused ? INK_DARK : INK_LIGHT);
+            animateScale(view, focused ? 1.028f : 1f);''',
+         '''            if (!branded) CompatApi.imageTint(glyph, ColorStateList.valueOf(focused ? INK_DARK : INK_LIGHT));
+            title.setTextColor(focused ? INK_DARK : INK_LIGHT);
+            animateScale(view, focused ? 1.028f : 1f);''')
     # There is no reliable in-place recovery install on this board. Remove the
     # launcher entry points even if an older Suite is still installed in /data.
     # Do not change cloud content or the independent extension store.

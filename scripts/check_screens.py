@@ -9,8 +9,10 @@ import xml.etree.ElementTree as ET
 
 def check(root):
     trees = {}
+    bounds = {}
     for file in sorted(root.glob('*.xml')):
         tree = ET.parse(file)
+        bounds[file.stem] = tree.find('node').get('bounds')
         labels = [node.get(key) for node in tree.iter('node') for key in ('text', 'content-desc') if node.get(key)]
         texts = '\n'.join(labels)
         assert not any(term in texts for term in ('系统更新', '检查更新', '固件升级', '重启安装')), file
@@ -26,12 +28,19 @@ def check(root):
         views = [v.get('content-desc', '') for v in tree.iter('node') if v.get('focused') == 'true']
         assert any(v.startswith(title) for v in views), (screen, title, views)
 
-    for screen in ('home', 'home-1920x1080', 'home-960x540'):
-        has(screen, '网络连接', '显示与声音', '应用管理', '语音助手', '桌面与屏保', '遥控与蓝牙', '系统与权限', '关于设备')
-        focused(screen, '网络连接')
-        png = (root/(screen + '.png')).read_bytes()
-        size = struct.unpack_from('>II', png, 16)
-        assert size == {'home': (1280, 720), 'home-1920x1080': (1920, 1080), 'home-960x540': (960, 540)}[screen], (screen, size)
+    # On Android 9, wm size changes the logical window, while screencap
+    # continues to capture the emulator's 1280x720 physical framebuffer.
+    for width, height in ((1280, 720), (1920, 1080), (960, 540)):
+        suffix = '' if width == 1280 else f'-{width}x{height}'
+        for screen in ('home' + suffix, 'system' + suffix):
+            assert bounds[screen] == f'[0,0][{width},{height}]', (screen, bounds[screen])
+            png = (root/(screen + '.png')).read_bytes()
+            assert png.startswith(b'\x89PNG\r\n\x1a\n'), screen
+            size = struct.unpack_from('>II', png, 16)
+            assert size in ((1280, 720), (width, height)), (screen, size)
+        has('home' + suffix, '网络连接', '显示与声音', '应用管理', '语音助手', '桌面与屏保', '遥控与蓝牙', '系统与权限', '关于设备')
+        focused('home' + suffix, '网络连接')
+        has('system' + suffix, '系统与权限', '存储与内存', '位置信息')
     focused('return', '显示与声音')
     has('sound', '媒体音量', '显示与声音')
     has('volume', '保存音量')
@@ -52,8 +61,6 @@ def check(root):
     has('storage', '内部存储', '运行内存')
     has('remote', '按键测试')
     has('launcher', '默认桌面')
-    for screen in ('system', 'system-960x540', 'system-1920x1080'):
-        has(screen, '系统与权限', '存储与内存', '位置信息')
     has('about', '设备型号', '固件版本')
     has('scrolled', '许可与隐私')
     has('location-prompt', '开启位置信息', '取消')

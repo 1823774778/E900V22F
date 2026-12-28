@@ -7,10 +7,26 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.ComponentInfo;
 import android.content.pm.PackageManager;
 import android.provider.Settings;
+import android.widget.ImageView;
 
 /** Bridge only to actual 8188 system activities. No privileged operations in the launcher. */
 final class SuiteFirmware {
+    private static final String SUITE = "com.e900v22f.suite";
     private SuiteFirmware() { }
+
+    static Intent settings() {
+        return new Intent(Settings.ACTION_SETTINGS).setPackage(SUITE);
+    }
+
+    static boolean settingsIcon(ImageView view) {
+        Context context = view.getContext();
+        ActivityInfo activity = SystemSettings.systemActivity(context, settings());
+        if (activity == null) return false;
+        try {
+            view.setImageDrawable(context.getPackageManager().getApplicationIcon(activity.applicationInfo));
+            return true;
+        } catch (RuntimeException unavailable) { return false; }
+    }
 
     // The device enables supported settings aliases at runtime. Android 9
     // may still report their manifest default in ComponentInfo.enabled.
