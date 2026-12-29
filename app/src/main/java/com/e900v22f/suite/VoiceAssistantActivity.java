@@ -26,7 +26,8 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
     public static final String EXTRA_AUTO_START = "com.e900v22f.suite.AUTO_START";
     private static final int MIC_PERMISSION = 41;
     static boolean visible;
-    private VoiceStage stage;
+    private VoiceSurface stage;
+    boolean compact() { return false; }
     private VoiceInput input;
     private final Dictation draft = new Dictation();
     private final ExecutorService apps = Executors.newSingleThreadExecutor();
@@ -42,11 +43,18 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().setStatusBarColor(VoiceStage.BG);
-        getWindow().setNavigationBarColor(VoiceStage.BG);
         input = new VoiceInput(this, this);
-        stage = new VoiceStage(this);
-        setContentView(stage);
+        if (compact()) {
+            VoiceOrb orb = new VoiceOrb(this);
+            stage = orb;
+            orb.attach();
+        } else {
+            getWindow().setStatusBarColor(VoiceStage.BG);
+            getWindow().setNavigationBarColor(VoiceStage.BG);
+            VoiceStage full = new VoiceStage(this);
+            stage = full;
+            setContentView(full);
+        }
         select(dictationOnly() ? Mode.MIXED : Mode.CONTROL);
         readLaunch(getIntent());
         if (state != null) autoStartPending = false;
@@ -167,6 +175,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         grantedOnReturn = autoStartPending = false;
         if (active) cancel();
         input.release();
+        if (compact() && !asking && !grantedOnReturn && !isFinishing()) finish();
         super.onPause();
     }
 
@@ -185,6 +194,11 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
     }
 
     @Override public void onBackPressed() {
+        if (compact()) {
+            if (active) stop();
+            finish();
+            return;
+        }
         if (active) cancel();
         else if (panel) closePanel();
         else finish();
@@ -212,7 +226,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         stop();
         if (!resumed || isFinishing()) return;
         if (result.text.isEmpty()) {
-            if (mode == Mode.CONTROL) stage.show("没有听清", "靠近麦克风再试一次，或选择右侧指令", true);
+            if (mode == Mode.CONTROL) stage.show("没有听清", "靠近麦克风再试一次", true);
             else stage.draft(draft, "没有听清，请分段再说一次。本段未追加", true);
         } else if (mode == Mode.CONTROL) {
             if (result.interrupted && VoiceCommand.parse(result.text).action != VoiceCommand.Action.UNKNOWN) {
@@ -273,7 +287,10 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         VoiceCommand command = VoiceCommand.parse(phrase);
         try {
             switch (command.action) {
-                case DICTATE: select(Mode.MIXED); return;
+                case DICTATE:
+                    if (compact()) launch(new Intent(this, VoiceAssistantActivity.class).putExtra("dictate", true));
+                    else select(Mode.MIXED);
+                    return;
                 case STORAGE: settings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS); return;
                 case DATE: settings(Settings.ACTION_DATE_SETTINGS); return;
                 case LOCATION: settings(Settings.ACTION_LOCATION_SOURCE_SETTINGS); return;
@@ -307,11 +324,11 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
                 case UNKNOWN:
                     if (VoiceText.retryAudio(phrase) && VoiceCommand.parse(result.alternative).action == VoiceCommand.Action.UNMUTE) {
                         panel = true;
-                        stage.show(phrase, "没有自动执行，请确认右侧候选", true);
+                        stage.show(phrase, "没有自动执行，请确认候选", true);
                         stage.suggestions("你想说的是", Collections.singletonList(result.alternative), i -> {
                             closePanel(); example(result.alternative);
                         });
-                    } else stage.show(phrase, "没有执行。试试右侧指令，或切换听写", true);
+                    } else stage.show(phrase, "未识别为指令，请重新说话", true);
                     return;
                 default: volume(command, phrase);
             }

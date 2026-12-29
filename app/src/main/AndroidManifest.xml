@@ -102,6 +102,10 @@
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity>
+        <activity android:name=".VoiceOrbActivity" android:exported="false"
+            android:theme="@style/VoiceOrbTheme" android:taskAffinity="com.e900v22f.suite.orb"
+            android:launchMode="singleTask" android:excludeFromRecents="true"
+            android:configChanges="keyboard|keyboardHidden|navigation"/>
         <activity android:name=".VoiceAssistantActivity" android:exported="false"
             android:launchMode="singleTask" android:excludeFromRecents="true"
             android:configChanges="keyboard|keyboardHidden|navigation"

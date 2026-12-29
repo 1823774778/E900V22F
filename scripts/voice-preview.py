@@ -110,23 +110,32 @@ def run(hid):
     time.sleep(.45)
     assert focused('com.android.settings/') and 'remote_key' not in logs(), logs()
     press(hid, 1, 0x3e)
-    wait_for(lambda: focused('VoiceAssistantActivity'), 'single press did not open assistant')
+    wait_for(lambda: focused('VoiceOrbActivity'), 'single press did not open compact assistant')
     wait_for(lambda: 'capture source=' in logs(), 'no capture attempt after releasing the mic button')
     assert logs().count('remote_key  KEYCODE_F5/63') == 1, logs()
     screenshot('voice-button')
+    windows = shell('dumpsys', 'window', 'windows')
+    lines = windows.splitlines()
+    index = next(i for i, line in enumerate(lines) if 'Window #' in line and 'VoiceOrbActivity' in line)
+    print('Orb window:', '\n'.join(lines[index:index+40]))
+    import re
+    frame = re.search(r'mFrame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', '\n'.join(lines[index:index+40]))
+    assert frame, 'missing orb bounds'
+    left, top, right, bottom = map(int, frame.groups())
+    assert 0 < left < 160 and top > 360 and right < 960 and bottom <= 720 and bottom-top < 180, frame.groups()
     shell('input', 'keyevent', 'BACK')
     wait_for(lambda: 'capture closed' in logs(), 'back did not release microphone')
+    wait_for(lambda: focused('com.android.settings/'), 'back did not restore underlying app')
     # Clearing logcat may leave earlier buffers visible. Count events in this session instead.
     before = logs()
-    assert focused('VoiceAssistantActivity'), 'back must keep the assistant in the foreground'
     press(hid, 1, 0x3e)
+    wait_for(lambda: focused('VoiceOrbActivity'), 'second press did not reopen orb')
     wait_for(lambda: logs().count('capture source=') > before.count('capture source='),
              'foreground mic key did not restart capture')
-    assert logs().count('remote_key') == before.count('remote_key'), 'global service should delegate to the foreground assistant'
+    assert logs().count('remote_key') == before.count('remote_key') + 1, 'duplicate wake-up'
     shell('input', 'keyevent', 'BACK')
     wait_for(lambda: logs().count('capture closed') > before.count('capture closed'), 'foreground mic was not released')
-    shell('input', 'keyevent', 'BACK')
-    wait_for(lambda: not focused('VoiceAssistantActivity'), 'assistant did not finish')
+    wait_for(lambda: focused('com.android.settings/'), 'orb did not finish')
     manual = logs()
     # An external intent must never stand in for a physical button press.
     shell('am', 'start', '-W', '-a', 'android.intent.action.VOICE_ASSIST', '-n', PACKAGE + '/.VoiceEntryActivity',

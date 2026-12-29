@@ -41,7 +41,13 @@ final class VoiceInput {
     private final Listener listener;
     private volatile int generation;
     private Session current;
-    private Model chinese, spelling;
+    // Only DECODER opens or closes native models. The idle timer retains no activity or audio.
+    private static Model chinese, spelling;
+    private static final Handler TIMER = new Handler(Looper.getMainLooper());
+    private static final Runnable EVICT = () -> DECODER.execute(() -> {
+        if (chinese != null) { chinese.close(); chinese = null; }
+        if (spelling != null) { spelling.close(); spelling = null; }
+    });
 
     VoiceInput(Context context, Listener listener) {
         this.context = context.getApplicationContext();
@@ -92,6 +98,7 @@ final class VoiceInput {
 
     void start(Mode mode) {
         cancel();
+        TIMER.removeCallbacks(EVICT);
         Session session = new Session(mode);
         current = session;
         AUDIO.execute(() -> record(session));
@@ -108,10 +115,8 @@ final class VoiceInput {
 
     void release() {
         cancel();
-        DECODER.execute(() -> {
-            if (chinese != null) { chinese.close(); chinese = null; }
-            if (spelling != null) { spelling.close(); spelling = null; }
-        });
+        TIMER.removeCallbacks(EVICT);
+        TIMER.postDelayed(EVICT, 60000);
     }
 
     private void post(int id, Runnable action) {
@@ -145,7 +150,8 @@ final class VoiceInput {
         if (generation != s.id) throw new InterruptedException();
         try (Recognizer recognizer = grammar == null ? new Recognizer(model, RATE) : new Recognizer(model, RATE, grammar)) {
             recognizer.setWords(true);
-            short[] chunk = new short[RATE / 5];
+            short[] chunk = new short[live ? RATE / 10 : RATE / 5];
+            String previous = "";
             int offset = 0;
             while (generation == s.id) {
                 int n = s.available(offset, chunk.length);
@@ -154,8 +160,10 @@ final class VoiceInput {
                 offset += n;
                 // Keep all words through short pauses between letters. Capture controls the end.
                 recognizer.acceptWaveForm(chunk, n);
-                if (live && !s.closed) {
+                if (live && !s.closed && s.size - offset < chunk.length) {
                     String raw = new JSONObject(recognizer.getPartialResult()).optString("partial");
+                    if (raw.equals(previous)) continue;
+                    previous = raw;
                     String partial = VoiceText.format(s.mode, raw);
                     if (!partial.isEmpty()) post(s.id, () -> listener.onPartial(partial));
                 }
@@ -192,7 +200,8 @@ final class VoiceInput {
     private void recognize(Session s) {
         if (generation != s.id) return;
         try {
-            // Wait for a working source before loading a model on devices without a microphone.
+            // Load in parallel with BLE discovery, without delaying the first captured frame.
+            model(s.mode == Mode.SPELL, s.id);
             if (s.available(0, 1) == 0) {
                 if (generation == s.id) post(s.id, () -> listener.onError(s.error == null ? "没有收到音频" : s.error));
                 return;

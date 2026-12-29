@@ -111,7 +111,7 @@ final class RemoteKeys {
         if (!allowed(c)) return false;
         long now = SystemClock.uptimeMillis();
         if (listen && now - lastLaunch < 350) return true;
-        Intent intent = new Intent(c, VoiceAssistantActivity.class)
+        Intent intent = new Intent(c, listen ? VoiceOrbActivity.class : VoiceAssistantActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (listen) intent.putExtra(VoiceAssistantActivity.EXTRA_AUTO_START, true);
         try {

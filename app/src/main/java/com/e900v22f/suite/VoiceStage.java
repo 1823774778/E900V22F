@@ -24,7 +24,7 @@ import java.util.List;
 import static com.e900v22f.suite.VoiceText.Mode;
 
 /** D-pad first. Dictation and command actions never share a button or a handler. */
-final class VoiceStage extends LinearLayout {
+final class VoiceStage extends VoiceSurface {
     static final int BG = 0xFF0B1929;
     private static final int RAIL = 0xFF122B42, WHITE = 0xFFF1F7FC, MUTED = 0xFFA7C1D6;
     private static final int TEAL = 0xFF66E1D0, AMBER = 0xFFFFD184;
