@@ -97,7 +97,7 @@ class UsbReleaseTest(unittest.TestCase):
         path = release.ROOT/'rootfs/privapp-permissions-e900-suite.xml'
         self.assertEqual({p.get('name') for p in ET.parse(path).iter('permission')},
                          {'android.permission.WRITE_SECURE_SETTINGS', 'android.permission.PACKAGE_USAGE_STATS',
-                          'android.permission.BLUETOOTH_PRIVILEGED'})
+                          'android.permission.BLUETOOTH_PRIVILEGED', 'android.permission.CHANGE_COMPONENT_ENABLED_STATE'})
         for policy in (release.ROOT/'rootfs').glob('privapp-permissions-*.xml'):
             self.assertNotIn(remote.HALOTV, policy.read_text())
         grants = b'android.permission.BLUETOOTH_PRIVILEGED android.permission.RECORD_AUDIO android.permission.INTERNET'

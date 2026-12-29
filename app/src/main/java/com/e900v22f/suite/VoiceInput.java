@@ -61,7 +61,7 @@ final class VoiceInput {
         final int seconds;
         volatile boolean finish;
         boolean interrupted;
-        int size;
+        volatile int size;
         volatile boolean closed;
         String error;
         Session(Mode mode) {

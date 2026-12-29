@@ -113,7 +113,7 @@ def install(tx, apk, name, package):
     xml = ROOT / 'rootfs' / permissions
     grant = ET.parse(xml).getroot().find('privapp-permissions')
     require(grant.get('package') == package, 'permission label mismatch')
-    expected = {'WRITE_SECURE_SETTINGS', 'PACKAGE_USAGE_STATS', 'BLUETOOTH_PRIVILEGED'}
+    expected = {'WRITE_SECURE_SETTINGS', 'PACKAGE_USAGE_STATS', 'BLUETOOTH_PRIVILEGED', 'CHANGE_COMPONENT_ENABLED_STATE'}
     require({p.get('name') for p in grant.findall('permission')} == {'android.permission.'+p for p in expected},
             'unexpected privileged permissions')
     tx.write('/etc/permissions/' + permissions, xml)

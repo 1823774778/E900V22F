@@ -357,6 +357,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
     private void openApp(String name, VoiceText.Result result) {
         int id = ++lookup;
         stage.show(result.text, "正在查找已安装的应用", false);
+        if (stage instanceof VoiceOrb) ((VoiceOrb) stage).hold();
         apps.execute(() -> {
             List<VoiceApps.Match> matches = VoiceApps.find(this, name, result.alternative);
             runOnUiThread(() -> {

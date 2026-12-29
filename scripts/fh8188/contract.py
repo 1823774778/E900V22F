@@ -48,7 +48,8 @@ def verify_voice(system, vendor):
 def verify_home(system, vendor):
     require(recovery.sha(system.file('/app/HaloTV/HaloTV.apk')) == remote.HALO_SHA256,
             'unexpected HaloTV image content')
-    require(all(system.find(path) is None for path in ('/priv-app/HaloTV', '/priv-app/GenTV',
+    require(all(system.find(path) is None for path in ('/priv-app/HaloTV', '/priv-app/GenTV', '/app/GenTV',
+            '/app/GenTV.apk', '/priv-app/GenTV.apk', '/preinstall',
             '/etc/permissions/privapp-permissions-gentv.xml')), 'unexpected privileged launcher')
     for path, image in [('/build.prop', system)] + [('/' + name, vendor) for name in remote.STB_PROPS]:
         rows = image.file(path).splitlines()

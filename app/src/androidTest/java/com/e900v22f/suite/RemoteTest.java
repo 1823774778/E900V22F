@@ -154,6 +154,16 @@ public final class RemoteTest extends Instrumentation {
                     new Intent(getTargetContext(), SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             waitForIdleSync();
             HidLinkTest.verify(activity);
+            android.content.ComponentName old = new android.content.ComponentName("com.gentv.tv", "com.gentv.tv.MainActivity");
+            java.util.List<android.content.ComponentName> homes = new java.util.ArrayList<>();
+            homes.add(old);
+            LegacyHome.filter(homes);
+            require(homes.contains(old), "removed fallback before HaloTV was ready");
+            homes.add(BootReceiver.MBOX);
+            homes.add(BootReceiver.HALOTV);
+            LegacyHome.filter(homes);
+            require(!homes.contains(old) && homes.contains(BootReceiver.MBOX) && homes.contains(BootReceiver.HALOTV),
+                    "wrong launcher removed");
             final Throwable[] failure = new Throwable[1];
             runOnMainSync(() -> {
                 try { verify(activity, RemoteKeys.cmccDevice(), keyboard); }

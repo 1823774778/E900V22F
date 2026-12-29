@@ -165,13 +165,18 @@ final class VoiceOrb extends VoiceSurface {
         level(0);
         removeCallbacks(dismiss);
     }
-    void mode(VoiceText.Mode mode, Dictation draft) { idle(); show("语音助手", "按确定说话", false); }
+    void mode(VoiceText.Mode mode, Dictation draft) {
+        idle();
+        title.setText("语音助手");
+        detail.setText("按确定说话");
+    }
     void prepare() { idle(); recording = true; show("正在连接麦克风", "本机识别", false); }
     void listening(String source) { show("请说话", source + "  ·  正在收音", false); }
     void processing() { level(0); detail.setText("正在识别…"); }
     void level(float value) { level = value; invalidate(); }
     void transcript(String text) { title.setText(text); }
     void permissionButton() { detail.setText("按确定打开麦克风权限"); removeCallbacks(dismiss); }
+    void hold() { removeCallbacks(dismiss); }
     void show(String text, String hint, boolean warning) {
         removeCallbacks(dismiss);
         title.setText(text);

@@ -109,6 +109,7 @@ final class SystemRoutes {
             ComponentName item = new ComponentName(a.packageName, a.name);
             if (!result.contains(item)) result.add(item);
         }
+        if (vendorHome(c)) LegacyHome.filter(result);
         return result;
     }
 
@@ -120,6 +121,7 @@ final class SystemRoutes {
         if (!homes(c).contains(target)) throw new IllegalArgumentException("Not an installed home");
         c.getSharedPreferences("home", Context.MODE_PRIVATE).edit().putString("selected", target.flattenToString()).apply();
         publishHome(c, target);
+        if (BootReceiver.HALOTV.equals(target) && vendorHome(c)) LegacyHome.migrate(c);
     }
 
     // The 8188 resolver points to FHStartHome. Report the actual downstream HOME.
@@ -161,7 +163,11 @@ final class SystemRoutes {
 
     /** Keep optional system actions aligned with the hardware. */
     static void publish(Context c) {
-        if (vendorHome(c)) publishHome(c, resolvedHome(c));
+        if (vendorHome(c)) {
+            ComponentName home = resolvedHome(c);
+            publishHome(c, home);
+            if (BootReceiver.HALOTV.equals(home)) LegacyHome.migrate(c);
+        }
         alias(c, "WifiSettings", wifi(c));
         alias(c, "BluetoothSettings", bluetooth(c) != null);
         alias(c, "EthernetSettings", c.getPackageManager().hasSystemFeature(PackageManager.FEATURE_ETHERNET)
