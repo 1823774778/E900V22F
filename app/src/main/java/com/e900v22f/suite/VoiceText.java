@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 /** Offline decoder output. Only CONTROL's full, original transcript may dispatch a command. */
 final class VoiceText {
     enum Mode {
-        CONTROL("控制盒子", "说“打开应用管理”或“音量调到百分之三十”"),
+        CONTROL("控制盒子", "试试“今天天气怎么样”或“最近的新闻是什么”"),
         MIXED("混合听写", "例如“北京 A B C 一二三”，也可以切换模式分段说"),
         CHINESE("中文", "按原话输入中文，保留中文数字"),
         SPELL("字母拼读", "逐个读英文字母和英文数字，O 读 oh，0 读 zero"),

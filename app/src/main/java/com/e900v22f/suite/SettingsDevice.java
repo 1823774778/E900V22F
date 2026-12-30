@@ -369,6 +369,6 @@ final class SettingsDevice {
         long minutes = SystemClock.elapsedRealtime() / 60000;
         host.row("运行时间", minutes / 60 + " 小时 " + minutes % 60 + " 分钟", null);
         host.row("启动与按键记录", "仅保存在本机的最近 24 条事件", () -> host.info("启动与按键记录", BootTrace.read(host)));
-        host.row("许可与隐私", "离线识别和开源组件", () -> host.info("许可与隐私", "语音识别在本机完成，不保存或上传录音。按键测试不上传数据。\n\nVosk 语音识别组件  ·  Apache License 2.0\nJNA  ·  Apache License 2.0 / LGPL 2.1"));
+        host.row("许可与隐私", "本地语音和联网数据来源", () -> host.info("许可与隐私", "语音识别在本机完成，不保存或上传录音。按键测试不上传数据。天气和新闻按需联网，来源及开关见语音助手 → 联网与播报。\n\nVosk 语音识别组件  ·  Apache License 2.0\nJNA  ·  Apache License 2.0 / LGPL 2.1\nMili TTS 苏晴、Chibi  ·  Apache License 2.0"));
     }
 }

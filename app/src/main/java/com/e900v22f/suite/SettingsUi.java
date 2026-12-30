@@ -41,7 +41,7 @@ final class SettingsUi {
         REMOTE("遥控与蓝牙", "配件与按键", "配对蓝牙设备，\n测试按键或设置语音键。", R.drawable.symbol_remote, 0xffc0acff),
         APPS("应用管理", "应用与权限", "管理已安装的应用，\n查看权限和空间占用。", R.drawable.symbol_apps, 0xff77e2c2),
         HOME("桌面与屏保", "默认桌面与外观", "选择开机桌面，\n设置壁纸和屏幕保护。", R.drawable.symbol_home, 0xffffbe92),
-        VOICE("语音助手", "离线控制与听写", "用语音控制盒子，\n听写中文、字母和数字。", R.drawable.symbol_voice, 0xffffa8ce),
+        VOICE("语音助手", "天气、新闻和听写", "查询天气、收听新闻，\n也可离线控制和听写。", R.drawable.symbol_voice, 0xffffa8ce),
         SYSTEM("系统与权限", "存储、时间与位置", "查看存储与时间，\n管理位置和无障碍服务。", R.drawable.symbol_system, 0xff83e1ea),
         ABOUT("关于设备", "型号与版本", "查看设备型号、固件版本\n和本机运行记录。", R.drawable.symbol_about, 0xffa8b9ff);
         final String title, caption, description;

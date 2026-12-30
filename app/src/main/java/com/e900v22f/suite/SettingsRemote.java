@@ -149,18 +149,21 @@ final class SettingsRemote {
     }
 
     void voice() {
-        host.row("打开语音助手", "说出指令，控制盒子或打开应用", () -> {
+        host.row("打开语音助手", "查天气、听新闻或控制盒子", () -> {
             if (!RemoteKeys.launch(host, false)) host.tip("请解锁盒子后重试");
         });
         host.row("语音听写", "中文、英文字母和数字，可分段追加和复制", () ->
                 host.launch(new Intent(host, VoiceAssistantActivity.class).putExtra("dictate", true)));
-        host.row("常用说法", "查看控制指令和混合听写示例", () -> host.info("常用说法",
-                "控制盒子\n“打开声音设置”  “音量调到三十”  “返回桌面”\n\n打开应用\n“打开 HaloTV”  “打开电视桌面”  “打开桌面设置”\n\n语音听写\n选择混合模式，先说中文，再逐个念出字母和数字。也可以分段追加，确认后复制文字。"));
+        host.row("常用说法", "天气、新闻、控制和听写示例", () -> host.info("常用说法",
+                "联网问答\n“今天天气怎么样”  “明天南宁会下雨吗”  “最近的新闻是什么”\n\n控制盒子\n“打开声音设置”  “音量调到三十”  “返回桌面”\n\n打开应用\n“打开 HaloTV”  “打开电视桌面”  “打开桌面设置”\n\n语音听写\n选择混合模式，先说中文，再逐个念出字母和数字。也可以分段追加，确认后复制文字。"));
         host.row("遥控器语音键", "检查按键服务或学习自定义按键", () -> {
             host.select(REMOTE);
             host.focus(RemoteKeys.connected ? "学习语音键" : "遥控按键服务");
         });
         host.row("音频输入", VoiceCapture.summary(host), () -> host.info("音频输入", VoiceCapture.details(host)));
+        VoiceOptions options = new VoiceOptions(host);
+        host.row("联网与播报", options.online() ? options.city() + "天气  ·  新闻  ·  加速设置" : "联网已关闭",
+                () -> host.push("联网与播报", () -> options.show(host)));
     }
 
     private void toggleService(boolean enabled) {

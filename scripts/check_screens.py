@@ -58,6 +58,8 @@ def check(root):
     assert volume('volume') == volume('cancel') == baseline
     assert volume('adjust') == baseline + 2 and volume('save') == baseline + 1
     has('voice', '语音听写', '常用说法', '音频输入')
+    has('voice-online', '联网问答', '天气城市', '钦州', '语音播报', 'GitHub 加速', 'gh-proxy.com')
+    has('voice-direct', '直连 GitHub 和数据源')
     has('voice-input', '上次收音', '蓝牙直连未授权')
     has('storage', '内部存储', '运行内存')
     has('remote', '按键测试')

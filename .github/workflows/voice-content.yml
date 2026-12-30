@@ -37,6 +37,15 @@ jobs:
           printf %s "$FEED" | base64 -d > "$key"
           unset FEED
           python3 scripts/voice_feed.py --input facts.json --key "$key" --output voice.json
+      - name: Check the snapshot with the Android data parser
+        run: |
+          set -euo pipefail
+          mkdir -p work/classes
+          curl -fsSL --retry 4 -o work/json.jar https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
+          echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  work/json.jar' | sha256sum -c -
+          src=app/src/main/java/com/e900v22f/suite
+          javac --release 8 -encoding UTF-8 -cp work/json.jar -d work/classes "$src"/{VoiceCommand,VoiceText,VoiceNetwork,VoiceFacts,UpdateManifest,UpdateTransfer,OtaPreflight}.java tests/{VoiceFactsTest,UpdateTransferTest,UpdateProxyTest}.java
+          java -cp work/classes:work/json.jar com.e900v22f.suite.VoiceFactsTest voice.json
       - name: Verify the signature and update the independent content branch
         env:
           GH_TOKEN: ${{ github.token }}
@@ -50,7 +59,7 @@ jobs:
           test "$(wc -c < voice.json)" -lt 16384
           ref=voice-content
           root="repos/$GITHUB_REPOSITORY"
-          if ! gh api "$root/git/ref/heads/$ref" --silent; then
+          if ! gh api "$root/git/ref/heads/$ref" --silent 2>/dev/null; then
             tree=$(echo '{"tree":[{"path":"voice.json","mode":"100644","type":"blob","content":"{}"}]}' | gh api "$root/git/trees" --input - --jq .sha)
             first=$(gh api "$root/git/commits" -f tree="$tree" -f message="Initialize voice content" --jq .sha)
             gh api "$root/git/refs" -f ref="refs/heads/$ref" -f sha="$first" --silent

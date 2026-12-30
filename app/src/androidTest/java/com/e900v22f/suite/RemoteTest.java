@@ -140,6 +140,41 @@ public final class RemoteTest extends Instrumentation {
         require(RemoteKeys.voice(activity, mic), "clearing custom key disabled built-in mic");
     }
 
+    private void verifyAnswer() {
+        VoiceOrbActivity orb = (VoiceOrbActivity) startActivitySync(
+                new Intent(getTargetContext(), VoiceOrbActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        waitForIdleSync();
+        String caption = "钦州今天多云，现在二十二度，十一到二十二度";
+        String headline = "全国多地迎来降温，部分地区有雨雪天气，出行请注意交通安全。";
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        boolean[] played = {false};
+        runOnMainSync(() -> {
+            VoiceOrb view = (VoiceOrb)((android.view.ViewGroup)orb.findViewById(android.R.id.content)).getChildAt(0);
+            view.answer(caption, "Open-Meteo  ·  12月30日 12:00", true);
+            Mandarin voice = new Mandarin(orb);
+            voice.read(java.util.Collections.singletonList(new VoiceFacts(caption, "今天多云。", "测试")),
+                    new Mandarin.Listener() {
+                        public void page(int i) { }
+                        public void done(boolean success) { played[0] = success; done.countDown(); }
+                    });
+        });
+        try { require(done.await(24, java.util.concurrent.TimeUnit.SECONDS) && played[0], "audio output did not complete"); }
+        catch (InterruptedException e) { throw new AssertionError(e); }
+        runOnMainSync(() -> {
+            VoiceOrb view = (VoiceOrb)((android.view.ViewGroup)orb.findViewById(android.R.id.content)).getChildAt(0);
+            view.answer(headline, "中新网  ·  12月30日 11:30  ·  ‹ 1/3 ›", true);
+        });
+        waitForIdleSync();
+        runOnMainSync(() -> {
+            VoiceOrb view = (VoiceOrb)((android.view.ViewGroup)orb.findViewById(android.R.id.content)).getChildAt(0);
+            android.widget.TextView title = (android.widget.TextView)view.getChildAt(0);
+            require(title.getLineCount() >= 2 && title.getLayout().getEllipsisCount(title.getLineCount()-1) == 0,
+                    "headline clipped");
+            orb.finish();
+        });
+        waitForIdleSync();
+    }
+
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
@@ -150,6 +185,7 @@ public final class RemoteTest extends Instrumentation {
             for (short sample : spoken) if (Math.abs((int)sample) > 200) audible++;
             require(spoken.length > 24000 && audible > 2000, "Mandarin speech is silent");
             require(Mandarin.synthesize(weights, "今日新闻。").length > 6000, "second spoken answer failed");
+            verifyAnswer();
             require(LegacyHome.shouldHide(true, true, true, false), "FH trampoline still visible");
             require(!LegacyHome.shouldHide(false, true, true, false)
                     && !LegacyHome.shouldHide(true, false, true, false)

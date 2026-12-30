@@ -36,6 +36,14 @@ jobs:
             tail -n 10 "$RUNNER_TEMP/check.log" | while IFS= read -r line; do echo "::error title=Suite::$line"; done
             exit 1
           }
+      - name: Exercise public voice sources without publishing
+        if: github.ref != 'refs/heads/main'
+        run: |
+          python3 scripts/voice_feed.py --output work/voice-sample.json
+          python3 - <<'PY'
+          import json
+          print('::notice title=Sources::' + ', '.join(json.load(open('work/voice-sample.json')).keys()))
+          PY
       - name: Boot a landscape Android 9 emulator
         run: |
           set -euo pipefail
@@ -77,9 +85,22 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew --no-daemon :app:assembleRelease
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          p = Path('app/build/outputs/apk/release/app-release-unsigned.apk')
+          with zipfile.ZipFile(p) as z:
+              size = p.stat().st_size + sum(x.file_size for x in z.infolist() if x.filename.startswith('lib/armeabi-v7a/'))
+              print(f'::notice title=Space::Suite installed footprint {size} bytes, APK {p.stat().st_size}')
+          PY
           PYTHONPATH=scripts python3 -c 'from pathlib import Path; from build_8188 import check_settings; import os; check_settings(Path(os.environ["ANDROID_HOME"]) / "build-tools/34.0.0/aapt", Path("app/build/outputs/apk/release/app-release-unsigned.apk"))'
       - name: Exercise the remote on Android 9
-        run: bash scripts/settings-preview.sh
+        run: |
+          set -o pipefail
+          bash scripts/settings-preview.sh 2>&1 | tee work/settings-check.log || {
+            tail -n 10 work/settings-check.log | while IFS= read -r line; do echo "::error title=Settings::$line"; done
+            exit 1
+          }
       - name: Exercise physical HID keys and the offline voice session
         run: |
           set -o pipefail

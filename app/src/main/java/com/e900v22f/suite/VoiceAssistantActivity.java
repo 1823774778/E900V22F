@@ -33,6 +33,16 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
     private final ExecutorService apps = Executors.newSingleThreadExecutor();
     private Mode mode;
     private int lookup;
+    private final ExecutorService questions = Executors.newSingleThreadExecutor();
+    private java.util.concurrent.Future<?> pending;
+    private VoiceNetwork network;
+    private Mandarin speaker;
+    private List<VoiceFacts> answers;
+    private int answerIndex;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable advance = () -> {
+        if (answers != null && answerIndex + 1 < answers.size()) displayAnswer(answerIndex+1, false, true);
+    };
     private boolean active, speaking, processing, asking, grantedOnReturn, resumed, permissionSettings, autoStartPending, panel;
 
     boolean dictationOnly() { return false; }
@@ -82,6 +92,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
 
     void select(Mode next) {
         if (active || asking || (dictationOnly() && next == Mode.CONTROL)) return;
+        stopAnswer();
         lookup++;
         panel = false;
         mode = next;
@@ -99,6 +110,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
             } else cancel();
             return;
         }
+        stopAnswer();
         lookup++;
         if (panel) closePanel();
         if (permitted()) {
@@ -171,6 +183,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
 
     @Override protected void onPause() {
         resumed = visible = false;
+        stopAnswer();
         lookup++;
         grantedOnReturn = autoStartPending = false;
         if (active) cancel();
@@ -180,6 +193,8 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
     }
 
     @Override protected void onDestroy() {
+        stopAnswer();
+        questions.shutdownNow();
         apps.shutdownNow();
         super.onDestroy();
     }
@@ -188,6 +203,17 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         if (RemoteKeys.voice(this, e)) {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && !active && !asking
                     && !e.isCanceled() && RemoteKeys.allowed(this)) toggle();
+            return true;
+        }
+        int key = e.getKeyCode();
+        if (answers != null && answers.size() > 1
+                && (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                if (speaker != null) speaker.stop();
+                speaker = null;
+                displayAnswer(Math.floorMod(answerIndex + (key == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1),
+                        answers.size()), false, false);
+            }
             return true;
         }
         return super.dispatchKeyEvent(e);
@@ -282,11 +308,15 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
 
     private void execute(VoiceText.Result result) {
         if (!resumed || isFinishing() || mode != Mode.CONTROL || dictationOnly()) return;
+        stopAnswer();
         lookup++;
         String phrase = result.text;
         VoiceCommand command = VoiceCommand.parse(phrase);
         try {
             switch (command.action) {
+                case NEWS: case WEATHER:
+                    ask(command, phrase);
+                    return;
                 case DICTATE:
                     if (compact()) launch(new Intent(this, VoiceAssistantActivity.class).putExtra("dictate", true));
                     else select(Mode.MIXED);
@@ -335,6 +365,87 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         } catch (RuntimeException e) {
             stage.show(phrase, "操作未完成，请检查应用或系统权限", true);
         }
+    }
+
+    private void stopAnswer() {
+        handler.removeCallbacks(advance);
+        if (pending != null) pending.cancel(true);
+        if (network != null) network.cancel();
+        if (speaker != null) speaker.stop();
+        pending = null;
+        network = null;
+        speaker = null;
+        answers = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private boolean current(int id) {
+        return id == lookup && resumed && !isFinishing() && !isDestroyed() && !active && mode == Mode.CONTROL;
+    }
+
+    private void ask(VoiceCommand command, String phrase) {
+        VoiceOptions options = new VoiceOptions(this);
+        if (!options.online()) {
+            stage.show("联网问答已关闭", "请在语音助手的联网与播报中开启", true);
+            return;
+        }
+        int id = lookup;
+        stage.show(phrase, command.action == VoiceCommand.Action.NEWS ? "正在获取新闻…" : "正在查询天气…", false);
+        if (stage instanceof VoiceOrb) ((VoiceOrb)stage).hold();
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        byte[] key;
+        try {
+            key = UpdateTransfer.read(getAssets().open("ota/release-public.der"), 1024);
+        } catch (java.io.IOException missing) {
+            stopAnswer();
+            stage.show("无法核验内容", "请更新设置应用", true);
+            return;
+        }
+        VoiceNetwork task = new VoiceNetwork(key, options.proxy(), null);
+        network = task;
+        pending = questions.submit(() -> {
+            try {
+                List<VoiceFacts> items = task.query(command, options.city(), System.currentTimeMillis()/1000);
+                runOnUiThread(() -> {
+                    if (!current(id) || task != network) return;
+                    answers = items;
+                    boolean read = options.speak();
+                    displayAnswer(0, read, !read);
+                    if (!read) return;
+                    speaker = new Mandarin(this);
+                    speaker.read(items, new Mandarin.Listener() {
+                        public void page(int index) {
+                            if (current(id) && task == network) displayAnswer(index, true, false);
+                        }
+                        public void done(boolean success) {
+                            if (!current(id) || task != network) return;
+                            speaker = null;
+                            displayAnswer(answerIndex, false, !success);
+                            if (!success) android.widget.Toast.makeText(VoiceAssistantActivity.this,
+                                    "播报不可用，已切换为文字", android.widget.Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                });
+            } catch (Exception problem) {
+                runOnUiThread(() -> {
+                    if (!current(id) || task != network) return;
+                    stopAnswer();
+                    if (problem instanceof VoiceNetwork.UnknownCity) stage.show("未找到这个城市", "请说城市名，例如“南宁明天天气”", true);
+                    else stage.show("暂时查不到最新内容", "请检查网络和系统时间，按确定重试", true);
+                });
+            }
+        });
+    }
+
+    private void displayAnswer(int index, boolean reading, boolean rotate) {
+        handler.removeCallbacks(advance);
+        answerIndex = index;
+        VoiceFacts item = answers.get(index);
+        String paging = answers.size() > 1 ? "  ·  ‹ " + (index+1) + "/" + answers.size() + " ›" : "";
+        boolean more = rotate && index + 1 < answers.size();
+        stage.answer(item.text, item.source + paging, reading || more);
+        if (more) handler.postDelayed(advance, 8000);
+        if (!reading && !more) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     private void media(int key, String phrase) {

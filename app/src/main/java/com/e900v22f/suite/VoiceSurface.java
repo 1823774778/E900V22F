@@ -13,6 +13,7 @@ abstract class VoiceSurface extends LinearLayout {
     abstract void listening(String label);
     abstract void level(float amplitude);
     abstract void show(String text, String hint, boolean warning);
+    void answer(String text, String source, boolean hold) { show(text, source, false); }
     abstract void transcript(String text);
     abstract void suggestions(String label, List<String> names, IntConsumer select);
     abstract void permissionButton();

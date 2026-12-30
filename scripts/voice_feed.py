@@ -66,6 +66,11 @@ def collect():
             print('Fresh data:', name)
         except Exception as error:
             print('::warning::Source unavailable: ' + name + ' ' + type(error).__name__)
+    if 'news' not in content:
+        try:
+            content['news'] = headlines(fetch('https://www.chinanews.com.cn/rss/importnews.xml'), now)
+        except Exception:
+            print('::warning::No China News Service headlines')
     if len(content) == 1:
         raise ValueError('No fresh data to publish')
     return content

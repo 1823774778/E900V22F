@@ -94,7 +94,8 @@ def run(hid):
     wait_for(lambda: 'Test Keyboard' in shell('dumpsys', 'input') and 'CMCC_Voice_Remote' in shell('dumpsys', 'input'),
              'Android did not register both USB/HID fixtures')
     shell('pm', 'grant', PACKAGE, 'android.permission.RECORD_AUDIO')
-    result = shell('am', 'instrument', '-w', '-r', PACKAGE + '.test/' + PACKAGE + '.RemoteTest')
+    result = subprocess.check_output(['adb', 'shell', 'am', 'instrument', '-w', '-r',
+                                      PACKAGE + '.test/' + PACKAGE + '.RemoteTest'], text=True, timeout=95)
     print(result)
     assert 'CMCC F12/63 binding passed, GATT handshake and receiver passed' in result and 'INSTRUMENTATION_CODE: -1' in result
     shell('am', 'start', '-W', '-n', PACKAGE + '/.SettingsActivity')

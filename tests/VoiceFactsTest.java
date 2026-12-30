@@ -19,6 +19,17 @@ final class VoiceFactsTest {
                 .put("signature", Base64.getEncoder().encodeToString(signer.sign())).toString().getBytes(StandardCharsets.UTF_8);
     }
     public static void main(String[] args) throws Exception {
+        if (args.length > 0) {
+            byte[] pub = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("app/src/main/assets/ota/release-public.der"));
+            long clock = System.currentTimeMillis()/1000;
+            JSONObject live = VoiceFacts.verify(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[0])),pub,clock);
+            boolean weather = live.has("钦州"), news = live.has("news");
+            check(weather || news);
+            if (weather) for (int day=0; day<3; day++) VoiceFacts.weather(live.getJSONObject("钦州"), "钦州", day, clock);
+            if (news) VoiceFacts.news(live.getJSONArray("news"),clock,"中新网");
+            System.out.println("Voice feed verified with production code, weather=" + weather + ", news=" + news);
+            return;
+        }
         long now = LocalDateTime.parse("2026-12-30T12:00").toEpochSecond(VoiceFacts.ZONE);
         JSONObject sample = new JSONObject("{\"current\":{\"time\":\"2026-12-30T11:45\",\"temperature_2m\":-3,\"weather_code\":2},"
                 + "\"daily\":{\"time\":[\"2026-12-30\",\"2026-12-31\",\"2027-01-01\"],\"temperature_2m_min\":[-4,4,6],"
@@ -41,6 +52,42 @@ final class VoiceFactsTest {
         UpdateTransferTest.reject(() -> VoiceFacts.verify(envelope,key,now+3601));
         UpdateTransferTest.reject(() -> VoiceFacts.verify(envelope,key,now-301));
         UpdateTransferTest.reject(() -> VoiceFacts.verify(sign(pair,message),key,now));
+        JSONObject payload = new JSONObject(message).put("钦州",sample)
+                .put("news",new org.json.JSONArray().put(new JSONObject().put("title","今天的新闻").put("at",now)));
+        byte[] feed = sign(pair, VoiceFacts.DOMAIN + payload);
+        VoiceCommand weather = VoiceCommand.parse("今天天气怎么样");
+        VoiceCommand headlines = VoiceCommand.parse("最近的新闻是什么");
+        VoiceNetwork accelerated = new VoiceNetwork(key, true, (url,max) -> {
+            check(VoiceNetwork.FAST.equals(url));
+            return feed;
+        });
+        check(accelerated.query(weather, "钦州",now).get(0).text.startsWith("钦州今天"));
+        VoiceNetwork direct = new VoiceNetwork(key,false,(url,max) -> {
+            check(VoiceNetwork.RAW.equals(url));
+            return feed;
+        });
+        check(direct.query(headlines, "钦州",now).get(0).source.startsWith("中新网"));
+        VoiceNetwork fallback = new VoiceNetwork(key,true,(url,max) -> {
+            if (VoiceNetwork.FAST.equals(url)) return sign(pair, "wrong");
+            if (VoiceNetwork.RAW.equals(url)) throw new java.io.IOException();
+            check(url.equals(VoiceNetwork.NEWS));
+            return news.getBytes(StandardCharsets.UTF_8);
+        });
+        check(fallback.query(headlines,"钦州",now).get(0).source.startsWith("央视网"));
+        VoiceNetwork slow = new VoiceNetwork(key,true,(url,max) -> {
+            if (url.equals(VoiceNetwork.FAST)) Thread.sleep(20000);
+            check(url.equals(VoiceNetwork.RAW));
+            return feed;
+        });
+        check(slow.query(headlines,"钦州",now).get(0).text.equals("今天的新闻"));
+        VoiceNetwork away = new VoiceNetwork(key,true,(url,max) -> {
+            check(url.startsWith("https://api.open-meteo.com/v1/forecast?latitude=22.82&longitude=108.37&"));
+            return sample.toString().getBytes(StandardCharsets.UTF_8);
+        });
+        check(away.query(VoiceCommand.parse("南宁市明天天气"),"钦州",now).get(0).text.startsWith("南宁明天"));
+        VoiceNetwork cancelled = new VoiceNetwork(key,true,(url,max) -> {throw new AssertionError();});
+        cancelled.cancel();
+        UpdateTransferTest.reject(() -> cancelled.query(weather,"钦州",now));
         System.out.println("Passed signed voice data, freshness, news and weather checks");
     }
 }

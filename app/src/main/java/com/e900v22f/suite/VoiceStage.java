@@ -27,7 +27,7 @@ import static com.e900v22f.suite.VoiceText.Mode;
 final class VoiceStage extends VoiceSurface {
     static final int BG = 0xFF0B1929;
     private static final int RAIL = 0xFF122B42, WHITE = 0xFFF1F7FC, MUTED = 0xFFA7C1D6;
-    private static final int TEAL = 0xFF66E1D0, AMBER = 0xFFFFD184;
+    private static final int ACCENT = 0xFFB3BCFF, AMBER = 0xFFFFD184;
     private final float scale;
     private final Button talk;
     private final TextView title, hint, status, heading, foot;
@@ -51,7 +51,7 @@ final class VoiceStage extends VoiceSurface {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         heading = text("语音助手", 24, WHITE, true, Gravity.START);
         bar.addView(heading, new LayoutParams(0, -1, 1));
-        status = text("离线识别", 16, TEAL, false, Gravity.END);
+        status = text("离线识别", 16, ACCENT, false, Gravity.END);
         bar.addView(status, new LayoutParams(-2, -1));
         stage.addView(bar, row(45));
         tabs = new LinearLayout(context);
@@ -140,8 +140,8 @@ final class VoiceStage extends VoiceSurface {
         if (SystemRoutes.adjustableVolume(host)) sample("音量调到百分之三十");
         sample("打开网络设置");
         if (SystemRoutes.bluetooth(host) != null) sample("打开蓝牙设置");
-        sample("打开应用管理");
-        sample("打开显示设置");
+        sample("今天天气怎么样");
+        sample("最近的新闻是什么");
         sample("返回桌面");
     }
 
@@ -265,11 +265,11 @@ final class VoiceStage extends VoiceSurface {
         int[][] states = {{android.R.attr.state_pressed}, {android.R.attr.state_focused}, {android.R.attr.state_selected}, {}};
         StateListDrawable background = new StateListDrawable();
         background.addState(states[0], surface(WHITE, 0));
-        background.addState(states[1], surface(TEAL, 0));
-        background.addState(states[2], surface(0xFF204355, TEAL));
-        background.addState(states[3], surface(primary ? RAIL : 0, primary ? TEAL : 0));
+        background.addState(states[1], surface(ACCENT, 0));
+        background.addState(states[2], surface(0xFF313366, ACCENT));
+        background.addState(states[3], surface(primary ? RAIL : 0, primary ? ACCENT : 0));
         b.setBackground(background);
-        b.setTextColor(new ColorStateList(states, new int[]{BG, BG, TEAL, WHITE}));
+        b.setTextColor(new ColorStateList(states, new int[]{BG, BG, ACCENT, WHITE}));
         b.setPadding(px(16), 0, px(16), 0);
         b.setOnClickListener(v -> action.run());
         return b;
@@ -281,6 +281,7 @@ final class VoiceStage extends VoiceSurface {
     void prepare() {
         focusTalk();
         busy(true);
+        if (mode == Mode.CONTROL) foot.setText("说完停顿即可     返回取消");
         show("正在连接麦克风", "看到“请说话”后直接说，无需按住语音键", false);
         talk.setText("取消");
     }
@@ -295,10 +296,11 @@ final class VoiceStage extends VoiceSurface {
 
     void idle() {
         busy(false);
+        if (mode == Mode.CONTROL) foot.setText("上键切换听写模式     右键选择指令");
         recording = false;
         meter.clear();
         status.setText("离线识别");
-        status.setTextColor(TEAL);
+        status.setTextColor(ACCENT);
         talk.setText("按确定说话");
     }
 
@@ -315,6 +317,13 @@ final class VoiceStage extends VoiceSurface {
             talk.setText("说完了");
         }
         meter.push(amplitude);
+    }
+
+    @Override void answer(String text, String source, boolean hold) {
+        show(text, source, false);
+        status.setText("联网问答");
+        foot.setText("左右切换新闻     按确定重新说话     返回退出");
+        focusTalk();
     }
 
     void show(String text, String description, boolean warning) {
@@ -347,7 +356,7 @@ final class VoiceStage extends VoiceSurface {
 
         @Override protected void onDraw(Canvas canvas) {
             float x = getWidth() / 2f, y = getHeight() / 2f;
-            paint.setColor(TEAL);
+            paint.setColor(ACCENT);
             if (!recording) {
                 float u = Math.min(y / 66f, scale);
                 paint.setStrokeWidth(4 * u);
