@@ -51,6 +51,8 @@ jobs:
             -no-snapshot -accel on -cores 2 -memory 2048 -gpu swiftshader_indirect >work/emulator.log 2>&1 </dev/null &
       - name: Test and build the offline remote microphone decoder
         run: bash scripts/build_remote_voice.sh preview
+      - name: Build and exercise Mandarin speech
+        run: bash scripts/build_mandarin.sh preview
       - name: Stage launcher and build debug APK from the same sources
         run: |
           set -euo pipefail

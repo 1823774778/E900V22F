@@ -1,6 +1,7 @@
 .gitattributes text eol=lf
 *.java text eol=lf
 native/remote-voice/** text eol=lf
+native/mandarin/** text eol=lf
 *.py text eol=lf
 *.go text eol=lf
 *.rc text eol=lf

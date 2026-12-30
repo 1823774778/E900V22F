@@ -7,10 +7,12 @@ android {
         minSdk 28
         testInstrumentationRunner 'com.e900v22f.suite.RemoteTest'
         targetSdk 34
-        versionCode = Integer.parseInt(System.getenv('SUITE_BUILD') ?: '25')
-        versionName '1.9.0'
+        versionCode = Integer.parseInt(System.getenv('SUITE_BUILD') ?: '26')
+        versionName '1.10.0'
         ndk { abiFilters (project.hasProperty('tvPreview') ? 'x86' : 'armeabi-v7a') }
     }
+    // The firmware already extracts the ARM libraries alongside the APK.
+    packaging { jniLibs { useLegacyPackaging = true } }
     sourceSets {
         main.jniLibs.srcDir '../work/remote-libs'
         main.assets.srcDir '../work/remote-assets'

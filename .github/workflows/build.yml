@@ -57,6 +57,8 @@ jobs:
 
       - name: Test and build the offline remote microphone decoder
         run: bash scripts/build_remote_voice.sh arm
+      - name: Build and exercise Mandarin speech
+        run: bash scripts/build_mandarin.sh arm
       - name: Verify HaloTV Standard and build Suite from source
         run: |
           set -euo pipefail

@@ -1,0 +1,19 @@
+[package]
+name = "e900-mandarin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+zh_frontend = { git = "https://github.com/kevinzhow/mili-tts.git", rev = "47eaba88e03cb5baf7efdff880e824c470b2c836" }
+chibi-core = { git = "https://github.com/kevinzhow/chibi_tts_flutter.git", rev = "025bf301ebbef8c6393328d8d6e7eb2060763461" }
+chibi-tts = { git = "https://github.com/kevinzhow/chibi_tts_flutter.git", rev = "025bf301ebbef8c6393328d8d6e7eb2060763461" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = "symbols"
