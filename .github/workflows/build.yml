@@ -59,6 +59,8 @@ jobs:
         run: bash scripts/build_remote_voice.sh arm
       - name: Build and exercise Mandarin speech
         run: bash scripts/build_mandarin.sh arm
+      - name: Build offline ARM question engine
+        run: bash scripts/build_brain.sh arm
       - name: Verify HaloTV Standard and build Suite from source
         run: |
           set -euo pipefail
