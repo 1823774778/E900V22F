@@ -19,7 +19,7 @@ final class VoiceOptions {
     }
 
     void show(SettingsActivity host) {
-        host.toggle("联网问答", online() ? "按需查询天气与新闻" : "只使用本机控制和听写", online(),
+        host.toggle("联网问答", online() ? "天气、新闻、知识卡片和模型下载" : "仍可使用离线问答、控制和听写", online(),
                 () -> toggle(host,"online",online()));
         host.row("天气城市", city() + "  ·  也可以直接说出城市名", () -> cityDialog(host));
         host.toggle("语音播报", speak() ? "在本机合成普通话" : "仅显示文字", speak(),
@@ -27,9 +27,10 @@ final class VoiceOptions {
         host.toggle("GitHub 加速", proxy() ? "gh-proxy.com  ·  慢时自动直连" : "直连 GitHub 和数据源", proxy(),
                 () -> toggle(host,"proxy",proxy()));
         host.row("内容来源与隐私", "录音和听写留在本机", () -> host.info("内容来源与隐私",
-                "仅在查询时联网。钦州预报和中新网标题来自 GitHub 签名快照，加速代理只转发这个公共文件。"
+                "仅在查询时联网。钦州预报和中新网标题来自 GitHub 签名快照，加速代理仅用于公共快照和可选模型下载。知识卡片在本机匹配，模型在盒子上回答。"
                 + "其他城市或快照失效时直连 Open-Meteo、央视网。未内置的城市会发送城市名查询坐标。\n\n"
                 + "天气数据 © Open-Meteo，地名数据 © GeoNames，CC BY 4.0。时间均为北京时间。"));
+        VoiceModelDownload.show(host,this);
     }
 
     private void cityDialog(SettingsActivity host) {

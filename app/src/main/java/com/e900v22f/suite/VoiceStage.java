@@ -119,11 +119,13 @@ final class VoiceStage extends VoiceSurface {
         rail.addView(new View(getContext()), row(7));
     }
 
-    private void choice(String label, Runnable run) {
+    private void choice(String label, Runnable run) { choice(rail,label,run); }
+
+    private void choice(LinearLayout container, String label, Runnable run) {
         Button b = button(label, false, run);
         LayoutParams slot = row(56);
         slot.topMargin = px(3);
-        rail.addView(b, slot);
+        container.addView(b, slot);
         b.setNextFocusLeftId(talk.getId());
         if (choices.isEmpty()) talk.setNextFocusRightId(b.getId());
         else {
@@ -136,16 +138,24 @@ final class VoiceStage extends VoiceSurface {
 
     void commands() {
         section("试试这些指令", "也可直接选择，按确定执行");
-        sample("开始听写");
-        if (SystemRoutes.adjustableVolume(host)) sample("音量调到百分之三十");
-        sample("打开网络设置");
-        if (SystemRoutes.bluetooth(host) != null) sample("打开蓝牙设置");
-        sample("今天天气怎么样");
-        sample("最近的新闻是什么");
-        sample("返回桌面");
+        ScrollView scroll = new ScrollView(host);
+        scroll.setScrollbarFadingEnabled(false);
+        LinearLayout list = column(RAIL,0,0);
+        scroll.addView(list,-1,-2);
+        rail.addView(scroll,row(410));
+        sample(list,"开始听写");
+        if (SystemRoutes.adjustableVolume(host)) sample(list,"音量调到百分之三十");
+        sample(list,"打开网络设置");
+        if (SystemRoutes.bluetooth(host) != null) sample(list,"打开蓝牙设置");
+        sample(list,"今天天气怎么样");
+        sample(list,"最近的新闻是什么");
+        sample(list,"返回桌面");
+        sample(list,"讲一个成语");
+        sample(list,"为什么会有彩虹");
+        sample(list,"十二乘以三等于多少");
     }
 
-    private void sample(String phrase) { choice(phrase, () -> host.example(phrase)); }
+    private void sample(LinearLayout list, String phrase) { choice(list,phrase, () -> host.example(phrase)); }
 
     void suggestions(String label, List<String> names, java.util.function.IntConsumer select) {
         section(label, "按确定选择，返回取消");
@@ -322,7 +332,7 @@ final class VoiceStage extends VoiceSurface {
     @Override void answer(String text, String source, boolean hold) {
         show(text, source, false);
         status.setText("联网问答");
-        foot.setText("左右切换新闻     按确定重新说话     返回退出");
+        foot.setText("左右切换内容     按确定重新说话     返回退出");
         focusTalk();
     }
 

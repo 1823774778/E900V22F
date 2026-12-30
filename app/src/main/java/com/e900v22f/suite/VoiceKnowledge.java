@@ -30,9 +30,16 @@ final class VoiceKnowledge {
         return digits.matches("[0-9]{1,6}") ? Integer.parseInt(digits) : -1;
     }
 
+    static boolean canAsk(String phrase) {
+        String q = VoiceCommand.normalize(phrase).replaceFirst("[?？]+$", "");
+        if (q.matches("(?:请问)?怎么安装小模型")) return true;
+        return q.length() >= 2 && q.length() <= 96 && !VoiceCommand.blocked(q)
+                && !q.matches("^(打开|进入|启动|关闭|取消|播放|运行|音量|静音|退出|返回).*");
+    }
+
     static List<VoiceFacts> local(String q, long now) {
         OffsetDateTime time = Instant.ofEpochSecond(now).atOffset(VoiceFacts.ZONE);
-        if (q.matches("(?:现在|北京)?(?:时间|几点|几点了|几点钟|几点钟了|几点几分|是什么时间|是什么时候|时间是多少)"))
+        if (q.matches("(?:现在|北京)?(?:时间|是几点了?|几点|几点了|几点钟|几点钟了|几点几分|是什么时间|是什么时候|时间是多少)"))
             return say("现在是北京时间" + time.format(DateTimeFormatter.ofPattern("H点mm分", Locale.CHINA)), "北京时间");
         if (q.matches("(?:今天|明天|后天|昨天)?是?(?:几月几号|几号|星期几|周几|几月几日|什么日期|日期|哪一天)")) {
             int delta = q.startsWith("明天") ? 1 : q.startsWith("后天") ? 2 : q.startsWith("昨天") ? -1 : 0;
@@ -58,7 +65,8 @@ final class VoiceKnowledge {
     }
 
     static List<VoiceFacts> find(JSONObject cards, String question, long now, String origin) throws Exception {
-        String q = question.replaceFirst("^(?:今天的|每日|今日|今天)?(?:讲|来|读|背|念|学|分享|推荐|朗诵)?(?:一个|一条|一首|首|个|点)?", "");
+        String q = question.replaceFirst("^(?:今天的|每日|今日|今天)?(?:讲讲|讲|来|读|背|念|学|分享|推荐|朗诵|说)?(?:一个|一条|一首|首|个|点)?", "")
+                .replaceFirst("^(?:每日|今日|今天的)", "");
         if (q.matches("小知识|冷知识|科普|知识|百科知识|百科小知识")) q = "百科";
         if (q.matches("生活小窍门|生活小妙招|生活小技巧|生活窍门")) q = "生活技巧";
         if (q.matches("诗|唐诗")) q = "古诗";

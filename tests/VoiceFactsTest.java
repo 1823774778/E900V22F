@@ -33,6 +33,8 @@ final class VoiceFactsTest {
             return;
         }
         long now = LocalDateTime.parse("2026-12-30T12:00").toEpochSecond(VoiceFacts.ZONE);
+        check(!VoiceKnowledge.canAsk("删除文件") && !VoiceKnowledge.canAsk("打开设置然后关机"));
+        check(VoiceKnowledge.canAsk("中国的首都是哪里？") && VoiceKnowledge.canAsk("怎么安装小模型？"));
         check(VoiceKnowledge.local("明天星期几",now).get(0).text.contains("星期四"));
         check(VoiceKnowledge.local("十二乘以三等于多少",now).get(0).text.equals("结果是36"));
         check(VoiceKnowledge.local("一百零二除以零",now).get(0).text.contains("不能"));
@@ -65,7 +67,14 @@ final class VoiceFactsTest {
         UpdateTransferTest.reject(() -> VoiceFacts.verify(sign(pair,message),key,now));
         JSONObject payload = new JSONObject(message).put("钦州",sample)
                 .put("news",new org.json.JSONArray().put(new JSONObject().put("title","今天的新闻").put("at",now)));
+        payload.put("cards",cards);
         byte[] feed = sign(pair, VoiceFacts.DOMAIN + payload);
+        VoiceNetwork knowledge = new VoiceNetwork(key,true,(url,max) -> {
+            if (VoiceNetwork.FAST.equals(url)) return sign(pair,"tampered");
+            check(VoiceNetwork.RAW.equals(url));
+            return feed;
+        });
+        check(VoiceKnowledge.find(knowledge.cards(now),"每日成语",now,"GitHub").get(0).source.endsWith("GitHub"));
         VoiceCommand weather = VoiceCommand.parse("今天天气怎么样");
         VoiceCommand headlines = VoiceCommand.parse("最近的新闻是什么");
         VoiceNetwork accelerated = new VoiceNetwork(key, true, (url,max) -> {

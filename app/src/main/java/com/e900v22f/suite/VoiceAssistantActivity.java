@@ -36,6 +36,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
     private final ExecutorService questions = Executors.newSingleThreadExecutor();
     private java.util.concurrent.Future<?> pending;
     private VoiceNetwork network;
+    private VoiceBrain brain;
     private Mandarin speaker;
     private List<VoiceFacts> answers;
     private int answerIndex;
@@ -314,7 +315,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         VoiceCommand command = VoiceCommand.parse(phrase);
         try {
             switch (command.action) {
-                case NEWS: case WEATHER:
+                case SUN: case NEWS: case WEATHER:
                     ask(command, phrase);
                     return;
                 case DICTATE:
@@ -358,6 +359,8 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
                         stage.suggestions("你想说的是", Collections.singletonList(result.alternative), i -> {
                             closePanel(); example(result.alternative);
                         });
+                    } else if (!result.interrupted && VoiceKnowledge.canAsk(phrase)) {
+                        ask(command, phrase);
                     } else stage.show(phrase, "未识别为指令，请重新说话", true);
                     return;
                 default: volume(command, phrase);
@@ -371,6 +374,8 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         handler.removeCallbacks(advance);
         if (pending != null) pending.cancel(true);
         if (network != null) network.cancel();
+        if (brain != null) brain.cancel();
+        brain = null;
         if (speaker != null) speaker.stop();
         pending = null;
         network = null;
@@ -385,12 +390,13 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
 
     private void ask(VoiceCommand command, String phrase) {
         VoiceOptions options = new VoiceOptions(this);
-        if (!options.online()) {
+        boolean general = command.action == VoiceCommand.Action.UNKNOWN;
+        if (!general && !options.online()) {
             stage.show("联网问答已关闭", "请在语音助手的联网与播报中开启", true);
             return;
         }
         int id = lookup;
-        stage.show(phrase, command.action == VoiceCommand.Action.NEWS ? "正在获取新闻…" : "正在查询天气…", false);
+        stage.show(phrase, general ? "正在查找答案…" : command.action == VoiceCommand.Action.NEWS ? "正在获取新闻…" : "正在查询天气…", false);
         if (stage instanceof VoiceOrb) ((VoiceOrb)stage).hold();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         byte[] key;
@@ -403,9 +409,13 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         }
         VoiceNetwork task = new VoiceNetwork(key, options.proxy(), null);
         network = task;
+        VoiceBrain worker = new VoiceBrain();
+        brain = worker;
         pending = questions.submit(() -> {
             try {
-                List<VoiceFacts> items = task.query(command, options.city(), System.currentTimeMillis()/1000);
+                long now = System.currentTimeMillis()/1000;
+                List<VoiceFacts> items = general ? answerQuestion(phrase, options, now, task, worker, id)
+                        : task.query(command, options.city(), now);
                 runOnUiThread(() -> {
                     if (!current(id) || task != network) return;
                     answers = items;
@@ -430,11 +440,40 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
                 runOnUiThread(() -> {
                     if (!current(id) || task != network) return;
                     stopAnswer();
-                    if (problem instanceof VoiceNetwork.UnknownCity) stage.show("未找到这个城市", "请说城市名，例如“南宁明天天气”", true);
+                    if (general) {
+                        if (VoiceBrain.installed(this)) stage.show("暂时无法回答", "请简短提问，或释放内存后重试", true);
+                        else stage.show("没有匹配的答案", "可到联网与播报下载本地小模型", true);
+                    } else if (problem instanceof VoiceNetwork.UnknownCity) stage.show("未找到这个城市", "请说城市名，例如“南宁明天天气”", true);
                     else stage.show("暂时查不到最新内容", "请检查网络和系统时间，按确定重试", true);
                 });
             }
         });
+    }
+
+    private List<VoiceFacts> answerQuestion(String phrase, VoiceOptions options, long now, VoiceNetwork task,
+                                             VoiceBrain worker, int id) throws Exception {
+        String q = VoiceCommand.normalize(phrase).replaceFirst("[?？啊呢呀]+$","")
+                .replaceFirst("^(?:你好|小助手|语音助手)?(?:请问|请你|请)?(?:帮我|给我|我想听|我想知道|告诉我)?","").replaceFirst("吧$","");
+        List<VoiceFacts> answer = VoiceKnowledge.local(q,now);
+        if (answer != null) return answer;
+        org.json.JSONObject cards = options.online() ? task.cards(now) : null;
+        if (cards != null) answer = VoiceKnowledge.find(cards,q,now,"GitHub");
+        if (answer == null) {
+            String local = new String(UpdateTransfer.read(getAssets().open("voice/cards.json"),16384),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            answer = VoiceKnowledge.find(new org.json.JSONObject(local),q,now,"内置");
+        }
+        if (answer != null) return answer;
+        if (q.isEmpty() || q.matches(".*(?:新闻|天气|气温|日出|日落|下雨|实时|最新|股价|比分|汇率).*"))
+            return VoiceKnowledge.say("暂时没有这项实时信息。可以问明天天气怎么样，或者最近有什么新闻。","语音助手");
+        if (!VoiceBrain.installed(this)) throw new java.io.IOException();
+        runOnUiThread(() -> {
+            if (current(id) && task == network) {
+                stage.show(phrase,"本机 AI 正在思考，按返回停止",false);
+                if (stage instanceof VoiceOrb) ((VoiceOrb)stage).hold();
+            }
+        });
+        return worker.answer(this,q);
     }
 
     private void displayAnswer(int index, boolean reading, boolean rotate) {

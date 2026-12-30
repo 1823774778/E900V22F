@@ -115,12 +115,16 @@ jobs:
           adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           file=qwen2.5-0.5b-instruct-q4_0.gguf
           adb shell run-as "$pkg" mkdir -p no_backup
-          adb exec-in run-as "$pkg" dd of="no_backup/$file" bs=65536 < "work/brain/$file"
-          adb shell run-as "$pkg" ls -l no_backup
+          adb shell -T "run-as $pkg sh -c 'cat > no_backup/$file'" < "work/brain/$file"
+          got=$(adb shell run-as "$pkg" sha256sum "no_backup/$file" | cut -d' ' -f1)
+          if [[ "$got" != "$(sha256sum "work/brain/$file" | cut -d' ' -f1)" ]]; then
+            echo "::error title=Weights::$got $(adb shell run-as "$pkg" ls -l no_backup)"
+            exit 1
+          fi
           timeout 120 adb shell am instrument -w -r -e brain yes "$pkg.test/$pkg.RemoteTest" | tee work/question.log
           grep -F 'Qwen OK' work/question.log || {
             cat work/question.log | head -5 | while IFS= read -r line; do echo "::error title=Brain::$line"; done
-            adb logcat -d -s E900RemoteTest:E | tail -5 | while IFS= read -r line; do echo "::error title=Brain::$line"; done
+            adb logcat -d -s E900RemoteTest:E | head -5 | while IFS= read -r line; do echo "::error title=Brain::$line"; done
             exit 1
           }
           echo "::notice title=Answer::$(grep 'Qwen OK' work/question.log)"

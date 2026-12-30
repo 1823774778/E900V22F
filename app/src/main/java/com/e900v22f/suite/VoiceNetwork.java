@@ -74,13 +74,14 @@ final class VoiceNetwork {
     }
 
     private static volatile JSONObject recent;
+    private static volatile long received;
 
     private JSONObject snapshot(String url, long now) throws Exception {
         JSONObject cached = recent;
-        if (sourceIsLive && cached != null && cached.optLong("generated") >= now-900
+        if (sourceIsLive && cached != null && now >= received && now-received < 600 && cached.optLong("generated") >= now-3600
                 && cached.optLong("generated") <= now+300) return cached;
         JSONObject result = VoiceFacts.verify(source.read(url, 16384), key, now);
-        if (sourceIsLive) recent = result;
+        if (sourceIsLive) { recent = result; received = now; }
         return result;
     }
 

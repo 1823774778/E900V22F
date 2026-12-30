@@ -17,6 +17,20 @@ class VoiceFeedTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             feed.headlines(b'<!DOCTYPE rss>'+rss, now)
 
+    def test_cards(self):
+        cards = json.loads((feed.Path(__file__).resolve().parents[1] /
+                            "app/src/main/assets/voice/cards.json").read_text(encoding="utf8"))
+        self.assertEqual(set(cards), {"百科", "成语", "古诗", "生活技巧", "盒子帮助"})
+        seen = set()
+        for rows in cards.values():
+            self.assertTrue(rows)
+            for aliases, text in rows:
+                self.assertTrue(0 < len(text) <= 72)
+                for alias in aliases.split("|"):
+                    self.assertTrue(alias and alias not in seen)
+                    seen.add(alias)
+        self.assertLess(len(json.dumps(cards, ensure_ascii=False).encode()), 9000)
+
     def test_midnight(self):
         t = dt.datetime(2026, 12, 31, 23, 45, tzinfo=feed.CST)
         raw = json.dumps(dict(current=dict(time='2026-12-31T23:45', temperature_2m=10, weather_code=3),

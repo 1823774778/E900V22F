@@ -145,6 +145,7 @@ jobs:
           path: |
             dist/
             ota/
+            scripts/fetch_brain.sh
             work/classes/
             work/json.jar
             app/src/main/assets/ota/release-public.der
@@ -201,6 +202,21 @@ jobs:
             done | sort > expected
             diff -u expected uploaded
           }
+          model=voice-qwen-v1
+          weights=qwen2.5-0.5b-instruct-q4_0.gguf
+          current
+          if ! gh release view "$model" --json isDraft --jq '.isDraft' | grep -qx false; then
+            bash scripts/fetch_brain.sh
+            if ! gh release view "$model" >/dev/null 2>&1; then
+              gh release create "$model" --draft --target "$GITHUB_SHA" --title "语音助手 · Qwen2.5 0.5B Q4_0" \
+                --notes "可选的本地问答模型。原文件来自 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/9217f5db79a29953eb74d5343926648285ec7e67 ，未修改，Apache-2.0。"
+            fi
+            gh release view "$model" --json isDraft --jq '.isDraft' | grep -qx true
+            gh release upload "$model" --clobber work/brain/*
+            gh release view "$model" --json assets --jq '.assets[].digest' | grep -Fx 'sha256:7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed'
+            gh release edit "$model" --draft=false --prerelease --latest=false
+            java -cp work/classes:work/json.jar com.e900v22f.suite.VoiceWeightsTest "work/brain/$weights"
+          fi
           tag="suite-build-$SUITE_BUILD"
           preview="ota-build-$SUITE_BUILD"
           stage "$tag" dist "E900V22F 8188 · 构建 $SUITE_BUILD"
