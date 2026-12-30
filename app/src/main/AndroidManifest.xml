@@ -39,14 +39,17 @@
         </activity>
         <activity android:name=".HomeDispatchActivity" android:exported="true" android:noHistory="true" android:taskAffinity=""
             android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay"/>
-        <activity android:name=".SettingsActivity" android:exported="true" android:launchMode="singleTask"
-            android:taskAffinity="com.e900v22f.suite.settings"
-            android:configChanges="keyboard|keyboardHidden|navigation" android:screenOrientation="landscape">
+        <activity android:name=".SystemFolderActivity" android:label="系统文件" android:screenOrientation="landscape"
+            android:exported="true" android:taskAffinity="com.e900v22f.suite.folder">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
             </intent-filter>
+        </activity>
+        <activity android:name=".SettingsActivity" android:exported="true" android:launchMode="singleTask"
+            android:taskAffinity="com.e900v22f.suite.settings"
+            android:configChanges="keyboard|keyboardHidden|navigation" android:screenOrientation="landscape">
             <intent-filter android:priority="999">
                 <action android:name="android.settings.SETTINGS"/>
                 <action android:name="android.settings.HOME_SETTINGS"/>

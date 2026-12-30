@@ -34,12 +34,13 @@ def changelog():
 def verify(dist, number, commit):
     require(25 <= number <= 2100000000 and re.fullmatch('[a-f0-9]{40}', commit), 'invalid build or commit')
     report = json.loads((dist/'boot-contract.json').read_text(encoding='utf8'))
-    expected = dict(build=number, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
-                    recovery_sha256=recovery.RELEASE_SHA256, sha256=media.sha256(dist/USB),
+    south = number >= 28
+    expected = dict(build=number, channel=recovery.SOUTH_CHANNEL if south else recovery.CHANNEL, base_sha256=media.BASE_SHA256,
+                    recovery_sha256=recovery.SOUTH_PARTITION if south else recovery.RELEASE_SHA256, sha256=media.sha256(dist/USB),
                     suite_sha256=media.sha256(dist/'E900V22FSuite.apk'), halotv_sha256=media.sha256(dist/'HaloTV.apk'))
     require(expected['halotv_sha256'] == remote.HALO_SHA256, 'unexpected launcher hash')
     require(all(report.get(k) == v for k, v in expected.items()), 'mismatched USB, apps or report')
-    require(report.get('online_ota') is True, 'missing OTA eligibility flag')
+    require(report.get('online_ota') is (not south), 'missing OTA eligibility flag')
     checks = report.get('image_checks', {})
     require(checks.get('default_home') == remote.HALOTV + '/' + remote.HALO_ACTIVITY, 'unexpected default home')
     voice = checks.get('remote_voice', {})
@@ -93,9 +94,10 @@ def publish(dist, number, commit, notes_path, halotv):
     sums = dist/'SHA256SUMS.txt'
     require({p.name for p in dist.iterdir() if p != sums} == ASSETS, 'unexpected release files')
     sums.write_bytes(''.join(f'{media.sha256(dist/name)}  {name}\n' for name in sorted(ASSETS)).encode('ascii'))
+    mode = '华南 Recovery 版仅限 USB 线刷，旧版 OTA 与此版不兼容。系统镜像已回读，未验证实机启动和卡刷。' if number >= 28 else '实验性在线 OTA'
     intro = f'''# E900V22F 8188 · 套件 {version} · 构建 {number}
 
-**实验性在线 OTA 已开放。** 对应的[签名包与清单](https://github.com/{REPO}/releases/tag/ota-build-{number})独立发布。请通过套件 1.9.0 或更高版本的「关于设备 → 系统更新」操作。缺少安装权限需先线刷。请先备份并准备线刷恢复，单槽无自动回滚。历史构建 16 升 19 有卡开机图反馈，尚未完成实机升级验证。
+**{mode}**
 
 {notes}
 
@@ -120,8 +122,9 @@ if __name__ == '__main__':
     parser.add_argument('--commit', required=True)
     parser.add_argument('--notes', type=Path, required=True)
     parser.add_argument('--halotv', type=Path, default=Path('work/halotv'))
-    parser.add_argument('--key', type=Path, required=True)
-    parser.add_argument('--ota', type=Path, required=True)
+    parser.add_argument('--key', type=Path)
+    parser.add_argument('--ota', type=Path)
     args = parser.parse_args()
     publish(args.dist, args.build, args.commit, args.notes, args.halotv)
-    sign_feed(args.ota, args.build, args.commit, args.key)
+    if args.build < 28:
+        sign_feed(args.ota, args.build, args.commit, args.key)

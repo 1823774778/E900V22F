@@ -155,3 +155,20 @@ def build(base, items, target):
             'recovery readback mismatch')
     print('fh8188-v1 recovery verified, unmodified kernel, recovery executable and fstab, SHA-256', sha(image))
     return '0x' + header[576:608].hex(), sha(image)
+
+# Keep historical constants intact for audits and old signed OTA fixtures.
+SOUTH_CHANNEL = 'fh8188-south-usb'
+SOUTH_INPUT = '0df78e947996e84736bb3e4f75b2947c2a56258b25c7a22ca6422940949e74d0'
+SOUTH_PARTITION = 'e94aca7059bb9b8db78cd37b555fa5583a124ad0127512d87b0b87928bceb847'
+
+
+def south(target):
+    image = (ROOT / 'lab/south/recovery.img').read_bytes()
+    require(len(image) == 18739200 and sha(image) == SOUTH_INPUT, 'wrong South recovery')
+    entries = cpio(gzip.decompress(parts(image)[1]))
+    require(b'ro.product.device=p291_iptv' in entries['prop.default'][1].splitlines()
+            and b'/udisk/factory_update_param.aml' in entries['sbin/recovery'][1], 'wrong Recovery interface')
+    payload = image.ljust(SIZE, bytes(1))
+    require(sha(payload) == SOUTH_PARTITION, 'wrong partition payload')
+    target.write_bytes(payload)
+    return '0x'+image[576:608].hex(), SOUTH_PARTITION

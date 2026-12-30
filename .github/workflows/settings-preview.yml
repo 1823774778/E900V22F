@@ -83,7 +83,7 @@ jobs:
           set -euo pipefail
           bash scripts/fetch_halotv.sh
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -PtvPreview=true 2>&1 | tee work/debug.log || {
+          ./gradlew --no-daemon :live:assembleDebug :files:assembleDebug :app:assembleDebug :app:assembleDebugAndroidTest -PtvPreview=true 2>&1 | tee work/debug.log || {
             grep -A4 'error:' work/debug.log | head -n 10 | while IFS= read -r line; do echo "::error title=Java::$line"; done
             exit 1
           }
@@ -108,6 +108,24 @@ jobs:
             tail -n 10 work/settings-check.log | while IFS= read -r line; do echo "::error title=Settings::$line"; done
             exit 1
           }
+      - name: Check system folder, file browser and TV controls
+        run: |
+          set -euo pipefail
+          adb install -r live/build/outputs/apk/debug/live-debug.apk
+          adb install -r -g files/build/outputs/apk/debug/files-debug.apk
+          adb shell am start -W -n com.e900v22f.suite/.SystemFolderActivity
+          adb shell uiautomator dump /sdcard/folder.xml
+          adb exec-out cat /sdcard/folder.xml | grep -F '小白文件夹'
+          adb shell am start -W -n com.e900v22f.files/.FilesActivity
+          adb shell uiautomator dump /sdcard/files.xml
+          adb exec-out cat /sdcard/files.xml | grep -F '内部存储'
+          adb shell am start -W -n com.e900v22f.live/.LiveActivity
+          adb shell input keyevent 23
+          adb shell uiautomator dump /sdcard/tv.xml
+          adb exec-out cat /sdcard/tv.xml | grep -F '上下选台'
+          adb shell input keyevent 22 22 20 23
+          adb shell dumpsys window windows | grep 'mCurrentFocus=' | grep -F 'com.e900v22f.live'
+          adb shell am force-stop com.e900v22f.live
       - name: Ask Qwen a question and synthesize the answer on Android 9
         run: |
           set -euo pipefail

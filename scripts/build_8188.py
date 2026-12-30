@@ -133,6 +133,8 @@ def system(work, suite, halotv, build, recovery_id):
             tx.remove(path)
         install(tx, suite, 'E900V22FSuite', remote.SUITE)
         install(tx, halotv, 'HaloTV', remote.HALOTV)
+        for name, pkg in [('SkyLive','com.e900v22f.live'), ('WhiteFiles','com.e900v22f.files')]:
+            install(tx, work.parent/(name+'.apk'), name, pkg)
         tx.edit('/opt/etc/starthome.xml', remote.start_home)
         tx.edit('/opt/etc/fhkeyfunction.xml', remote.key_policy)
         allow = tx.reader.file('/opt/etc/delayWhiteApps.txt').rstrip() + b'\n'
@@ -152,9 +154,9 @@ def system(work, suite, halotv, build, recovery_id):
         require(tx.reader.find('/bin/uncrypt') is not None and b'service setup-bcb ' in tx.reader.file('/etc/init/uncrypt.rc'),
                 'missing RecoverySystem service')
         tx.edit('/build.prop', lambda data: properties(data, {**remote.HOME_PROPS, 'ro.e900v22f.build': str(build),
-                'ro.expect.recovery_id': recovery_id, 'ro.e900v22f.recovery': recovery.RELEASE_SHA256,
+                'ro.expect.recovery_id': recovery_id, 'ro.e900v22f.recovery': recovery.SOUTH_PARTITION,
                 'ro.e900v22f.suite': SUITE_VERSION, 'ro.e900v22f.desktop': 'halotv',
-                'ro.e900v22f.settings': remote.SUITE, 'ro.e900v22f.channel': recovery.CHANNEL}))
+                'ro.e900v22f.settings': remote.SUITE, 'ro.e900v22f.channel': recovery.SOUTH_CHANNEL}))
 
 
 def vendor(work):
@@ -207,6 +209,14 @@ def main():
     work.mkdir(exist_ok=True, parents=True)
     output = args.output
     output.mkdir(exist_ok=True)
+    require(args.build >= 28, 'South requires a new build number')
+    for name, pkg in [('SkyLive','com.e900v22f.live'), ('WhiteFiles','com.e900v22f.files')]:
+        path = work.parent/(name+'.apk')
+        output_cert = subprocess.check_output([args.tools/'apksigner','verify','--print-certs',path])
+        require(APK_CERT.encode() in output_cert and b'Signer #2' not in output_cert,'app signature mismatch')
+        details = subprocess.check_output([args.tools/'aapt','dump','badging',path])
+        require(f"package: name='{pkg}' versionCode='{args.build}'".encode() in details
+                and b'application-debuggable' not in details and b'launchable-activity:' in details, 'app mismatch')
     check_apks(args.suite, args.halotv, args.tools, args.build)
     header, items, original = media.extract(args.base, work)
     require(items[media.RECOVERY].size == recovery.SIZE, 'bad recovery partition size')
@@ -214,7 +224,7 @@ def main():
     parts[media.DT].write_bytes(panel.patch(original))
     print('AZ201 2G LED wiring updated, all other boards byte-identical')
     parts[media.RECOVERY] = work / 'recovery.img'
-    recovery_id, recovery_sha = recovery.build(args.base, items, parts[media.RECOVERY])
+    recovery_id, recovery_sha = recovery.south(parts[media.RECOVERY])
     system(work, args.suite, args.halotv, args.build, recovery_id)
     vendor(work)
     handoff = contract.verify(args.base, items, work, args.build)
@@ -225,11 +235,11 @@ def main():
     media.pack(args.base, candidate, header, items, parts)
     report = media.verify(args.base, candidate, items, parts, work)
     panel.verify(original, parts[media.DT].read_bytes())
-    report.update(build=args.build, channel=recovery.CHANNEL, recovery_sha256=recovery_sha,
+    report.update(build=args.build, channel=recovery.SOUTH_CHANNEL, recovery_sha256=recovery_sha,
                   base_sha256=media.BASE_SHA256, halotv_sha256=media.sha256(args.halotv), suite_sha256=media.sha256(args.suite),
                   panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
-                  remote_layouts=remote.VOICE_SCANS, image_checks=handoff, online_ota=True, hardware_tested=False)
+                  remote_layouts=remote.VOICE_SCANS, image_checks=handoff, online_ota=False, hardware_tested=False)
     candidate.replace(output / USB)
     for src, dest in [(args.suite, 'E900V22FSuite.apk'), (args.halotv, 'HaloTV.apk')]:
         if src.resolve() != (output / dest).resolve():

@@ -14,8 +14,9 @@ MARKER = '/etc/e900v22f-ota.prop'
 
 def ota_marker(build):
     require(type(build) is int and 14 <= build <= 2100000000, 'invalid firmware build')
-    return (f'ro.e900v22f.build={build}\nro.e900v22f.channel={recovery.CHANNEL}\n'
-            f'ro.e900v22f.recovery={recovery.RELEASE_SHA256}\n').encode('ascii')
+    channel, digest = (recovery.SOUTH_CHANNEL, recovery.SOUTH_PARTITION) if build >= 28 else (recovery.CHANNEL, recovery.RELEASE_SHA256)
+    return (f'ro.e900v22f.build={build}\nro.e900v22f.channel={channel}\n'
+            f'ro.e900v22f.recovery={digest}\n').encode('ascii')
 
 
 def verify_identity(system, build):
@@ -118,6 +119,9 @@ def verify(base, items, work, build):
         require(system.metadata(system.find(engine))[0] == 0o100755, 'question engine cannot execute')
         speaker = system.file('/priv-app/E900V22FSuite/lib/arm/libe900speech.so')
         require(b'Java_com_e900v22f_suite_Mandarin_render' in speaker, 'missing ARM speech renderer')
+        for name in ('SkyLive', 'WhiteFiles'):
+            require(system.file(f'/app/{name}/{name}.apk')[:4] == b'PK\x03\x04', 'missing system app '+name)
+        require(recovery.sha((work/'recovery.img').read_bytes()) == recovery.SOUTH_PARTITION, 'unexpected Recovery')
         voice = verify_voice(system, vendor)
         home = verify_home(system, vendor)
         verify_identity(system, build)
@@ -135,6 +139,6 @@ def verify(base, items, work, build):
                      b'(allow uncrypt app_data_file (file (ioctl read getattr lock map open)))'):
             require(rule in policy, 'missing OTA policy rule: ' + rule.decode())
     return {'default_home': home, 'remote_voice': voice, 'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
-            'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
+            'system_apps': ['com.e900v22f.live','com.e900v22f.files'], 'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
             'misc_mapping_checked': True, 'cache_bytes': 64 << 20, 'recovery_boot_tested': False,
             'readable_ota_identity': MARKER, 'identity_matches_build_prop': True}

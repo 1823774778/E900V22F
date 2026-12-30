@@ -76,7 +76,7 @@ final class SettingsUpdates {
         });
         host.toggle("下载加速", proxy ? "gh-proxy.com · 失败后直连 GitHub" : "GitHub 直连", proxy,
                 () -> { proxy = !proxy; host.refresh(); });
-        host.row("系统安装", "实验性 OTA · 单槽无自动回滚", null);
+        host.row("系统安装", firmware >= 28 ? "华南 Recovery · 仅 USB · 单槽无自动回滚" : "实验性 OTA · 单槽无自动回滚", null);
         host.row("清理下载", "仅删除本应用的 OTA 缓存", () ->
                 host.confirm("清理下载", "删除已下载的 OTA 文件和断点？", "删除", this::clear));
     }
@@ -164,7 +164,7 @@ final class SettingsUpdates {
     }
 
     private boolean compatible(long build) {
-        return SystemRoutes.system(host.getApplicationInfo()) && certificate()
+        return build < 28 && SystemRoutes.system(host.getApplicationInfo()) && certificate()
                 && UpdateManifest.matches(OtaPreflight.CHANNEL, Build.FINGERPRINT, Build.DEVICE, Build.VERSION.SDK_INT, build);
     }
 
@@ -215,6 +215,7 @@ final class SettingsUpdates {
     }
 
     private String readiness() {
+        if (identity() >= 28) return "华南 Recovery 仅支持 USB 版，禁止旧通道 OTA";
         for (String name : new String[]{"RECOVERY", "REBOOT", "ACCESS_CACHE_FILESYSTEM"}) {
             if (host.checkSelfPermission("android.permission." + name) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                 return "缺少系统升级权限，请先线刷新版固件";

@@ -60,13 +60,14 @@ final class FirmwareIdentity {
                 require(props.put(k, line.substring(cut + 1).trim()) == null, "系统标识字段重复");
             }
         }
-        require("fh8188-v1".equals(props.get(CHANNEL)), "固件通道不匹配");
-        require("84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e".equals(props.get(RECOVERY)),
+        boolean south = "fh8188-south-usb".equals(props.get(CHANNEL));
+        require(south || "fh8188-v1".equals(props.get(CHANNEL)), "固件通道不匹配");
+        require(south ? "e94aca7059bb9b8db78cd37b555fa5583a124ad0127512d87b0b87928bceb847".equals(props.get(RECOVERY)) : "84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e".equals(props.get(RECOVERY)),
                 "Recovery 标识不匹配");
         String value = props.get(BUILD);
         require(value != null && value.matches("[1-9][0-9]{0,9}"), "构建号无效");
         long build = Long.parseLong(value);
-        require(build >= 14 && build <= 2100000000L, "构建号超出范围");
+        require(build >= (south ? 28 : 14) && build <= 2100000000L, "构建号超出范围");
         return build;
     }
 

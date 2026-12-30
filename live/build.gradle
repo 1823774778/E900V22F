@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.e900v22f.live'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.e900v22f.live'
+        minSdk 28
+        targetSdk 34
+        versionCode = Integer.parseInt(System.getenv('SUITE_BUILD') ?: '28')
+        versionName '1.0.0'
+    }
+}

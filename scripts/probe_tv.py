@@ -38,7 +38,7 @@ def inspect(row):
         codec,w,h = result.stdout.decode().splitlines()[0].split(',')[:3]
         if int(h) < 720 or int(h) > 1080 or codec not in ('h264','hevc'):
             return 'other',tag+' '+codec+' '+h
-        time.sleep(11)
+        time.sleep(25)
         again = get(url,100000).decode()
         if again == body or files[-1] == [x for x in again.splitlines() if x and not x.startswith('#')][-1]:
             return 'static',tag
@@ -52,4 +52,6 @@ if __name__ == '__main__':
     with futures.ThreadPoolExecutor(12) as pool:
         results = list(pool.map(inspect,rows))
     for key in ('hd','static','other','offline'):
-        print('::notice::'+key+' '+', '.join(v for k,v in results if k == key))
+        values = [v for k,v in results if k == key]
+        for i in range(0,len(values),14):
+            print('::notice::'+key+' '+', '.join(values[i:i+14]))
