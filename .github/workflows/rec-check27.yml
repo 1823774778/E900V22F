@@ -1,0 +1,28 @@
+name: Isolated 8188 Recovery comparison
+on:
+  push:
+    branches: [codex/rec-check27]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect pinned inputs and read back a temporary substitution
+        run: |
+          set -euo pipefail
+          mkdir work
+          url=https://github.com/1823774778/E900V22F/releases/download
+          curl -fsSL --retry 4 --proto '=https' "$url/base-fh8188/E900V22F-fh8188-base.img" -o work/base.img
+          curl -fsSL --retry 4 --proto '=https' "$url/suite-build-27/E900V22F-Suite-USB.img" -o work/27.img
+          python3 scripts/compare_rec27.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recovery-comparison
+          path: work/report.json
+          if-no-files-found: error
+          retention-days: 7
