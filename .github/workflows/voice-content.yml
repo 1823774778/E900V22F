@@ -24,6 +24,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          sparse-checkout: |
+            scripts/voice_feed.py
+            app/src/main/java/com/e900v22f/suite
+            app/src/main/assets/ota/release-public.der
+            tests
+          sparse-checkout-cone-mode: false
       - name: Collect public headlines and the Qinzhou forecast
         run: python3 scripts/voice_feed.py --output facts.json
       - name: Sign voice data with a distinct message prefix
@@ -69,3 +75,4 @@ jobs:
           gh api --method PUT "$path" -f branch="$ref" -f sha="$previous" -f message="Refresh signed voice data" \
             -f content="$(base64 -w0 voice.json)" --silent
           gh api "$path?ref=$ref" --jq .content | base64 -d | cmp voice.json -
+          echo "::notice title=Verified::$(jq -r 'keys | join(", ")' facts.json)"

@@ -2,7 +2,7 @@
 
 [![固件构建](https://github.com/1823774778/E900V22F/actions/workflows/build.yml/badge.svg)](https://github.com/1823774778/E900V22F/actions/workflows/build.yml) · [固件下载](https://github.com/1823774778/E900V22F/releases/latest) · [更新日志](CHANGELOG.md)
 
-面向创维 E900V22F 的 Android 9 实验固件，默认使用 [HaloTV 5.4 标准版](https://github.com/Null9797/halo-tv/releases/tag/v5.4-halo)，内置电视版系统设置和离线语音助手，支持中文、英文字母与数字。目标板为 GXLX3 AZ201 2G（S905L3S / S905L3SB，`p291_iptv`）。同型号盒子可能存在不同板型，刷机前请核对芯片、内存和板号，备份重要数据并准备匹配的恢复包。
+面向创维 E900V22F 的 Android 9 实验固件，默认使用 [HaloTV 5.4 标准版](https://github.com/Null9797/halo-tv/releases/tag/v5.4-halo)，内置电视版系统设置和支持联网问答的语音助手，支持中文、英文字母与数字。目标板为 GXLX3 AZ201 2G（S905L3S / S905L3SB，`p291_iptv`）。同型号盒子可能存在不同板型，刷机前请核对芯片、内存和板号，备份重要数据并准备匹配的恢复包。
 
 > **实体盒子待验证。** 离线构建和模拟器测试无法证明实际冷启动、面板接线、蓝牙麦克风和断电恢复正常。历史第 4、9 版有黑屏或遥控异常反馈，第 9 版 OTA 会清空数据。请勿混用旧附件。
 
@@ -46,6 +46,7 @@ Android 9 的 [RecoverySystem](https://android.googlesource.com/platform/framewo
 
 ## 桌面、设置与遥控器
 
+- 1.10.0 起，「桌面与屏保 → 隐藏原桌面图标」控制厂商 FHStartHome 入口。HaloTV 5.4 会把额外的 HOME 入口也显示为“原桌面”。本项目固件在 HaloTV 是唯一可接管主页的默认桌面时，关闭厂商分发 Activity 并复核 HOME 解析结果，保留 APK 和数据。切换桌面前可关闭该开关恢复。遇到其他可用桌面、缺少系统权限或无法确认主页时，优先保留主页路径。可在 HaloTV 选中卡片后长按确定，从菜单中隐藏。
 - 套件 1.8.0 检测到 HaloTV 后，从本项目的桌面选择列表移除旧 GenTV 项。8188 完整固件在 HaloTV 成为默认桌面后，使用系统组件管理权限隐藏本项目旧签名 GenTV 的启动入口，不卸载应用、不清数据。旧固件单装 APK 可能没有该权限，若仍有旧图标，可在 HaloTV 中选中它并从图标菜单选择隐藏。其他手动安装的同名应用不自动处理。
 - 点按已绑定的语音键，左下角圆球向右展开并开始本次收音。返回关闭浮窗，按确定可结束说话。候选指令需确认，多个应用用左右键选择。手动启动助手和混合听写仍使用完整页面。控制模式静音等待约 600 毫秒，听写为 1.5 秒。退出后短暂缓存离线模型，不保留录音。
 
@@ -74,6 +75,21 @@ Android 9 的 [RecoverySystem](https://android.googlesource.com/platform/framewo
 | 遥控器直连 · 已解码 | 语音数据已到达本机。若显示传输中断，核对指令后再执行。 |
 
 助手仅在用户发起收音后，向唯一匹配、已配对的移动遥控器查询 HID 语音接口。仅匹配 F8、F9、FB、FC 这组语音报告和读写能力时才发送开麦指令，使用 [G.722.1 接收器](native/remote-voice/README.md) 将数据解码成 16 kHz 单声道音频。该库的 LGPL 许可证、源码和重建脚本随 APK 提供。没有兼容的语音接口或未收到有效音频时，助手会尝试系统录音。蓝牙直连不需要在线服务，录音受麦克风权限和系统静音状态控制。物理遥控器的协议和蓝牙收音效果仍需实机验证。
+
+## 联网问答和普通话播报
+
+在「设置 → 语音助手 → 联网与播报」选择天气城市、语音播报和 GitHub 加速。默认钦州，可改成其他中文城市名。城市设置独立于 HaloTV，无需开启定位。语音助手的联网和播报默认开启，关掉联网仍可使用本机控制和听写。可以点按语音键提问，也可以在完整助手右侧直接选择问题。
+
+| 说法 | 回答 |
+| --- | --- |
+| 今天天气怎么样 | 默认城市的天气、当前气温和当日温度范围 |
+| 明天南宁会下雨吗、桂林后天天气 | 本次查询指定城市，保留原默认城市 |
+| 最近的新闻是什么、播报一下最新新闻 | 最多三条近期标题，附来源和北京时间。左右切换，返回停止 |
+
+- 识别、听写和普通话合成都在设备上运行。只在发起问答后查询，录音、听写和完整问题不会上传。语音内容可在设置里单独关闭。浮窗以半透明底、局部模糊光斑和多色渐变显示，Android 9 不读取其他应用画面，支持的 Android 12 以上系统另启用窗口背景模糊。
+- [GitHub 内容分支](https://github.com/1823774778/E900V22F/tree/voice-content) 与固件分开。[内容工作流](.github/workflows/voice-content.yml) 每小时第 8 和 38 分钟计划刷新钦州预报及[中新网即时新闻](https://www.chinanews.com.cn/rss/scroll-news.xml)，实际运行可能延迟。客户端检查签名，只接收一小时内生成的文件、过去 24 小时内的标题，以及日期匹配的天气。不会执行内容里的网址或指令。
+- 默认先从 gh-proxy.com 访问同一公共文件，350 毫秒未完成时尝试 GitHub 直连，750 毫秒未取得有效结果时再直连天气源或[央视网](https://news.cctv.com/)。关闭加速后无需代理。其他城市直接查天气，常用城市使用内置市区坐标，其余城市会发送城市名进行地名查询。各服务可见网络请求的来源 IP。城市重名、设备时钟错误、网络限制或数据源变更可能导致查询失败。
+- 天气来自 [Open-Meteo](https://open-meteo.com/)，城市查询数据来自 [GeoNames](https://www.geonames.org/)，依照 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 转成中文天气描述和整度气温。普通话使用 [Mili TTS 苏晴](https://huggingface.co/kevinzhow/mili-tts) 的 Q4_1 语音与 [Chibi](https://github.com/kevinzhow/chibi_tts_flutter) 运行库，许可证与声明见 APK 内 `assets/licenses/mandarin`。无须另装系统朗读服务。
 
 ## 离线语音与听写
 
