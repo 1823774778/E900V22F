@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 final class VoiceCommand {
     enum Action { HOME, HALOTV, HALO_SETTINGS, EXIT, SETTINGS, WIFI, BLUETOOTH, DISPLAY, SOUND, APPS, INFO,
         RAISE, LOWER, MUTE, UNMUTE, LEVEL, OPEN, STORAGE, DATE, LOCATION, ACCESS,
-        HOMES, PLAY, PAUSE, NEXT, PREVIOUS, DICTATE, WEATHER, NEWS, UNKNOWN }
+        HOMES, PLAY, PAUSE, NEXT, PREVIOUS, DICTATE, WEATHER, NEWS, SUN, UNKNOWN }
 
     final Action action;
     final String argument;
@@ -31,7 +31,7 @@ final class VoiceCommand {
     private static final Pattern WEATHER = Pattern.compile(
             "(今天|今日|明天|后天|现在)?(?:的)?([一-龥]{2,8}?)??(今天|今日|明天|后天|现在)?的?"
             + "(?:天气(?:预报|情况)?(?:怎么样|怎样|如何|好不好|好吗|是什么样的|是什么|多少度|冷不冷|热不热|会下雨吗)?"
-            + "|(?:气温|温度)(?:怎么样|是多少度|是多少|多少度|多少|如何)?|(?:会不会|会|要|有没有)?下雨吗?|要带伞吗|需要带伞吗|多少度)");
+            + "|(?:气温|温度)(?:怎么样|是多少度|是多少|多少度|多少|如何)?|(?:会不会|会|要|有没有)?下雨吗?|(?:几点|什么时候)?(?:日出|日落|太阳升起|太阳落山)(?:时间|是几点|几点)?|要带伞吗|需要带伞吗|多少度)");
 
     private static final Pattern LEVEL = Pattern.compile(
             "(?:把|将)?(?:媒体|电视|盒子)?(?:音量|声音)(?:调到|调整到|调为|设为|设置为|设置成|调成|到|调整为|调至|设置到|调)?(?:百分之)?([0-9零〇一二两三四五六七八九十百]{1,3})(?:%|％)?");
@@ -51,10 +51,10 @@ final class VoiceCommand {
             if (place.matches()) {
                 String city = place.group(2) == null ? "" : place.group(2);
                 if (city.matches("本地|当地|这里|这边|我们这边|我这里")) city = "";
-                if (!city.matches(".*(?:打开|进入|启动|播放|不要|取消|关闭|新闻|昨天|后天|明天|今天|下周|周末|最近|未来|这周|这几天|星期|现在|如何|不是|不查|不听|我的|想听|查看).*")
+                if (!city.matches(".*(?:打开|进入|启动|播放|不要|取消|关闭|新闻|昨天|后天|明天|今天|下周|周末|最近|未来|这周|这几天|星期|现在|如何|不是|不查|不听|我的|想听|查看|几点|什么时候|为什么|告诉|可以|能否|请问|想知道|预报|有没有|出门|需要).*")
                         && (place.group(1) == null || place.group(3) == null)) {
                     String day = place.group(1) != null ? place.group(1) : place.group(3);
-                    return new VoiceCommand(Action.WEATHER, ("明天".equals(day) ? "1" : "后天".equals(day) ? "2" : "0") + city);
+                    return new VoiceCommand(weather.matches(".*(日出|日落|太阳升起|太阳落山).*") ? Action.SUN : Action.WEATHER, ("明天".equals(day) ? "1" : "后天".equals(day) ? "2" : "0") + city);
                 }
             }
         }

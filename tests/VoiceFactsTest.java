@@ -25,12 +25,23 @@ final class VoiceFactsTest {
             JSONObject live = VoiceFacts.verify(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[0])),pub,clock);
             boolean weather = live.has("钦州"), news = live.has("news");
             check(weather || news);
+            check(VoiceKnowledge.find(live.getJSONObject("cards"),"每日百科",clock,"GitHub") != null);
+            if (weather) VoiceFacts.sunlight(live.getJSONObject("钦州"),"钦州",0,clock);
             if (weather) for (int day=0; day<3; day++) VoiceFacts.weather(live.getJSONObject("钦州"), "钦州", day, clock);
             if (news) VoiceFacts.news(live.getJSONArray("news"),clock,"中新网");
             System.out.println("Voice feed verified with production code, weather=" + weather + ", news=" + news);
             return;
         }
         long now = LocalDateTime.parse("2026-12-30T12:00").toEpochSecond(VoiceFacts.ZONE);
+        check(VoiceKnowledge.local("明天星期几",now).get(0).text.contains("星期四"));
+        check(VoiceKnowledge.local("十二乘以三等于多少",now).get(0).text.equals("结果是36"));
+        check(VoiceKnowledge.local("一百零二除以零",now).get(0).text.contains("不能"));
+        check(VoiceKnowledge.local("3除以7",now).get(0).text.contains("约为"));
+        JSONObject cards = new JSONObject(new String(java.nio.file.Files.readAllBytes(
+                java.nio.file.Paths.get("app/src/main/assets/voice/cards.json")),StandardCharsets.UTF_8));
+        for (String q : new String[]{"讲一个成语","静夜思","天空为什么是蓝色的","亡羊补牢是什么意思","生活小技巧","怎么更新系统"})
+            check(VoiceKnowledge.find(cards,q,now,"本机") != null);
+        check(VoiceKnowledge.find(cards,"打开静夜思",now,"本机") == null);
         JSONObject sample = new JSONObject("{\"current\":{\"time\":\"2026-12-30T11:45\",\"temperature_2m\":-3,\"weather_code\":2},"
                 + "\"daily\":{\"time\":[\"2026-12-30\",\"2026-12-31\",\"2027-01-01\"],\"temperature_2m_min\":[-4,4,6],"
                 + "\"temperature_2m_max\":[2,9,10],\"weather_code\":[2,61,95]}}");

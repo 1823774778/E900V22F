@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 
 SOURCE = 'https://www.chinanews.com.cn/rss/scroll-news.xml'
 FORECAST = ('https://api.open-meteo.com/v1/forecast?latitude=21.96&longitude=108.65'
-            '&current=temperature_2m,weather_code&daily=temperature_2m_min,temperature_2m_max,weather_code'
+            '&current=temperature_2m,weather_code&daily=temperature_2m_min,temperature_2m_max,weather_code,sunrise,sunset'
             '&timezone=Asia%2FShanghai&forecast_days=3')
 DOMAIN = b'E900-VOICE-1\n'
 CST = dt.timezone(dt.timedelta(hours=8))
@@ -54,7 +54,7 @@ def forecast(raw, now):
     if daily['time'] != [str(local.date()+dt.timedelta(days=i)) for i in range(3)]:
         raise ValueError('Wrong dates')
     return dict(current={k: current[k] for k in ('time', 'temperature_2m', 'weather_code')},
-                daily={k: daily[k] for k in ('time', 'temperature_2m_min', 'temperature_2m_max', 'weather_code')})
+                daily={k: daily[k] for k in ('time', 'temperature_2m_min', 'temperature_2m_max', 'weather_code', 'sunrise', 'sunset') if k in daily})
 
 
 def collect():
@@ -73,6 +73,8 @@ def collect():
             print('::warning::No China News Service headlines')
     if len(content) == 1:
         raise ValueError('No fresh data to publish')
+    path = Path(__file__).resolve().parents[1] / 'app/src/main/assets/voice/cards.json'
+    content['cards'] = json.loads(path.read_text(encoding='utf8'))
     return content
 
 

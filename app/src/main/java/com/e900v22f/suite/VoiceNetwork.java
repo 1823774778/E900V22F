@@ -33,12 +33,14 @@ final class VoiceNetwork {
     interface Source { byte[] read(String url, int limit) throws Exception; }
     static final class UnknownCity extends IOException { }
     private final Source source;
+    private final boolean sourceIsLive;
     private final byte[] key;
     private final boolean accelerate;
     private final java.util.Set<HttpsURLConnection> connections = ConcurrentHashMap.newKeySet();
     private volatile boolean closed;
 
     VoiceNetwork(byte[] publicKey, boolean proxy, Source test) {
+        sourceIsLive = test == null;
         source = test == null ? this::get : test;
         key = publicKey;
         accelerate = proxy;
@@ -71,8 +73,42 @@ final class VoiceNetwork {
         }, "voice-cancel").start();
     }
 
-    private List<VoiceFacts> github(String url, boolean news, int day, long now) throws Exception {
-        JSONObject doc = VoiceFacts.verify(source.read(url, 16384), key, now);
+    private static volatile JSONObject recent;
+
+    private JSONObject snapshot(String url, long now) throws Exception {
+        JSONObject cached = recent;
+        if (sourceIsLive && cached != null && cached.optLong("generated") >= now-900
+                && cached.optLong("generated") <= now+300) return cached;
+        JSONObject result = VoiceFacts.verify(source.read(url, 16384), key, now);
+        if (sourceIsLive) recent = result;
+        return result;
+    }
+
+    JSONObject cards(long now) throws InterruptedException {
+        ExecutorService routes = Executors.newFixedThreadPool(2);
+        CompletionService<JSONObject> done = new ExecutorCompletionService<>(routes);
+        try {
+            long end = System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(1500);
+            if (accelerate) done.submit(() -> snapshot(FAST, now).getJSONObject("cards"));
+            done.submit(() -> {
+                if (accelerate) Thread.sleep(300);
+                return snapshot(RAW, now).getJSONObject("cards");
+            });
+            for (int left = accelerate ? 2 : 1; !closed && left > 0; left--) {
+                Future<JSONObject> answer = done.poll(end-System.nanoTime(), TimeUnit.NANOSECONDS);
+                if (answer == null) break;
+                try { return answer.get(); } catch (ExecutionException ignored) { }
+            }
+            return null;
+        } finally {
+            routes.shutdownNow();
+            cancel();
+        }
+    }
+
+    private List<VoiceFacts> github(String url, boolean news, boolean sun, int day, long now) throws Exception {
+        JSONObject doc = snapshot(url, now);
+        if (sun) return VoiceFacts.sunlight(doc.getJSONObject("钦州"), "钦州", day, now);
         return news ? VoiceFacts.news(doc.getJSONArray("news"), now, "中新网")
                 : VoiceFacts.weather(doc.getJSONObject("钦州"), "钦州", day, now);
     }
@@ -103,18 +139,20 @@ final class VoiceNetwork {
         throw new UnknownCity();
     }
 
-    private List<VoiceFacts> direct(boolean news, String city, int day, long now) throws Exception {
+    private List<VoiceFacts> direct(boolean news, boolean sun, String city, int day, long now) throws Exception {
         if (news) return VoiceFacts.directNews(read(NEWS, 262144), now);
         String request = WEATHER + coordinates(city)
-                + "&current=temperature_2m,weather_code&daily=temperature_2m_min,temperature_2m_max,weather_code"
+                + "&current=temperature_2m,weather_code&daily=temperature_2m_min,temperature_2m_max,weather_code,sunrise,sunset"
                 + "&timezone=Asia%2FShanghai&forecast_days=3";
-        return VoiceFacts.weather(new JSONObject(read(request, 32768)), city, day, now);
+        JSONObject data = new JSONObject(read(request, 32768));
+        return sun ? VoiceFacts.sunlight(data,city,day,now) : VoiceFacts.weather(data,city,day,now);
     }
 
     List<VoiceFacts> query(VoiceCommand command, String defaultCity, long now) throws Exception {
         if (closed) throw new InterruptedIOException();
         boolean news = command.action == VoiceCommand.Action.NEWS;
-        if (!news && command.action != VoiceCommand.Action.WEATHER) throw new IOException();
+        boolean sun = command.action == VoiceCommand.Action.SUN;
+        if (!sun && !news && command.action != VoiceCommand.Action.WEATHER) throw new IOException();
         int day = news ? 0 : command.argument.charAt(0)-'0';
         String requested = news ? "" : command.argument.substring(1);
         String city = (requested.isEmpty() ? defaultCity : requested).replaceFirst("(?<=..)市$", "");
@@ -126,18 +164,18 @@ final class VoiceNetwork {
         try {
             if (feed) {
                 if (accelerate) {
-                    done.submit(() -> github(FAST, news, day, now));
+                    done.submit(() -> github(FAST, news, sun, day, now));
                     pending++;
                 }
                 done.submit(() -> {
                     if (accelerate) Thread.sleep(350);
-                    return github(RAW, news, day, now);
+                    return github(RAW, news, sun, day, now);
                 });
                 pending++;
             }
             done.submit(() -> {
                 if (feed) Thread.sleep(750);
-                return direct(news, city, day, now);
+                return direct(news, sun, city, day, now);
             });
             pending++;
             while (!closed && pending-- > 0) {

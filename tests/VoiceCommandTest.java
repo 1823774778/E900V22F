@@ -7,6 +7,8 @@ final class VoiceCommandTest {
     private static int checks;
 
     public static void main(String[] args) {
+        expect("明天几点日出", SUN, "1");
+        expect("南宁今天日落是几点", SUN, "0南宁");
         expect("今天天气怎么样？", WEATHER, "0");
         expect("请帮我查一下明天钦州的天气", WEATHER, "1钦州");
         expect("南宁后天会下雨吗", WEATHER, "2南宁");

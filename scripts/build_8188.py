@@ -80,7 +80,7 @@ def check_apks(suite, halotv, tools, build):
             if app == suite:
                 require(all(name in apk.namelist() for name in ('lib/armeabi-v7a/libvosk.so',
                         'lib/armeabi-v7a/libjnidispatch.so', 'lib/armeabi-v7a/libe900voice.so',
-                        'lib/armeabi-v7a/libe900speech.so', 'assets/speech/suqing.gguf',
+                        'lib/armeabi-v7a/libe900brain.so', 'lib/armeabi-v7a/libe900speech.so', 'assets/speech/suqing.gguf',
                         'assets/licenses/mandarin/suqing-LICENSE', 'assets/licenses/mandarin/zh_frontend-NOTICE',
                         'assets/licenses/remote-voice/codec-g7221/COPYING.LGPLv2.1',
                         'assets/licenses/remote-voice/codec-g7221/src/lib.rs', 'assets/model-cn/am/final.mdl', 'assets/model-spell/am/final.mdl',
@@ -111,7 +111,10 @@ def install(tx, apk, name, package):
         for key in libs:
             data = z.read(key)
             require(data[:5] == b'\x7fELF\x01' and data[18:20] == b'(\0', 'not an ARM32 library')
-            tx.write(prefix + '/lib/arm/' + Path(key).name, data)
+            dest = prefix + '/lib/arm/' + Path(key).name
+            tx.write(dest, data)
+            if privileged and Path(key).name == 'libe900brain.so':
+                tx.attrs(dest, 0o100755, *tx.metadata[dest][1:])
     if not privileged:
         return
     permissions = 'privapp-permissions-e900-suite.xml'

@@ -91,6 +91,18 @@ final class VoiceFacts {
                 "Open-Meteo  ·  " + CLOCK.format(at)));
     }
 
+    static List<VoiceFacts> sunlight(JSONObject root, String city, int day, long now) throws Exception {
+        JSONObject daily = root.getJSONObject("daily");
+        LocalDate date = Instant.ofEpochSecond(now).atOffset(ZONE).toLocalDate().plusDays(day);
+        LocalDateTime rise = LocalDateTime.parse(daily.getJSONArray("sunrise").getString(day));
+        LocalDateTime set = LocalDateTime.parse(daily.getJSONArray("sunset").getString(day));
+        if (!date.equals(rise.toLocalDate()) || !date.equals(set.toLocalDate()) || !rise.isBefore(set))
+            throw new IOException();
+        DateTimeFormatter f = DateTimeFormatter.ofPattern("H点mm分", Locale.CHINA);
+        return VoiceKnowledge.say(city + new String[]{"今天","明天","后天"}[day] + rise.format(f)
+                + "日出，" + set.format(f) + "日落。", "Open-Meteo  ·  北京时间");
+    }
+
     static List<VoiceFacts> news(JSONArray items, long now, String source) throws Exception {
         List<VoiceFacts> result = new ArrayList<>();
         for (int i=0; i<items.length() && result.size()<3; i++) {

@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/voice-content.yml'
       - 'scripts/voice_feed.py'
+      - 'app/src/main/assets/voice/cards.json'
   workflow_dispatch:
   schedule:
     - cron: '8,38 * * * *'
@@ -26,11 +27,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             scripts/voice_feed.py
+            app/src/main/assets/voice/cards.json
             app/src/main/java/com/e900v22f/suite
             app/src/main/assets/ota/release-public.der
             tests
           sparse-checkout-cone-mode: false
-      - name: Collect public headlines and the Qinzhou forecast
+      - name: Collect headlines, forecast, sun times and knowledge cards
         run: python3 scripts/voice_feed.py --output facts.json
       - name: Sign voice data with a distinct message prefix
         env:
@@ -50,7 +52,7 @@ jobs:
           curl -fsSL --retry 4 -o work/json.jar https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar
           echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  work/json.jar' | sha256sum -c -
           src=app/src/main/java/com/e900v22f/suite
-          javac --release 8 -encoding UTF-8 -cp work/json.jar -d work/classes "$src"/{VoiceCommand,VoiceText,VoiceNetwork,VoiceFacts,UpdateManifest,UpdateTransfer,OtaPreflight}.java tests/{VoiceFactsTest,UpdateTransferTest,UpdateProxyTest}.java
+          javac --release 8 -encoding UTF-8 -cp work/json.jar -d work/classes "$src"/{VoiceCommand,VoiceText,VoiceKnowledge,VoiceNetwork,VoiceFacts,UpdateManifest,UpdateTransfer,OtaPreflight}.java tests/{VoiceFactsTest,UpdateTransferTest,UpdateProxyTest}.java
           java -cp work/classes:work/json.jar com.e900v22f.suite.VoiceFactsTest voice.json
       - name: Verify the signature and update the independent content branch
         env:

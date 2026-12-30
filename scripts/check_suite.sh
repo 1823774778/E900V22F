@@ -7,7 +7,7 @@ echo '3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  work/jso
 
 python -m unittest discover -s scripts -p 'test_*.py' -v
 src=app/src/main/java/com/e900v22f/suite
-javac --release 8 -encoding UTF-8 -cp work/json.jar -d work/classes "$src"/{VoiceCommand,VoiceFacts,VoiceNetwork,VoiceAppMatch,VoiceText,Dictation,FirmwareIdentity,RemoteFrames,RemoteProfile,VoiceSignal,OtaPreflight,UpdateManifest,UpdateTransfer}.java tests/*.java
+javac --release 8 -encoding UTF-8 -cp work/json.jar -d work/classes "$src"/{VoiceCommand,VoiceFacts,VoiceKnowledge,VoiceNetwork,VoiceAppMatch,VoiceText,Dictation,FirmwareIdentity,RemoteFrames,RemoteProfile,VoiceSignal,OtaPreflight,UpdateManifest,UpdateTransfer}.java tests/*.java
 for test in VoiceCommandTest VoiceFactsTest VoiceTextTest FirmwareIdentityTest RemoteVoiceTest UpdateTransferTest; do
   java -cp work/classes:work/json.jar "com.e900v22f.suite.$test"
 done

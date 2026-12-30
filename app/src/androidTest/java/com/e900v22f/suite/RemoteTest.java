@@ -13,7 +13,9 @@ import java.util.Arrays;
 
 /** Runs only in the test APK, with two Android HID fixtures connected by voice-preview.py. */
 public final class RemoteTest extends Instrumentation {
+    private boolean brainTest;
     @Override public void onCreate(Bundle arguments) {
+        brainTest = arguments != null && "yes".equals(arguments.getString("brain"));
         super.onCreate(arguments);
         start();
     }
@@ -178,6 +180,16 @@ public final class RemoteTest extends Instrumentation {
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
+            if (brainTest) {
+                long start = SystemClock.elapsedRealtime();
+                VoiceFacts answer = new VoiceBrain().answer(getTargetContext(),"中国的首都是哪里？").get(0);
+                require(answer.text.contains("北京"), "unexpected answer " + answer.text);
+                require(Mandarin.synthesize(Mandarin.model(getTargetContext()), answer.speech).length > 6000,
+                        "failed to speak AI answer");
+                result.putString("stream","Qwen OK " + answer.text + " " + (SystemClock.elapsedRealtime()-start) + "ms");
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             receiver();
             java.nio.ByteBuffer weights = Mandarin.model(getTargetContext());
             short[] spoken = Mandarin.synthesize(weights, "钦州今天晴，现在二十二度。");
