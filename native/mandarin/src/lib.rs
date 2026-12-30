@@ -10,7 +10,7 @@ thread_local! {
 fn speak(weights: &[u8], text: &str) -> Result<Vec<i16>, String> {
     let file = chibi_core::gguf::read(weights)?;
     let model = Model::new(&file)?;
-    if model.config.sample_rate != 24_000 || text.chars().count() > 92 {
+    if model.config.sample_rate != 24_000.0 || text.chars().count() > 92 {
         return Err("invalid sentence or rate".into());
     }
     let options = Options { voice: 0, speed: 1.04, pitch_shift: 0.0, pitch_range: 1.0, seed: 29 };

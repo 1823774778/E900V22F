@@ -114,6 +114,8 @@ def verify(base, items, work, build):
         policy = ET.fromstring(system.file('/etc/permissions/privapp-permissions-e900-suite.xml'))
         require(OTA_GRANTS <= {p.get('name') for p in policy.findall('privapp-permissions/permission')},
                 'missing OTA grant in finished image')
+        speaker = system.file('/priv-app/E900V22FSuite/lib/arm/libe900speech.so')
+        require(b'Java_com_e900v22f_suite_Mandarin_render' in speaker, 'missing ARM speech renderer')
         voice = verify_voice(system, vendor)
         home = verify_home(system, vendor)
         verify_identity(system, build)

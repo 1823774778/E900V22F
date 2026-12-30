@@ -30,7 +30,12 @@ jobs:
           python-version: '3.12'
       - name: Exercise release and voice checks before merging
         if: github.ref != 'refs/heads/main'
-        run: bash scripts/check_suite.sh
+        run: |
+          set -o pipefail
+          bash scripts/check_suite.sh 2>&1 | tee "$RUNNER_TEMP/check.log" || {
+            tail -n 10 "$RUNNER_TEMP/check.log" | while IFS= read -r line; do echo "::error title=Suite::$line"; done
+            exit 1
+          }
       - name: Boot a landscape Android 9 emulator
         run: |
           set -euo pipefail
@@ -63,7 +68,10 @@ jobs:
           set -euo pipefail
           bash scripts/fetch_halotv.sh
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -PtvPreview=true
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -PtvPreview=true 2>&1 | tee work/debug.log || {
+            grep -A4 'error:' work/debug.log | head -n 10 | while IFS= read -r line; do echo "::error title=Java::$line"; done
+            exit 1
+          }
       - name: Check the staged launcher and release manifest before merging
         if: github.ref != 'refs/heads/main'
         run: |
@@ -73,7 +81,12 @@ jobs:
       - name: Exercise the remote on Android 9
         run: bash scripts/settings-preview.sh
       - name: Exercise physical HID keys and the offline voice session
-        run: python3 scripts/voice-preview.py
+        run: |
+          set -o pipefail
+          python3 scripts/voice-preview.py 2>&1 | tee work/session.log || {
+            tail -n 10 work/session.log | while IFS= read -r line; do echo "::error title=Voice::$line"; done
+            exit 1
+          }
       - name: Verify HaloTV HOME, settings navigation and wallpaper on Android 9
         run: python3 scripts/halo-preview.py
       - name: Collect the screen captures and diagnostics

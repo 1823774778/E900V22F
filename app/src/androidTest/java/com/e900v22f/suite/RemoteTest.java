@@ -144,6 +144,12 @@ public final class RemoteTest extends Instrumentation {
         Bundle result = new Bundle();
         try {
             receiver();
+            java.nio.ByteBuffer weights = Mandarin.model(getTargetContext());
+            short[] spoken = Mandarin.synthesize(weights, "钦州今天晴，现在二十二度。");
+            int audible = 0;
+            for (short sample : spoken) if (Math.abs((int)sample) > 200) audible++;
+            require(spoken.length > 24000 && audible > 2000, "Mandarin speech is silent");
+            require(Mandarin.synthesize(weights, "今日新闻。").length > 6000, "second spoken answer failed");
             require(LegacyHome.shouldHide(true, true, true, false), "FH trampoline still visible");
             require(!LegacyHome.shouldHide(false, true, true, false)
                     && !LegacyHome.shouldHide(true, false, true, false)

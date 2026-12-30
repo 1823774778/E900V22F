@@ -80,9 +80,13 @@ def check_apks(suite, halotv, tools, build):
             if app == suite:
                 require(all(name in apk.namelist() for name in ('lib/armeabi-v7a/libvosk.so',
                         'lib/armeabi-v7a/libjnidispatch.so', 'lib/armeabi-v7a/libe900voice.so',
+                        'lib/armeabi-v7a/libe900speech.so', 'assets/speech/suqing.gguf',
+                        'assets/licenses/mandarin/suqing-LICENSE', 'assets/licenses/mandarin/zh_frontend-NOTICE',
                         'assets/licenses/remote-voice/codec-g7221/COPYING.LGPLv2.1',
                         'assets/licenses/remote-voice/codec-g7221/src/lib.rs', 'assets/model-cn/am/final.mdl', 'assets/model-spell/am/final.mdl',
                         'assets/model-spell/graph/words.txt', 'assets/licenses/VOICE-NOTICE.txt', 'assets/licenses/Apache-2.0.txt', 'classes.dex')), 'missing voice assets')
+                require(recovery.sha(apk.read('assets/speech/suqing.gguf')) ==
+                        'c6bb940ca0c409737e5ca47c06d633f72885dd107376e86d76daf6fef5ee25c3', 'wrong Mandarin voice')
                 for model in ('model-cn', 'model-spell'):
                     root = ROOT / 'app/src/main/assets' / model
                     for source in root.rglob('*'):
