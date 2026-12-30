@@ -121,19 +121,24 @@ final class UpdateProxyTest {
         report.put("online_ota", true).put("build", 19);
         http.add(reportUrl, 200, report.toString().getBytes(StandardCharsets.UTF_8));
         reject(() -> direct.listing(publicKey));
-        report.put("build", 24);
+        report.put("build", 25);
+        String feed = UpdateManifest.RELEASES + "download/ota-build-25/latest.json";
+        check(UpdateTransfer.trusted(new URL(PROXY + feed)));
+        check(UpdateTransfer.trusted(new URL(PROXY + feed + ".sig")));
         http.add(reportUrl, 200, report.toString().getBytes(StandardCharsets.UTF_8));
-        http.add(INDEX, 200, doc);
-        http.add(INDEX + ".sig", 200, signature);
+        http.add(feed, 200, doc);
+        http.add(feed + ".sig", 200, signature);
         reject(() -> direct.listing(publicKey));
-        byte[] future = new JSONObject(new String(doc, StandardCharsets.UTF_8)).put("build", 24)
-                .put("tag", "suite-build-24").toString().getBytes(StandardCharsets.UTF_8);
+        byte[] future = new JSONObject(new String(doc, StandardCharsets.UTF_8)).put("build", 25)
+                .put("tag", "ota-build-25").toString().getBytes(StandardCharsets.UTF_8);
         signer.update(future);
         http.add(PROXY + reportUrl, 503, EMPTY);
         http.add(reportUrl, 200, report.toString().getBytes(StandardCharsets.UTF_8));
-        http.add(INDEX, 200, future);
-        http.add(INDEX + ".sig", 200, signer.sign());
-        check(accelerated.listing(publicKey).signed.build == 24);
+        http.add(feed, 200, future);
+        http.add(feed + ".sig", 200, signer.sign());
+        UpdateManifest offered = accelerated.listing(publicKey).signed;
+        check(offered.build == 25 && offered.url.equals(PACKAGE.replace("suite-build-19", "ota-build-25")));
+        check(UpdateTransfer.trusted(new URL(PROXY + offered.url)));
         http.done();
         http.add(PROXY + INDEX, 302, EMPTY).location = ASSET;
         http.add(ASSET, 200, doc);

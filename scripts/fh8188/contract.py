@@ -8,6 +8,7 @@ from .filesystem import Reader
 from .panel import require
 
 SIZES = {'system': 768 << 20, 'vendor': 256 << 20, 'boot': 16 << 20, 'recovery': 24 << 20}
+OTA_GRANTS = {'android.permission.RECOVERY', 'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM'}
 MARKER = '/etc/e900v22f-ota.prop'
 
 
@@ -110,6 +111,9 @@ def verify(base, items, work, build):
         require(('/dev/block/misc', '/misc', 'emmc') in table and
                 ('/dev/block/cache', '/cache', 'ext4') in table, 'wrong Android misc/cache mapping')
         require(('/dev/block/data', '/data', 'ext4') in table, 'unexpected uncrypt data mapping')
+        policy = ET.fromstring(system.file('/etc/permissions/privapp-permissions-e900-suite.xml'))
+        require(OTA_GRANTS <= {p.get('name') for p in policy.findall('privapp-permissions/permission')},
+                'missing OTA grant in finished image')
         voice = verify_voice(system, vendor)
         home = verify_home(system, vendor)
         verify_identity(system, build)

@@ -61,9 +61,9 @@ final class UpdateTransferTest {
         UpdateProxyTest.run();
         System.out.println("Transfer, proxy fallback, matching and cancellation checks: " + checks);
         if (args.length > 0 && "--live".equals(args[0])) {
-            UpdateTransfer online = new UpdateTransfer();
+            UpdateTransfer online = new UpdateTransfer(false);
             online.onRoute(proxy -> System.out.println(proxy ? "gh-proxy.com" : "GitHub direct"));
-            UpdateManifest found = online.latest(Files.readAllBytes(Paths.get("app/src/main/assets/ota/release-public.der")), OtaPreflight.CHANNEL);
+            UpdateManifest found = online.listing(Files.readAllBytes(Paths.get("app/src/main/assets/ota/release-public.der"))).signed;
             check(found.build == Long.parseLong(args[1]));
             System.out.println("GitHub signed release #" + found.build + " " + found.sha256);
             if (args.length == 3) {

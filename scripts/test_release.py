@@ -29,8 +29,8 @@ class UsbReleaseTest(unittest.TestCase):
         pinned.start()
         self.addCleanup(pinned.stop)
         self.commit = '1' * 40
-        self.report = dict(build=22, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
-                           recovery_sha256=recovery.RELEASE_SHA256, online_ota=False,
+        self.report = dict(build=25, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
+                           recovery_sha256=recovery.RELEASE_SHA256, online_ota=True,
                            image_checks=dict(readable_ota_identity=contract.MARKER, identity_matches_build_prop=True,
                                              default_home='app.halotv.launcher/app.orchard.tv.MainActivity',
                                              remote_voice=dict(mic_idc=remote.CMCC_IDC, bluetooth_privileged=remote.SUITE,
@@ -42,7 +42,7 @@ class UsbReleaseTest(unittest.TestCase):
 
     def publish(self):
         (self.dist/'boot-contract.json').write_text(json.dumps(self.report), encoding='utf8')
-        release.publish(self.dist, 22, self.commit, self.notes, self.root)
+        release.publish(self.dist, 25, self.commit, self.notes, self.root)
 
     def test_only_usb_apks_and_documentation(self):
         self.publish()
@@ -54,7 +54,7 @@ class UsbReleaseTest(unittest.TestCase):
         self.assertEqual((self.dist/'SHA256SUMS.txt').read_text().splitlines(),
                          [media.sha256(self.dist/name) + '  ' + name for name in sorted(expected)])
         notes = self.notes.read_text(encoding='utf8')
-        self.assertIn('停止在线 OTA', notes)
+        self.assertIn('实验性在线 OTA', notes)
         self.assertIn(self.commit, notes)
 
     def test_block_old_feed_or_installation_package_in_staging(self):
@@ -66,7 +66,7 @@ class UsbReleaseTest(unittest.TestCase):
                 (self.dist/filename).unlink()
 
     def test_block_mismatched_or_ambiguous_image(self):
-        for fields in ({'online_ota': True}, {'online_ota': 0}, {'build': 19}, {'suite_sha256': '0'*64},
+        for fields in ({'online_ota': False}, {'online_ota': 0}, {'build': 19}, {'suite_sha256': '0'*64},
                        {'sha256': '1'*64}, {'image_checks': {}}):
             with self.subTest(fields=fields), patch.dict(self.report, fields), self.assertRaises(ValueError):
                 self.publish()
@@ -97,10 +97,10 @@ class UsbReleaseTest(unittest.TestCase):
         path = release.ROOT/'rootfs/privapp-permissions-e900-suite.xml'
         self.assertEqual({p.get('name') for p in ET.parse(path).iter('permission')},
                          {'android.permission.WRITE_SECURE_SETTINGS', 'android.permission.PACKAGE_USAGE_STATS',
-                          'android.permission.BLUETOOTH_PRIVILEGED', 'android.permission.CHANGE_COMPONENT_ENABLED_STATE'})
+                          'android.permission.BLUETOOTH_PRIVILEGED', 'android.permission.CHANGE_COMPONENT_ENABLED_STATE'} | contract.OTA_GRANTS)
         for policy in (release.ROOT/'rootfs').glob('privapp-permissions-*.xml'):
             self.assertNotIn(remote.HALOTV, policy.read_text())
-        grants = b'android.permission.BLUETOOTH_PRIVILEGED android.permission.RECORD_AUDIO android.permission.INTERNET'
+        grants = b'android.permission.BLUETOOTH_PRIVILEGED android.permission.RECORD_AUDIO android.permission.INTERNET' + b' '.join(p.encode() for p in contract.OTA_GRANTS)
         key = 'assets/ota/release-public.der'
         pub = (release.ROOT/'app/src/main'/key).read_bytes()
         app = self.root/'suite.apk'
@@ -109,10 +109,12 @@ class UsbReleaseTest(unittest.TestCase):
             archive.writestr('classes.dex', b'Landroid/os/RecoverySystem;verifyPackage\0')
         with patch('build_8188.subprocess.check_output', return_value=grants):
             check_settings('aapt', app)
+        for permission in contract.OTA_GRANTS:
+            with patch('build_8188.subprocess.check_output', return_value=grants.replace(permission.encode(), b'')), self.assertRaises(ValueError):
+                check_settings('aapt', app)
         for manifest, name, data in [(b'android.settings.SYSTEM_UPDATE_SETTINGS', 'classes.dex', b''),
-                                     (b'android.permission.RECOVERY', 'classes.dex', b''),
-                                     (b'android.permission.REBOOT', 'classes.dex', b''),
-                                     (b'', 'classes2.dex', b'Landroid/os/RecoverySystem;installPackage\0'),
+                                     (b'UpdateActivity', 'classes.dex', b''),
+                                     (b'', 'classes2.dex', b'scheduleUpdateOnBoot\0'),
                                      (b'', 'classes.dex', b'setupBcb\0'),
                                      (b'', 'assets/ota/release-public.der', b''),
                                      (b'', 'lib/x86/libvosk.so', b'')]:

@@ -63,7 +63,7 @@ def check(root):
     has('remote', '按键测试')
     has('launcher', '默认桌面')
     has('about', '设备型号', '固件版本', '系统更新')
-    has('updates', '检查更新', 'Recovery 诊断', 'gh-proxy.com', '尚未开放')
+    has('updates', '检查更新', 'Recovery 诊断', 'gh-proxy.com', '单槽无自动回滚')
     has('recovery-info', '系统构建', '更新证书', 'Recovery 服务', '安装记录')
     has('updates-direct', 'GitHub 直连')
     assert 'gh-proxy.com' not in trees['updates-direct']

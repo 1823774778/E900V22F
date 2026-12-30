@@ -68,6 +68,7 @@ final class UpdateTransfer {
                 return url.getQuery() == null && (file.equals("latest/download/boot-contract.json")
                         || file.equals("latest/download/latest.json")
                         || file.equals("latest/download/latest.json.sig")
+                        || file.matches("download/ota-build-[1-9][0-9]{0,9}/(latest\\.json(\\.sig)?|E900V22F-Suite-OTA\\.zip)")
                         || file.matches("download/suite-build-[1-9][0-9]{0,9}/(boot-contract\\.json|latest\\.json(\\.sig)?|E900V22F-Suite-OTA\\.zip)"));
             }
             String assets = "/https://release-assets.githubusercontent.com" + ASSET_PATH;
@@ -140,7 +141,7 @@ final class UpdateTransfer {
     }
 
     private byte[] manifestFile(String name, int limit, boolean viaProxy) throws IOException {
-        HttpURLConnection conn = open(UpdateManifest.RELEASES + "latest/download/" + name, 0, viaProxy);
+        HttpURLConnection conn = open(UpdateManifest.RELEASES + name, 0, viaProxy);
         try {
             require(conn.getContentLengthLong() <= limit, "发布清单过大");
             return read(conn.getInputStream(), limit);
@@ -158,15 +159,15 @@ final class UpdateTransfer {
     }
 
     private Listing listing(byte[] key, boolean viaProxy) throws Exception {
-        byte[] raw = manifestFile("boot-contract.json", UpdateManifest.MAX_MANIFEST, viaProxy);
+        byte[] raw = manifestFile("latest/download/boot-contract.json", UpdateManifest.MAX_MANIFEST, viaProxy);
         org.json.JSONObject report = new org.json.JSONObject(new String(raw, java.nio.charset.StandardCharsets.UTF_8));
         long number = OtaPreflight.decimal(report.get("build").toString(), "构建号");
         require(OtaPreflight.CHANNEL.equals(report.getString("channel"))
                 && OtaPreflight.RECOVERY.equals(report.getString("recovery_sha256")), "固件通道不匹配");
         Object enabled = report.get("online_ota");
         if (Boolean.FALSE.equals(enabled)) return new Listing(number, null);
-        require(Boolean.TRUE.equals(enabled) && number > 23, "此版本不开放 OTA");
-        UpdateManifest verified = signedRelease(key, OtaPreflight.CHANNEL, viaProxy);
+        require(Boolean.TRUE.equals(enabled) && number >= 25, "此版本不开放 OTA");
+        UpdateManifest verified = signedRelease(key, OtaPreflight.CHANNEL, viaProxy, "download/ota-build-" + number + "/");
         require(verified.build == number, "版本信息已变化，请重新检查");
         return new Listing(number, verified);
     }
@@ -181,22 +182,22 @@ final class UpdateTransfer {
         return listing(key, false);
     }
 
-    private UpdateManifest signedRelease(byte[] key, String channel, boolean viaProxy) throws Exception {
-        byte[] data = manifestFile("latest.json", UpdateManifest.MAX_MANIFEST, viaProxy);
-        byte[] signature = manifestFile("latest.json.sig", UpdateManifest.SIGNATURE_SIZE, viaProxy);
+    private UpdateManifest signedRelease(byte[] key, String channel, boolean viaProxy, String path) throws Exception {
+        byte[] data = manifestFile(path + "latest.json", UpdateManifest.MAX_MANIFEST, viaProxy);
+        byte[] signature = manifestFile(path + "latest.json.sig", UpdateManifest.SIGNATURE_SIZE, viaProxy);
         check();
         return UpdateManifest.verify(data, signature, key, channel);
     }
 
     UpdateManifest latest(byte[] key, String channel) throws Exception {
         if (accelerated) {
-            try { return signedRelease(key, channel, true); }
+            try { return signedRelease(key, channel, true, "latest/download/"); }
             catch (IOException | java.security.GeneralSecurityException | org.json.JSONException unavailable) {
                 // Retry the pair together. Never combine a cached document with another route's signature.
                 check();
             }
         }
-        return signedRelease(key, channel, false);
+        return signedRelease(key, channel, false, "latest/download/");
     }
 
     static long start(int code, long offset, long size, String range, long contentLength) throws IOException {

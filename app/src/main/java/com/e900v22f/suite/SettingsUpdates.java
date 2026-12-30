@@ -15,7 +15,7 @@ import java.util.concurrent.Future;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-/** Foreground checks only. No reboot, BCB, partition writes or boot-time network work. */
+/** Only a foreground confirmation can hand a verified package to Android Recovery. */
 final class SettingsUpdates {
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final SettingsActivity host;
@@ -24,7 +24,8 @@ final class SettingsUpdates {
     private boolean proxy = true;
     private String status = "尚未检查", stage;
     private long done, total;
-    private UpdateManifest offer;
+    private UpdateManifest offer, verified;
+    private boolean handingOff;
     private String[] diagnostics;
     private long firmware;
 
@@ -37,15 +38,26 @@ final class SettingsUpdates {
 
     private void render() {
         if (job != null) {
+            if (handingOff) {
+                host.row("正在交给 Recovery", "请勿断电或移除电源", null);
+                return;
+            }
             host.row("取消", "停止本次操作，保留可续传的下载", () -> { cancel(); host.refresh(); });
             host.meter(stage, total == 0 ? "请稍候" : (done * 100 / total) + "%", done, total, null);
             return;
         }
         host.row("检查更新", status, this::check);
-        if (offer != null) {
+        if (verified != null) {
+            UpdateManifest target = verified;
+            String problem = readiness();
+            host.row("重启并安装构建 " + target.build, problem == null ? "实验性 OTA · 已校验" : problem,
+                    problem == null ? () -> host.confirm("确认已备份并准备好线刷恢复？",
+                            "将重启并写入 system 和 vendor。单槽无自动回滚，失败可能无法开机或丢失数据。请保持供电。",
+                            "重启安装", () -> install(target)) : null);
+        } else if (offer != null) {
             UpdateManifest target = offer;
-            host.row("下载并校验构建 " + target.build, size(target.size) + " · 仅校验，不安装",
-                    () -> host.confirm("下载系统包", "该包只供校验，不会重启或写入系统分区。", "下载", () -> download(target)));
+            host.row("下载并校验构建 " + target.build, size(target.size) + " · 支持断点续传",
+                    () -> host.confirm("下载系统包", "下载完成后需另行确认才会重启安装。", "下载", () -> download(target)));
             host.row("版本说明", target.version, () -> host.info("版本说明", target.notes));
         }
         host.row("Recovery 诊断", "本机检测 · 无需 ADB", () -> {
@@ -57,18 +69,20 @@ final class SettingsUpdates {
                 host.row("安装记录", diagnostics[2], null);
                 host.row("缓存目录", diagnostics[3], null);
                 host.row("内部可用空间", diagnostics[4], null);
+                String problem = readiness();
+                host.row("安装条件", problem == null ? "基础检查通过 · 未验证引导" : problem, null);
                 host.row("启动与写入", "需实机验证 · 本页不触发重启", null);
             });
         });
         host.toggle("下载加速", proxy ? "gh-proxy.com · 失败后直连 GitHub" : "GitHub 直连", proxy,
                 () -> { proxy = !proxy; host.refresh(); });
-        host.row("系统安装", "尚未开放 · 单槽设备无自动回滚", null);
+        host.row("系统安装", "实验性 OTA · 单槽无自动回滚", null);
         host.row("清理下载", "仅删除本应用的 OTA 缓存", () ->
                 host.confirm("清理下载", "删除已下载的 OTA 文件和断点？", "删除", this::clear));
     }
 
     void cancel() {
-        if (job == null) return;
+        if (job == null || handingOff) return;
         job.cancel();
         future.cancel(true);
         job = null;
@@ -101,6 +115,7 @@ final class SettingsUpdates {
     private void complete(UpdateTransfer transfer, Runnable result) {
         if (job != transfer) return;
         job = null;
+        handingOff = false;
         result.run();
         host.refresh();
     }
@@ -154,17 +169,18 @@ final class SettingsUpdates {
     }
 
     private void check() {
-        offer = null;
+        verified = offer = null;
         start("获取公开版本", transfer -> {
             byte[] key = UpdateTransfer.read(host.getAssets().open("ota/release-public.der"), 1024);
             UpdateTransfer.Listing latest = transfer.listing(key);
             long build = identity();
             boolean allowed = latest.signed != null && latest.build > build && compatible(build);
+            String problem = allowed ? readiness() : null;
             return () -> {
                 firmware = build;
-                offer = allowed ? latest.signed : null;
+                offer = allowed && problem == null ? latest.signed : null;
                 status = "公开构建 " + latest.build + " · " + (latest.signed == null ? "仅 USB 与应用"
-                        : latest.build <= build ? "无需升级" : allowed ? "签名已验证" : "本机条件不符");
+                        : latest.build <= build ? "无需升级" : problem != null ? problem : allowed ? "签名已验证" : "本机条件不符");
             };
         });
     }
@@ -184,7 +200,7 @@ final class SettingsUpdates {
     private void download(UpdateManifest target) {
         long source = firmware;
         start("准备下载", t -> {
-            UpdateManifest.require(source == identity() && compatible(source) && target.build > source && target.build > 23,
+            UpdateManifest.require(source == identity() && compatible(source) && target.build > source && target.build >= 25,
                     "系统环境已变化");
             File file = new File(host.getNoBackupFilesDir(), "ota-" + target.sha256 + ".zip");
             t.download(target, file, (n, max) -> progress(t, "下载系统包", n, max),
@@ -194,11 +210,62 @@ final class SettingsUpdates {
             OtaPreflight.inspect(file, source, target.build, true);
             t.check();
             RecoverySystem.verifyPackage(file, p -> progress(t, "系统签名与兼容性", p, 100), null);
-            return () -> { offer = null; status = "构建 " + target.build + " 校验通过 · 未安装"; };
+            return () -> { verified = target; offer = null; status = "构建 " + target.build + " 校验通过"; };
+        });
+    }
+
+    private String readiness() {
+        for (String name : new String[]{"RECOVERY", "REBOOT", "ACCESS_CACHE_FILESYSTEM"}) {
+            if (host.checkSelfPermission("android.permission." + name) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                return "缺少系统升级权限，请先线刷新版固件";
+        }
+        try {
+            if (host.getSystemService("recovery") == null) return "Recovery 服务不可用";
+        } catch (RuntimeException denied) { return "无权访问 Recovery 服务"; }
+        File cache = new File("/cache/recovery");
+        if (!cache.isDirectory() || !cache.canWrite() || !cache.canRead() || cache.getUsableSpace() < (8L << 20))
+            return "Recovery 缓存不可用或空间不足";
+        return null;
+    }
+
+    private void install(UpdateManifest target) {
+        if (verified != target || job != null) return;
+        long source = firmware;
+        start("安装前复核", t -> {
+            File file = new File(host.getNoBackupFilesDir(), "ota-" + target.sha256 + ".zip");
+            t.verify(file, target, (n, max) -> progress(t, "复核系统包", n, max));
+            OtaPreflight.inspect(file, source, target.build, false);
+            RecoverySystem.verifyPackage(file, p -> progress(t, "复核系统签名", p, 100), null);
+            t.check();
+            UpdateManifest.require(source == identity() && compatible(source) && target.build >= 25
+                    && file.getCanonicalPath().startsWith("/data/"), "系统环境已变化");
+            String problem = readiness();
+            if (problem != null) throw new IOException(problem);
+            return () -> handoff(target, file);
+        });
+    }
+
+    // Serialized with onPause/back. Once Android starts preparing the reboot,
+    // cancellation must never interrupt installPackage.
+    private void handoff(UpdateManifest target, File file) {
+        if (verified != target || !host.hasWindowFocus() || host.isFinishing() || host.isDestroyed()) {
+            status = "安装已取消";
+            return;
+        }
+        verified = null;
+        handingOff = true;
+        start("请求重启", t -> {
+            try {
+                RecoverySystem.installPackage(host, file);
+            } catch (IOException | SecurityException failure) {
+                throw new IOException("无法交给 Recovery，请检查升级权限和缓存");
+            }
+            throw new IOException("系统未重启，请查看 Recovery 诊断");
         });
     }
 
     private void clear() {
+        verified = null;
         start("清理下载", t -> {
             File[] files = host.getNoBackupFilesDir().listFiles();
             UpdateManifest.require(files != null, "无法读取下载目录");

@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           # Versions 14 and 15 were used by local 8188 validation builds.
           build=$((GITHUB_RUN_NUMBER + 3))
-          test "$build" -ge 20
+          test "$build" -ge 25
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "SUITE_BUILD=$build" >> "$GITHUB_ENV"
           echo "TOOLS=$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_ENV"
@@ -89,10 +89,40 @@ jobs:
           python -u scripts/build_8188.py --base work/base.img --suite dist/E900V22FSuite.apk --halotv work/halotv/HaloTV.apk \
             --tools "$TOOLS" --work work/firmware --output dist --build "$SUITE_BUILD"
 
-      - name: Verify the USB-only release and generate GitHub notes
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: recovery/go.mod
+          cache: false
+      - name: Build static Android 9 Recovery updater
+        working-directory: recovery
+        run: |
+          GOOS=linux GOARCH=arm GOARM=7,softfloat CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -buildid=' -o ../work/update-binary .
+
+      - name: Sign and verify separate OTA preview from the checked USB filesystems
+        env:
+          OTA: ${{ secrets.E900_OTA_PK8_B64 }}
+          FEED: ${{ secrets.E900_FEED_PK8_B64 }}
         run: |
           set -euo pipefail
-          python scripts/release.py --build "$SUITE_BUILD" --commit "$GITHUB_SHA" --notes work/release-notes.md
+          test -n "$OTA" && test -n "$FEED" || { echo "::error::Missing OTA or feed signing key"; exit 1; }
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -f "$keys/ota.pk8" "$keys/feed.pk8"; rmdir "$keys"' EXIT
+          printf %s "$OTA" | base64 -d > "$keys/ota.pk8"
+          printf %s "$FEED" | base64 -d > "$keys/feed.pk8"
+          unset OTA FEED
+          python -u scripts/build_ota.py --work work/firmware --updater work/update-binary --build "$SUITE_BUILD" \
+            --key "$keys/ota.pk8" --output ota/E900V22F-Suite-OTA.zip
+          python scripts/release.py --build "$SUITE_BUILD" --commit "$GITHUB_SHA" --notes work/release-notes.md \
+            --key "$keys/feed.pk8" --ota ota
+
+      - name: Test signed client feed and fragmented userdata upgrade
+        run: |
+          set -euo pipefail
+          java -cp work/classes:work/json.jar com.e900v22f.suite.OtaPreflightTest ota "$SUITE_BUILD"
+          export E900_TEST_OTA="$PWD/ota/E900V22F-Suite-OTA.zip"
+          (cd recovery && go test -count=1 -v ./...)
+          (cd ota && sha256sum -c SHA256SUMS.txt)
           (cd dist && sha256sum -c SHA256SUMS.txt)
 
       - name: Save filesystem check logs
@@ -110,6 +140,10 @@ jobs:
           name: E900V22F-Suite-${{ steps.version.outputs.build }}-${{ github.run_attempt }}
           path: |
             dist/
+            ota/
+            work/classes/
+            work/json.jar
+            app/src/main/assets/ota/release-public.der
             work/release-notes.md
           compression-level: 0
           retention-days: 3
@@ -140,17 +174,47 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS.txt)
           printf '%s\n' CHANGELOG.md E900V22F-Suite-USB.img E900V22FSuite.apk HaloTV-Licenses.zip HaloTV.apk SHA256SUMS.txt boot-contract.json | sort > allowed
           find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff -u allowed -
+          (cd ota && sha256sum -c SHA256SUMS.txt)
+          printf '%s\n' E900V22F-Suite-OTA.zip latest.json latest.json.sig SHA256SUMS.txt | sort > ota-allowed
+          find ota -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff -u ota-allowed -
+          current() {
+            test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          }
+          stage() {
+            local tag=$1 dir=$2 title=$3
+            current
+            if gh release view "$tag" --json isDraft,targetCommitish > status.json 2>/dev/null; then
+              jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' status.json
+            else
+              gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes-file work/release-notes.md
+            fi
+            gh release upload "$tag" --clobber "$dir"/*
+            local endpoint
+            endpoint=$(gh release view "$tag" --json apiUrl --jq .apiUrl)
+            gh api "$endpoint/assets" --jq '.[] | [.name, .size, .state, .digest] | @tsv' | sort > uploaded
+            for f in "$dir"/*; do
+              printf '%s\t%s\tuploaded\tsha256:%s\n' "$(basename "$f")" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
+            done | sort > expected
+            diff -u expected uploaded
+          }
           tag="suite-build-$SUITE_BUILD"
-          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
-          if gh release view "$tag" --json isDraft,targetCommitish > status.json 2>/dev/null; then
-            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' status.json
-          else
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "E900V22F 8188 · 构建 $SUITE_BUILD" --notes-file work/release-notes.md
-          fi
-          gh release upload "$tag" --clobber dist/*
-          gh release view "$tag" --json assets --jq '.assets[] | [.name, .size, .state] | @tsv' | sort > uploaded
-          for f in dist/*; do printf '%s\t%s\tuploaded\n' "$(basename "$f")" "$(stat -c %s "$f")"; done | sort > expected
-          diff -u expected uploaded
-          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          preview="ota-build-$SUITE_BUILD"
+          stage "$tag" dist "E900V22F 8188 · 构建 $SUITE_BUILD"
+          stage "$preview" ota "E900V22F 8188 · 实验性 OTA $SUITE_BUILD"
+          current
+          gh release edit "$preview" --draft=false --prerelease --latest=false
+          current
           gh release edit "$tag" --draft=false --latest
           gh release view "$tag" --json url,isDraft,assets --jq '{url,isDraft,assets: [.assets[].name]}'
+
+      - name: Verify public discovery and full download using the Android transfer code
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if java -cp work/classes:work/json.jar com.e900v22f.suite.UpdateTransferTest --live "$SUITE_BUILD" work/public.zip; then
+              cmp work/public.zip ota/E900V22F-Suite-OTA.zip
+              exit 0
+            fi
+            sleep 20
+          done
+          exit 1

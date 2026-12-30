@@ -42,8 +42,9 @@ def check_settings(aapt, app):
         require([k for k in apk.namelist() if k.startswith('assets/ota/')] == [public]
                 and apk.read(public) == (ROOT / 'app/src/main' / public).read_bytes(), 'wrong update public key')
         tree = subprocess.check_output([aapt, 'dump', 'xmltree', app, 'AndroidManifest.xml'])
-        for denied in ('UpdateActivity', 'SYSTEM_UPDATE_SETTINGS', 'android.permission.RECOVERY',
-                       'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM'):
+        for permission in contract.OTA_GRANTS:
+            require(permission.encode() in tree, 'missing installer permission: ' + permission)
+        for denied in ('UpdateActivity', 'SYSTEM_UPDATE_SETTINGS'):
             require(denied.encode() not in tree, 'retired updater component or permission: ' + denied)
         require(b'android.permission.BLUETOOTH_PRIVILEGED' in tree and b'android.permission.RECORD_AUDIO' in tree
                 and b'android.permission.INTERNET' in tree, 'missing voice or update check permission')
@@ -51,8 +52,8 @@ def check_settings(aapt, app):
             if re.fullmatch(r'classes\d*\.dex', key):
                 dex = apk.read(key)
                 require(all(ref not in dex for ref in (b'/UpdateActivity;',
-                        b'installPackage\x00', b'scheduleUpdateOnBoot\x00', b'rebootRecoveryWithCommand\x00',
-                        b'setupBcb\x00', b'/dev/block/')), 'installation code in settings APK')
+                        b'scheduleUpdateOnBoot\x00', b'rebootRecoveryWithCommand\x00',
+                        b'setupBcb\x00', b'/dev/block/')), 'unsafe recovery access in settings APK')
 
 
 def check_apks(suite, halotv, tools, build):
@@ -114,7 +115,7 @@ def install(tx, apk, name, package):
     grant = ET.parse(xml).getroot().find('privapp-permissions')
     require(grant.get('package') == package, 'permission label mismatch')
     expected = {'WRITE_SECURE_SETTINGS', 'PACKAGE_USAGE_STATS', 'BLUETOOTH_PRIVILEGED', 'CHANGE_COMPONENT_ENABLED_STATE'}
-    require({p.get('name') for p in grant.findall('permission')} == {'android.permission.'+p for p in expected},
+    require({p.get('name') for p in grant.findall('permission')} == {'android.permission.'+p for p in expected} | contract.OTA_GRANTS,
             'unexpected privileged permissions')
     tx.write('/etc/permissions/' + permissions, xml)
 
@@ -221,7 +222,7 @@ def main():
                   base_sha256=media.BASE_SHA256, halotv_sha256=media.sha256(args.halotv), suite_sha256=media.sha256(args.suite),
                   panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
-                  remote_layouts=remote.VOICE_SCANS, image_checks=handoff, online_ota=False, hardware_tested=False)
+                  remote_layouts=remote.VOICE_SCANS, image_checks=handoff, online_ota=True, hardware_tested=False)
     candidate.replace(output / USB)
     for src, dest in [(args.suite, 'E900V22FSuite.apk'), (args.halotv, 'HaloTV.apk')]:
         if src.resolve() != (output / dest).resolve():

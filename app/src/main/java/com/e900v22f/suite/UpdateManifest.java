@@ -37,7 +37,7 @@ final class UpdateManifest {
     private UpdateManifest(JSONObject root, String channel) throws Exception {
         require(root.getInt("schema") == 1 && REPOSITORY.equals(root.getString("repo")), "清单来源或版本不匹配");
         build = root.getLong("build");
-        String tag = "suite-build-" + build;
+        String tag = (build >= 25 ? "ota-build-" : "suite-build-") + build;
         require(build >= OtaPreflight.MIN_BUILD && build <= OtaPreflight.MAX_BUILD && tag.equals(root.getString("tag"))
                 && root.getString("commit").matches("[a-f0-9]{40}"), "发布版本无效");
         version = root.getString("suiteVersion");

@@ -22,7 +22,7 @@ final class OtaPreflightTest {
         byte[] key = Files.readAllBytes(Paths.get("app/src/main/assets/ota/release-public.der"));
         UpdateManifest target = UpdateManifest.verify(doc, signature, key, OtaPreflight.CHANNEL);
         File file = dist.resolve("E900V22F-Suite-OTA.zip").toFile();
-        if (target.build != build || !target.url.equals(UpdateManifest.RELEASES + "download/suite-build-" + build + "/" + file.getName()))
+        if (target.build != build || !target.url.equals(UpdateManifest.RELEASES + (build >= 25 ? "download/ota-build-" : "download/suite-build-") + build + "/" + file.getName()))
             throw new AssertionError("wrong URL or build");
         UpdateTransfer transfer = new UpdateTransfer();
         transfer.verify(file, target);

@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""Publish the checked USB image and APKs. Never publish an in-place installer or an update feed."""
+"""Publish the checked USB image and APKs. Sign the separate, versioned OTA preview."""
 import argparse
 import json
 from pathlib import Path
 import re
 import zipfile
+import subprocess
+import tempfile
+
+import ota_policy
 
 from fh8188 import contract, media, recovery, remote
 from fh8188.panel import require
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = '1823774778/E900V22F'
+OTA = 'E900V22F-Suite-OTA.zip'
+KEY = ROOT / 'app/src/main/assets/ota/release-public.der'
 USB = 'E900V22F-Suite-USB.img'
 ASSETS = {USB, 'HaloTV.apk', 'E900V22FSuite.apk', 'boot-contract.json', 'CHANGELOG.md', 'HaloTV-Licenses.zip'}
 LICENSES = ('LICENSE', 'LICENSE-HaloTV.md', 'LICENSE-SCOPE.md', 'LICENSE-MIT.txt', 'NOTICE.md', 'FONT-LICENSE-OFL.txt')
@@ -26,14 +32,14 @@ def changelog():
 
 
 def verify(dist, number, commit):
-    require(20 <= number <= 2100000000 and re.fullmatch('[a-f0-9]{40}', commit), 'invalid build or commit')
+    require(25 <= number <= 2100000000 and re.fullmatch('[a-f0-9]{40}', commit), 'invalid build or commit')
     report = json.loads((dist/'boot-contract.json').read_text(encoding='utf8'))
     expected = dict(build=number, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
                     recovery_sha256=recovery.RELEASE_SHA256, sha256=media.sha256(dist/USB),
                     suite_sha256=media.sha256(dist/'E900V22FSuite.apk'), halotv_sha256=media.sha256(dist/'HaloTV.apk'))
     require(expected['halotv_sha256'] == remote.HALO_SHA256, 'unexpected launcher hash')
     require(all(report.get(k) == v for k, v in expected.items()), 'mismatched USB, apps or report')
-    require(report.get('online_ota') is False, 'online installation must be disabled')
+    require(report.get('online_ota') is True, 'missing OTA eligibility flag')
     checks = report.get('image_checks', {})
     require(checks.get('default_home') == remote.HALOTV + '/' + remote.HALO_ACTIVITY, 'unexpected default home')
     voice = checks.get('remote_voice', {})
@@ -41,6 +47,37 @@ def verify(dist, number, commit):
             and voice.get('arm_receiver') is True, 'missing remote microphone image checks')
     require(checks.get('readable_ota_identity') == contract.MARKER and checks.get('identity_matches_build_prop') is True,
             'missing readable firmware identity check')
+
+
+def index(directory, number, commit, version, notes):
+    ota = directory / OTA
+    size = ota.stat().st_size
+    require(0 < size <= ota_policy.LIMIT, 'incorrect OTA size')
+    with zipfile.ZipFile(ota) as z:
+        ota_policy.check_entries(z)
+        require(f'suite-build={number}'.encode() in z.read(ota_policy.METADATA).splitlines(), 'wrong OTA release')
+    target = dict(channel=recovery.CHANNEL, device='p291_iptv', sdk=28, fingerprint=recovery.FINGERPRINT,
+                  bootSha256=recovery.BOOT_SHA256, recoverySha256=recovery.RELEASE_SHA256,
+                  mode='full-keep-data', file=OTA, size=size, sha256=media.sha256(ota), notes=notes)
+    return dict(schema=1, repo=REPO, tag=f'ota-build-{number}', build=number, commit=commit,
+                suiteVersion=version, channels={recovery.CHANNEL: target})
+
+
+def sign_feed(directory, number, commit, key):
+    version, notes = changelog()
+    manifest = index(directory, number, commit, version, notes)
+    feed, sig = directory/'latest.json', directory/'latest.json.sig'
+    feed.write_bytes((json.dumps(manifest, ensure_ascii=False, indent=2)+'\n').encode('utf8'))
+    require(feed.stat().st_size <= 32768, 'update index too large')
+    subprocess.run(['openssl', 'dgst', '-sha256', '-keyform', 'DER', '-sign', key, '-out', sig, feed], check=True)
+    require(sig.stat().st_size == 384, 'expected a 3072-bit RSA feed signature')
+    with tempfile.TemporaryDirectory() as tmp:
+        public = Path(tmp)/'public.pem'
+        subprocess.run(['openssl', 'pkey', '-pubin', '-inform', 'DER', '-in', KEY, '-out', public], check=True)
+        subprocess.run(['openssl', 'dgst', '-sha256', '-verify', public, '-signature', sig, feed], check=True)
+    require({p.name for p in directory.iterdir()} == {OTA, feed.name, sig.name}, 'unexpected OTA files')
+    (directory/'SHA256SUMS.txt').write_text(''.join(
+        f'{media.sha256(directory/name)}  {name}\n' for name in sorted([OTA, feed.name, sig.name])), encoding='ascii')
 
 
 def publish(dist, number, commit, notes_path, halotv):
@@ -58,7 +95,7 @@ def publish(dist, number, commit, notes_path, halotv):
     sums.write_bytes(''.join(f'{media.sha256(dist/name)}  {name}\n' for name in sorted(ASSETS)).encode('ascii'))
     intro = f'''# E900V22F 8188 · 套件 {version} · 构建 {number}
 
-**已停止在线 OTA 安装。** 系统更新页可手动查询发布版本和本机诊断。本次没有 OTA 包。有盒子从构建 16 升级到 19 后一直停在蓝色 Smart home 开机图。请勿重试旧包，单槽设备无法自动回滚。新版本无法远程修复已经卡在开机图的设备。
+**实验性在线 OTA 已开放。** 对应的[签名包与清单](https://github.com/{REPO}/releases/tag/ota-build-{number})独立发布。请通过套件 1.9.0 或更高版本的「关于设备 → 系统更新」操作。缺少安装权限需先线刷。请先备份并准备线刷恢复，单槽无自动回滚。历史构建 16 升 19 有卡开机图反馈，尚未完成实机升级验证。
 
 {notes}
 
@@ -83,5 +120,8 @@ if __name__ == '__main__':
     parser.add_argument('--commit', required=True)
     parser.add_argument('--notes', type=Path, required=True)
     parser.add_argument('--halotv', type=Path, default=Path('work/halotv'))
+    parser.add_argument('--key', type=Path, required=True)
+    parser.add_argument('--ota', type=Path, required=True)
     args = parser.parse_args()
     publish(args.dist, args.build, args.commit, args.notes, args.halotv)
+    sign_feed(args.ota, args.build, args.commit, args.key)

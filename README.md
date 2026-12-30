@@ -6,13 +6,18 @@
 
 > **实体盒子待验证。** 离线构建和模拟器测试无法证明实际冷启动、面板接线、蓝牙麦克风和断电恢复正常。历史第 4、9 版有黑屏或遥控异常反馈，第 9 版 OTA 会清空数据。请勿混用旧附件。
 
-## 系统更新检查与诊断
+## 实验性在线 OTA 与诊断
 
-套件 1.7.0 起可到「设置 → 关于设备 → 系统更新」手动检查公开构建。默认经 gh-proxy.com 加速，失败后直连 GitHub，也可在此页关闭加速。只请求项目发布文件，不上传本机日志或录音。当前正式发布仅提供 USB 镜像和应用，不提供 OTA 包及在线更新清单。公开构建号只供参考，不能授权下载或安装。
+1. 使用套件 1.9.0 或更高版本。到「设置 → 关于设备 → 系统更新 → Recovery 诊断」查看实际固件构建和安装条件。覆盖安装设置 APK 不会更换 Recovery，也不会给构建 20–24 补齐系统权限。如果缺权限，需备份后先用新版 USB 镜像迁移一次。非本项目固件禁止混刷。
+2. 选「检查更新」。默认经 gh-proxy.com 加速，失败后直连 GitHub，也可关闭加速。只请求项目发布文件，不上传日志或录音。固件已是最新时不会出现安装按钮。HaloTV 自带更新只更新桌面。
+3. 新版提供签名校验和断点续传。下载完成后核验包摘要、证书、机型、元数据签名、解压后的两个分区、Android 整包签名与兼容性。仅限匹配的 Android 9、`p291_iptv`、`fh8188-v1` 向上升级。请勿从旧版设置页下载历史包。
+4. 先备份，准备匹配的线刷恢复方案。选择「重启并安装」并确认后会再次校验，再交给 Android Recovery。保持供电。安装程序只写 system 和 vendor，不格式化 data。**单槽无自动回滚，失败可能无法启动或需要清空数据恢复。** 启动后回到诊断页核对实际构建号。看不到记录不能说明 Recovery 没有启动。
 
-「Recovery 诊断」只在本机读取系统版本、证书、服务、安装记录、缓存和可用空间。看不到记录不能说明 Recovery 没有启动。需要反馈时可拍摄此页，无需 ADB。系统安装未开放，不会从这里重启或写入分区。构建 16 升 19 时有实机停在蓝色 **Smart home** 开机图，未见安装进度。请勿重试历史包。
+### 原因和验证边界
 
-未来只有同通道、版本高于本机且高于 23、发布报告明确开放并与签名清单匹配的包才能手动下载校验。支持断点续传和清理私有缓存。下载后检查摘要、机型、元数据签名、解压分区摘要及 Android 整包签名和兼容性。当前没有安装入口、升级权限或开机检查任务。HaloTV 自带更新只更新桌面。
+构建 16 升 19 曾停在蓝色 **Smart home** 开机图。构建 20 起主动关闭安装，删除升级权限和发布步骤，之后仅恢复查询、下载校验和诊断。构建 25 起恢复系统授权和用户确认的安装入口。正式版的 `boot-contract.json` 只提示构建号和通道开关。客户端固定从对应的 `ota-build-N` 预发布取得 `latest.json`、`latest.json.sig` 和 `E900V22F-Suite-OTA.zip`，清单签名、构建号和通道必须匹配。旧版客户端需更新设置 APK。
+
+Android 9 的 [RecoverySystem](https://android.googlesource.com/platform/frameworks/base/+/android-9.0.0_r1/core/java/android/os/RecoverySystem.java) 通过 /cache/recovery 传递控制信息，ZIP 保存在 /data 私有目录。系统关机阶段由 uncrypt 生成块映射。检查权限和可用空间不能证明实际映射、引导和写入成功。仍需要实机串口或 Recovery 日志确认历史停滞原因。
 
 ### 卡在蓝色开机图怎么办
 
@@ -98,10 +103,10 @@
 
 ## 源码与构建
 
-`main` 的推送及手动运行 [GitHub Actions](.github/workflows/build.yml) 会执行测试、校验官方桌面、构建并签名设置应用、组装并回读 USB 镜像。工作流只接受上表的七个附件。发布前复核附件与当前提交，完成后将完整版本设为 Latest。构建号为工作流运行编号加 3，14 和 15 留给本地验证。
+`main` 的推送及手动运行 [GitHub Actions](.github/workflows/build.yml) 会执行测试、校验官方桌面、构建并签名设置应用、组装并回读 USB 镜像。正式版只接受上表的七个附件。独立 OTA 预发布包含签名包、清单、清单签名和 SHA256SUMS.txt。发布前复核附件与当前提交，完成后将完整版本设为 Latest。构建号为工作流运行编号加 3，14 和 15 留给本地验证。
 
 - 固件输入固定为 [8188 基线](https://github.com/1823774778/E900V22F/releases/tag/base-fh8188)，SHA-256 为 `83b5fbcb2cd1a3899912e0e8ee0f2f70bd4d7aed73bc36bdc1d235070008466d`。此为第三方底包，散列值只能核对文件一致性，未进行完整安全审计。
 - `fh8188-v1` 的专用 Recovery 镜像 SHA-256 为 `84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e`。更换 Recovery、密钥或分区布局需重新评估通道兼容性。参见[签名说明](signing/README.md)。
 - `scripts/fetch_halotv.sh` 固定获取 [Null9797 的 HaloTV](https://github.com/Null9797/halo-tv) 5.4 Standard 443 原包及许可材料，核对 SHA-256 和官方证书。原包不修改、不重签，作为普通系统应用安装，不授予特权白名单。仅供个人、家庭非商业使用，遵循[上游许可](https://github.com/Null9797/halo-tv/blob/v5.4-halo/LICENSE-HaloTV.md)。本项目由社区独立维护。
 - 语音模型来自 [Alpha Cephei](https://alphacephei.com/vosk/models)，许可见 [VOICE-NOTICE.txt](app/src/main/assets/licenses/VOICE-NOTICE.txt)。中文模型为 small-cn-0.22。英文模型从 small-en-us-0.15 派生，保留拼读所需词表。用 `python scripts/build_spell_model.py vosk-model-small-en-us-0.15.zip` 可从固定哈希的原始压缩包重建。
-- 开发环境使用 GitHub Actions、JDK 17、Android SDK 34、Python 3.12、OpenSSL 和 e2fsprogs。所有测试与打包在 GitHub 上完成。单独的 [Android 9 设置预览](.github/workflows/settings-preview.yml) 在模拟器执行遥控器操作并保留截图，不使用发布签名或发布固件。历史 Recovery 升级工具保留用于分析旧包，发布流程不再构建或调用它们。
+- 开发环境使用 GitHub Actions、JDK 17、Android SDK 34、Python 3.12、OpenSSL 和 e2fsprogs。所有测试与打包在 GitHub 上完成。单独的 [Android 9 设置预览](.github/workflows/settings-preview.yml) 在模拟器执行遥控器操作并保留截图，不使用发布签名或发布固件。发布流程还会构建静态 ARM 升级程序，模拟碎片化存储升级，并用客户端代码从公开地址下载和验证整包。
