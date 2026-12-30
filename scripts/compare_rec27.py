@@ -9,7 +9,7 @@ from fh8188.panel import require
 
 BASE = Path('work/27.img')
 STOCK = Path('work/base.img')
-DONOR = Path('work/skyworth.img')
+DONOR = Path('lab/south/recovery.img')
 RELEASE = '538d431af94e605e365ef7afb4ab8bcbcf1b7b9bec5693df875dec77f72e462c'
 SKY = '0df78e947996e84736bb3e4f75b2947c2a56258b25c7a22ca6422940949e74d0'
 CAP = 24 << 20
@@ -53,9 +53,8 @@ def main():
              if k.startswith('/partitions/') and 'size' in v}
     require(sizes['recovery'] == CAP, 'partition geometry')
     raw = dict(release=current, original=oem)
-    if DONOR.exists():
-        require(DONOR.stat().st_size == 18739200 and media.sha256(DONOR) == SKY, 'wrong donor')
-        raw['skyworth'] = DONOR.read_bytes()
+    require(DONOR.stat().st_size == 18739200 and media.sha256(DONOR) == SKY, 'wrong donor')
+    raw['skyworth'] = DONOR.read_bytes()
     reports = {key: inspect(data) for key, data in raw.items()}
     for key, row in reports.items():
         missing = sorted({a.rsplit('/',1)[-1] for a,b,_ in row['fstab']
@@ -66,13 +65,17 @@ def main():
               f"absent={missing} fingerprint={row['fingerprint']}")
     for field in ('kernel', 'second', 'executable', 'fstab'):
         require(reports['release'][field] == reports['original'][field], 'unexpected change: '+field)
-    # Only a temporary control image is produced. A different key set must never be advertised
-    # to the online updater as fh8188-v1. Do not distribute this control as a working ROM.
-    name = 'skyworth' if DONOR.exists() else 'original'
+    # Keep the USB experiment isolated from normal releases and the OTA channel.
+    name = 'skyworth'
+    south = reports[name]
+    require(south['udisk'] and ['/dev/block/misc','/misc','emmc'] in south['fstab']
+            and any(row[1] == '/udisk' for row in south['fstab']), 'missing Recovery interface')
+    for field in ('kernel', 'second', 'executable', 'keys', 'fstab'):
+        print(f"::notice::South matches build 27 {field}: {reports['release'][field] == south[field]}")
     donor = raw[name]
     require(len(donor) <= CAP, 'oversize')
     buf = donor.ljust(CAP,b'\0')
-    out = Path('work/control.img')
+    out = Path('work/E900V22F-8188-27-SOUTH-REC-TEST-NO-OTA.img')
     offset = items[media.RECOVERY].offset
     check = items[media.RECOVERY+1]
     require(check.sub == 'recovery' and check.name == 'VERIFY' and check.size == 48, 'unknown table')
@@ -95,10 +98,20 @@ def main():
                 require(new.bytes(b) == buf, 'wrong replacement')
             elif old.index != check.index:
                 require(old.digest(a) == new.digest(b), 'unexpected write '+old.sub)
+        for begin,finish in [(4,offset), (offset+CAP,check.offset), (check.offset+check.size,out.stat().st_size)]:
+            a.seek(begin)
+            b.seek(begin)
+            require(begin <= finish, 'overlapping payloads')
+            while begin < finish:
+                n = min(4 << 20,finish-begin)
+                require(a.read(n) == b.read(n), 'unexpected change outside recovery')
+                begin += n
+    digest = media.sha256(out)
     Path('work/report.json').write_text(json.dumps(dict(partitions=sizes, images=reports,
+        source=RELEASE, output_sha256=digest, padded_recovery_sha256=rec.sha(buf),
         control=name, hardware_tested=False, online_ota_compatible=False), indent=2))
     print(f'::notice::Read back {name} control, 34 records, only Recovery and VERIFY changed, CRC valid')
-    out.unlink()
+    print(f'::notice::USB SHA256 {digest}')
 
 
 if __name__ == '__main__':

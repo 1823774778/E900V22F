@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Inspect pinned inputs and read back a temporary substitution
+      - name: Inspect pinned inputs and read back the isolated South Recovery substitution
         run: |
           set -euo pipefail
           mkdir work
@@ -20,9 +20,18 @@ jobs:
           curl -fsSL --retry 4 --proto '=https' "$url/base-fh8188/E900V22F-fh8188-base.img" -o work/base.img
           curl -fsSL --retry 4 --proto '=https' "$url/suite-build-27/E900V22F-Suite-USB.img" -o work/27.img
           python3 scripts/compare_rec27.py
+          cp lab/south/README.md work/READ-FIRST.md
+          cd work
+          sha256sum E900V22F-8188-27-SOUTH-REC-TEST-NO-OTA.img report.json READ-FIRST.md > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: recovery-comparison
-          path: work/report.json
+          name: E900V22F-8188-27-SOUTH-REC-TEST-NO-OTA
+          compression-level: 0
+          path: |
+            work/E900V22F-8188-27-SOUTH-REC-TEST-NO-OTA.img
+            work/report.json
+            work/READ-FIRST.md
+            work/SHA256SUMS.txt
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
