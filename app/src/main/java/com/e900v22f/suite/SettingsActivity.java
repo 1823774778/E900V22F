@@ -19,8 +19,8 @@ import static com.e900v22f.suite.SettingsUi.Page;
 
 /** A single navigation stack for the remote, Android settings intents and the app icon. */
 public final class SettingsActivity extends Activity {
-    static final int BG = 0xFF0B1428, WHITE = 0xFFF7FAFF, MIST = 0xFFBECDE6,
-            CYAN = 0xFF83D9FF, AQUA = 0xFFA0E8DB, AMBER = 0xFFFFC48C, SIDE = 0xFF22304B;
+    static final int BG = 0xFF0C1221, WHITE = 0xFFF7FAFF, MIST = 0xFFC2CCE4,
+            CYAN = 0xFF9FE5F6, AQUA = 0xFFA0E8DB, AMBER = 0xFFFFC48C, SIDE = 0xFF202B45;
     private static final class Screen {
         final String title;
         final Runnable populate;

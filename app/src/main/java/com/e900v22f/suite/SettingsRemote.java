@@ -139,6 +139,7 @@ final class SettingsRemote {
         if (bound) host.row("清除自定义按键", "保留固件内置的语音键映射", () -> host.confirm("清除自定义按键", "仅移除本机学习的语音按键。", "清除", () -> {
             RemoteKeys.bind(host, ""); refresh();
         }));
+        host.row("按键绑定应用", "TV 键默认打开晴空直播，支持学习其他专用键", () -> host.push("按键绑定应用",this::shortcuts));
         List<String> inputs = new ArrayList<>();
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
@@ -155,7 +156,7 @@ final class SettingsRemote {
         host.row("语音听写", "中文、英文字母和数字，可分段追加和复制", () ->
                 host.launch(new Intent(host, VoiceAssistantActivity.class).putExtra("dictate", true)));
         host.row("常用说法", "知识问答、设备控制和听写示例", () -> host.info("常用说法",
-                "快捷问答\n“几点了”  “十二乘以三等于多少”  “明天星期几”\n\n知识与生活\n“为什么会有彩虹”  “讲一个成语”  “背一首古诗”  “明天几点日出”\n\n联网问答\n“今天天气怎么样”  “明天南宁会下雨吗”  “最近的新闻是什么”\n\n控制盒子\n“打开声音设置”  “音量调到三十”  “返回桌面”\n\n打开应用\n“打开 HaloTV”  “打开电视桌面”  “打开桌面设置”\n\n语音听写\n选择混合模式，先说中文，再逐个念出字母和数字。也可以分段追加，确认后复制文字。"));
+                "快捷问答\n“几点了”  “十二乘以三等于多少”  “明天星期几”\n\n知识与生活\n“为什么会有彩虹”  “讲一个成语”  “背一首古诗”  “明天几点日出”\n\n联网问答\n“今天天气怎么样”  “明天南宁会下雨吗”  “最近的新闻是什么”\n\n系统设置（需确认）\n“打开屏保”  “关闭按键音”  “使用二十四小时制”\n\n控制盒子\n“打开声音设置”  “音量调到三十”  “返回桌面”\n\n打开应用\n“打开 HaloTV”  “打开电视桌面”  “打开桌面设置”\n\n语音听写\n选择混合模式，先说中文，再逐个念出字母和数字。也可以分段追加，确认后复制文字。"));
         host.row("遥控器语音键", "检查按键服务或学习自定义按键", () -> {
             host.select(REMOTE);
             host.focus(RemoteKeys.connected ? "学习语音键" : "遥控按键服务");
@@ -266,11 +267,51 @@ final class SettingsRemote {
         });
     }
 
-    private void inspect(boolean learn) {
+    private android.content.SharedPreferences buttons() {
+        return host.getSharedPreferences("remote", Context.MODE_PRIVATE);
+    }
+
+    private void shortcuts() {
+        String tv = buttons().getString(RemoteKeys.SHORTCUT+"TV",RemoteKeys.LIVE);
+        host.row("TV 键",host.label(tv),()-> choose("TV","TV 键"));
+        host.row("学习应用快捷键","按一次要绑定的实体按键",()-> inspect(true,true));
+        if (buttons().contains(RemoteKeys.SHORTCUT+"TV")) host.row("恢复 TV 键默认应用","晴空直播",()->{
+            buttons().edit().remove(RemoteKeys.SHORTCUT+"TV").apply();host.refresh();
+        });
+        for (String key : new java.util.TreeSet<>(buttons().getAll().keySet())) {
+            if (!key.startsWith(RemoteKeys.SHORTCUT) || key.equals(RemoteKeys.SHORTCUT+"TV")) continue;
+            String id=key.substring(RemoteKeys.SHORTCUT.length());
+            String title=buttons().getString("key-label/"+id,"专用按键");
+            host.row(title,host.label(buttons().getString(key,""))+"  ·  更改或解除",()->choose(id,title));
+        }
+    }
+
+    private void choose(String id,String title) {
+        String key=RemoteKeys.SHORTCUT+id;
+        host.push(title,()->{
+            if (buttons().contains(key)) host.row("解除绑定","TV 键将恢复默认直播应用",()->{
+                buttons().edit().remove(key).remove("key-label/"+id).apply();host.backOneLevel();
+            });
+            java.util.TreeMap<String,String> choices=new java.util.TreeMap<>();
+            for(String cat:new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER,Intent.CATEGORY_LAUNCHER})
+                for(android.content.pm.ResolveInfo r:host.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(cat),0)){
+                    if(!SystemRoutes.allowed(host,r.activityInfo))continue;
+                    String pkg=r.activityInfo.packageName;
+                    choices.putIfAbsent(pkg,r.loadLabel(host.getPackageManager()).toString());
+                }
+            choices.forEach((pkg,name)->host.iconRow(name,pkg,pkg,()->host.confirm("绑定应用",title+"  →  "+name,"绑定",()->{
+                buttons().edit().putString(key,pkg).putString("key-label/"+id,title).apply();
+                host.backOneLevel();host.tip("已绑定 "+name);
+            })));
+        });
+    }
+
+    private void inspect(boolean learn) { inspect(learn,false); }
+    private void inspect(boolean learn, boolean app) {
         LinearLayout panel = host.ui.box(true);
-        SettingsUi.Modal dialog = host.ui.dialog(learn ? "学习语音键" : "按键测试", panel);
+        SettingsUi.Modal dialog = host.ui.dialog(app ? "学习应用快捷键" : learn ? "学习语音键" : "按键测试", panel);
         inspector = dialog;
-        TextView text = host.ui.description(learn ? "按一次遥控器上的麦克风键。方向、确定、返回和音量等常用按键不能绑定。\n按返回退出。"
+        TextView text = host.ui.description(app ? "请点按遥控器的专用键。方向、音量、语音和电源键保留。按返回退出。" : learn ? "按一次遥控器上的麦克风键。方向、确定、返回和音量等常用按键不能绑定。\n按返回退出。"
                 : "请按遥控器上的按键，按返回结束测试。\n若没有读到语音键，请先检查蓝牙配对。");
         panel.addView(text, -1, host.px(155));
         text.setFocusable(true);
@@ -280,7 +321,14 @@ final class SettingsRemote {
             InputDevice d = event.getDevice();
             String desc = KeyEvent.keyCodeToString(key) + "  ·  " + key + "\n扫描码  " + event.getScanCode()
                     + "\n输入设备  " + (d == null ? "未知" : d.getName());
-            if (!learn || !RemoteKeys.canLearn(event)) {
+            if (app) {
+                if (!RemoteKeys.assignable(host,event)) { text.setText(desc+"\n这个按键已保留");return; }
+                String id=RemoteKeys.shortcutId(event);
+                dialog.dismiss();
+                choose(id,KeyEvent.keyCodeToString(key).replace("KEYCODE_","")+"  ·  "+event.getScanCode());
+                return;
+            }
+            if (!learn || !RemoteKeys.canLearn(event) || buttons().contains(RemoteKeys.SHORTCUT+RemoteKeys.signature(event))) {
                 text.setText(desc + (learn ? "\n此键不能绑定，请尝试专用按键" : "\n按返回结束测试"));
                 return;
             }

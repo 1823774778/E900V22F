@@ -38,7 +38,7 @@ final class SettingsUi {
     enum Page {
         NETWORK("网络连接", "有线网络与 Wi-Fi", "连接 Wi-Fi 或有线网络，\n查看 IP 地址和联网状态。", R.drawable.symbol_network, 0xff73d7ff),
         MEDIA("显示与声音", "画面与音量", "调整音量和画面，\n查看当前音频输出。", R.drawable.symbol_media, 0xff90beff),
-        REMOTE("遥控与蓝牙", "配件与按键", "配对蓝牙设备，\n测试按键或设置语音键。", R.drawable.symbol_remote, 0xffc0acff),
+        REMOTE("遥控与蓝牙", "配件与按键", "配对蓝牙设备，\n绑定按键或测试遥控器。", R.drawable.symbol_remote, 0xffc0acff),
         APPS("应用管理", "应用与权限", "管理已安装的应用，\n查看权限和空间占用。", R.drawable.symbol_apps, 0xff77e2c2),
         HOME("桌面与屏保", "默认桌面与外观", "选择开机桌面，\n设置壁纸和屏幕保护。", R.drawable.symbol_home, 0xffffbe92),
         VOICE("语音助手", "天气、新闻和听写", "查询天气、收听新闻，\n也可离线控制和听写。", R.drawable.symbol_voice, 0xffffa8ce),
@@ -73,8 +73,8 @@ final class SettingsUi {
         }
     }
 
-    static final int INK = 0xff112343, SLATE = 0xff445974, BLUE = 0xff245cc8;
-    private static final int LINE = 0x26ffffff, FOCUS = 0xfff3f8ff;
+    static final int INK = 0xff101632, SLATE = 0xff334562, BLUE = 0xff28429b;
+    private static final int LINE = 0x26ffffff, FOCUS = 0xffd5efff;
     private static final int HEIGHT = 66, GAP = 8;
     private final SettingsActivity host;
     private final float scale;
@@ -110,7 +110,7 @@ final class SettingsUi {
         stage.addView(sky, -1, -1);
         scrim = new View(host);
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0x500a1227, 0xb90a142b, 0xe70a142b}));
+                new int[]{0x18121931, 0x9610162c, 0xd0091021}));
         stage.addView(scrim, -1, -1);
         root = new FrameLayout(host);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
@@ -128,7 +128,10 @@ final class SettingsUi {
         path.addView(crumb, new LinearLayout.LayoutParams(0, -1, 1));
         path.setOnClickListener(v -> host.backOneLevel());
         path.setFocusable(false);
-        details.addView(path, at(48, 36, 268, 44));
+        View spine = new View(host);
+        spine.setBackground(color(0x68222b49,0x26ffffff,1,23));
+        details.addView(spine,at(31,39,262,462));
+        details.addView(path, at(51, 54, 227, 44));
         LinearLayout identity = box(true);
         icon = image(R.drawable.symbol_network, CYAN);
         identity.addView(icon, px(42), px(42));
@@ -141,10 +144,10 @@ final class SettingsUi {
         subtitle.setMaxLines(3);
         subtitle.setLineSpacing(px(5), 1f);
         identity.addView(subtitle, -1, -2);
-        details.addView(identity, at(49, 188, 245, 235));
+        details.addView(identity, at(52, 143, 223, 260));
         position = text("", 14, MIST, false);
-        details.addView(position, at(49, 440, 257, 28));
-        details.addView(text("上下选择     确定打开     左键返回", 13, MIST, false), at(49, 471, 282, 27));
+        details.addView(position, at(52, 414, 218, 28));
+        details.addView(text("上下选择     确定打开     左键返回", 13, MIST, false), at(52, 451, 232, 27));
 
         list = new ListView(host);
         list.setChoiceMode(ListView.CHOICE_MODE_NONE);
@@ -162,7 +165,7 @@ final class SettingsUi {
             @Override public void onScrollStateChanged(AbsListView view, int state) { }
             @Override public void onScroll(AbsListView view, int first, int count, int total) { highlight(); }
         });
-        FrameLayout.LayoutParams viewport = at(329, 52, 583, 436);
+        FrameLayout.LayoutParams viewport = at(313, 52, 611, 436);
         viewport.height = 6 * px(HEIGHT) + 5 * px(GAP);
         details.addView(list, viewport);
         host.setContentView(stage);
@@ -374,7 +377,7 @@ final class SettingsUi {
             setGravity(Gravity.CENTER_VERTICAL);
             StateListDrawable surface = new StateListDrawable();
             surface.addState(new int[]{android.R.attr.state_activated}, color(FOCUS, 0, 0, 13));
-            surface.addState(new int[]{}, color(0xda233250, 0x16ffffff, 1, 13));
+            surface.addState(new int[]{}, color(0x9824304e, 0x27ffffff, 1, 13));
             setBackground(surface);
             setPadding(px(19), 0, px(18), 0);
             icon = new ImageView(context);
@@ -443,7 +446,7 @@ final class SettingsUi {
         ToggleMark(Context context) { super(context); }
         @Override protected void onDraw(Canvas canvas) {
             float r = getHeight() / 2f;
-            pen.setColor(on ? 0xff1677e9 : 0xff7787a1);
+            pen.setColor(on ? 0xff3363c7 : 0xff7787a1);
             canvas.drawRoundRect(0, 0, getWidth(), getHeight(), r, r, pen);
             pen.setColor(0xffffffff);
             canvas.drawCircle(on ? getWidth() - r : r, r, r * .72f, pen);
@@ -511,7 +514,7 @@ final class SettingsUi {
     Modal dialog(String title, LinearLayout panel) {
         closeModal();
         panel.setPadding(px(24), px(21), px(24), px(21));
-        panel.setBackground(color(0xFF1B2945, LINE, 1, 19));
+        panel.setBackground(color(0xf2202b45, LINE, 1, 19));
         panel.addView(text(title, 23, WHITE, true), -1, px(38));
         return new Modal(panel);
     }
@@ -536,7 +539,7 @@ final class SettingsUi {
         StateListDrawable surface = new StateListDrawable();
         surface.addState(states[0], color(0xffcfdeff, 0, 0, 11));
         surface.addState(states[1], color(FOCUS, 0, 0, 11));
-        surface.addState(states[2], color(0xff304363, LINE, 1, 11));
+        surface.addState(states[2], color(0xff35436b, LINE, 1, 11));
         view.setTextColor(new ColorStateList(states, new int[]{INK, INK, WHITE}));
         view.setBackground(surface);
         view.setOnClickListener(v -> host.perform(action));

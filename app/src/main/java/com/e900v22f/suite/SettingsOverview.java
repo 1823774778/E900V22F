@@ -41,7 +41,8 @@ final class SettingsOverview extends FrameLayout {
     private final SettingsActivity host;
     private final SettingsUi ui;
     private final Tile[] cards = new Tile[PAGES.length];
-    private final TextView device;
+    private final TextView device, selectedTitle, selectedHint;
+    private final ImageView selectedIcon;
     private final ImageView connection, bluetooth;
     private Page selected = Page.NETWORK;
     private boolean queued, pending;
@@ -72,20 +73,22 @@ final class SettingsOverview extends FrameLayout {
         clock.setPadding(px(11), 0, 0, 0);
         top.addView(clock, -2, -1);
         addView(top, at(49, 31, 862, 36));
-        TextView title = ui.text("系统设置", 36, WHITE, true);
+        TextView title = ui.text("系统设置", 32, WHITE, true);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setLetterSpacing(.035f);
-        ImageView mark = new ImageView(host);
-        mark.setImageResource(R.mipmap.ic_launcher);
-        mark.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        mark.setBackground(ui.color(0xffffffff, 0, 0, 12));
-        mark.setClipToOutline(true);
-        addView(mark, at(49, 76, 42, 42));
-        addView(title, at(104, 69, 390, 54));
+        addView(title, at(48, 77, 340, 51));
+        TextView hint = ui.text("选择下方分类，按确定进入",14,MIST,false);
+        hint.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
+        addView(hint,at(535,82,377,44));
+        selectedIcon=ui.image(Page.NETWORK.symbol,Page.NETWORK.accent);
+        selectedTitle=ui.text(Page.NETWORK.title,19,WHITE,true);
+        selectedHint=ui.text(Page.NETWORK.description.replace("\n",""),14,MIST,false);
+        addView(selectedIcon,at(52,405,30,30));
+        addView(selectedTitle,at(97,396,158,48));
+        addView(selectedHint,at(255,398,652,46));
         for (Page page : PAGES) {
             int i = page.ordinal();
             Tile card = new Tile(page);
-            addView(card, at(48 + i % COLUMNS * 219, 194 + i / COLUMNS * 138, 207, 124));
+            addView(card, at(48 + i % COLUMNS * 219, 149 + i / COLUMNS * 122, 207, 108));
             cards[i] = card;
         }
         LinearLayout hints = ui.box(false);
@@ -243,19 +246,27 @@ final class SettingsOverview extends FrameLayout {
             setDefaultFocusHighlightEnabled(false);
             surface = ui.color(0, 0x1fffffff, 1, 17);
             surface.setOrientation(GradientDrawable.Orientation.TL_BR);
-            surface.setColors(new int[]{0xf22b3b5c, 0xf2202e4a});
-            focus = ui.color(0xfff3f8ff, 0, 0, 17);
+            surface.setColors(new int[]{(page.accent & 0x00ffffff) | 0x40202020, 0xc418233d});
+            focus = ui.color(page.accent, 0x99ffffff, 1, 17);
+            focus.setColors(new int[]{0xfff8fcff,page.accent});
+            focus.setOrientation(GradientDrawable.Orientation.TL_BR);
             symbol = ui.image(page.symbol, page.accent);
             arrow = ui.image(R.drawable.symbol_chevron, SettingsUi.BLUE);
             label = ui.text(page.title, 19, WHITE, true);
             detail = ui.text(page.caption, 13, MIST, false);
-            addView(symbol, at(18, 15, 33, 33));
-            addView(arrow, at(169, 21, 19, 19));
-            addView(label, at(19, 57, 173, 28));
-            addView(detail, at(19, 87, 174, 22));
+            addView(symbol, at(17, 20, 30, 30));
+            addView(arrow, at(173, 25, 15, 15));
+            addView(label, at(56, 20, 115, 30));
+            addView(detail, at(18, 63, 174, 25));
             setOnClickListener(v -> host.select(page));
             setOnFocusChangeListener((v, active) -> {
-                if (active) selected = page;
+                if (active) {
+                    selected = page;
+                    selectedTitle.setText(page.title);
+                    selectedHint.setText(page.description.replace("\n",""));
+                    selectedIcon.setImageResource(page.symbol);
+                    selectedIcon.setColorFilter(page.accent);
+                }
                 paint(active);
             });
             summary(page.caption);

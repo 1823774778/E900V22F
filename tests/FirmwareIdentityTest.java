@@ -33,6 +33,14 @@ final class FirmwareIdentityTest {
             Files.createDirectories(marker.getParent());
             Files.createDirectories(apk.getParent());
             reject(() -> FirmwareIdentity.read(root.toFile()));
+            String south = identity("28").replace("fh8188-v1","fh8188-south-usb")
+                    .replace("84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e",
+                            "e94aca7059bb9b8db78cd37b555fa5583a124ad0127512d87b0b87928bceb847");
+            write(marker,south);
+            expect(28,FirmwareIdentity.read(root.toFile()));
+            write(marker,south.replace("fh8188-south-usb","fh8188-v1"));
+            reject(() -> FirmwareIdentity.read(root.toFile()));
+            Files.delete(marker);
             write(apk, "a different preload");
             reject(() -> FirmwareIdentity.read(root.toFile()));
             expect(16, FirmwareIdentity.legacy("5d037070c59c3033e7a4fad170dc507a2662ba22332779a842ae0407fe9d7ba2"));

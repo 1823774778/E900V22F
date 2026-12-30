@@ -57,6 +57,17 @@ class UsbReleaseTest(unittest.TestCase):
         self.assertIn('实验性在线 OTA', notes)
         self.assertIn(self.commit, notes)
 
+    def test_south_usb_only(self):
+        self.report.update(build=28,channel=recovery.SOUTH_CHANNEL,recovery_sha256=recovery.SOUTH_PARTITION,online_ota=False)
+        (self.dist/'boot-contract.json').write_text(json.dumps(self.report))
+        release.publish(self.dist,28,self.commit,self.notes,self.root)
+        self.assertIn('华南 Recovery', self.notes.read_text(encoding='utf8'))
+        self.assertNotIn('ota-build-28', self.notes.read_text(encoding='utf8'))
+        for fields in ({'online_ota':True},{'recovery_sha256':recovery.RELEASE_SHA256},{'channel':recovery.CHANNEL}):
+            with patch.dict(self.report,fields), self.assertRaises(ValueError):
+                (self.dist/'boot-contract.json').write_text(json.dumps(self.report))
+                release.verify(self.dist,28,self.commit)
+
     def test_block_old_feed_or_installation_package_in_staging(self):
         for filename in ('latest.json', 'latest.json.sig', 'E900V22F-Suite-OTA.zip'):
             with self.subTest(name=filename):

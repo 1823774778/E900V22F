@@ -102,8 +102,8 @@ public final class RemoteVoiceTest {
     private static void recording() {
         Mic mic = new Mic(10);
         mic.skip = 12;
-        expect(mic.run(true) && !mic.interrupted && mic.notices == 1 && mic.reads == 52, "600 ms control endpoint");
-        expect(mic.levels > 1 && mic.size == 3200 + 40 * 320, "missing lead-in or first word");
+        expect(mic.run(true) && !mic.interrupted && mic.notices == 1 && mic.reads == 44, "440 ms control endpoint");
+        expect(mic.levels > 1 && mic.size == 3200 + 32 * 320, "missing lead-in or first word");
         mic = new Mic(10);
         expect(mic.run(false) && !mic.interrupted && mic.reads == 85, "dictation silence endpoint");
         mic = new Mic(0);

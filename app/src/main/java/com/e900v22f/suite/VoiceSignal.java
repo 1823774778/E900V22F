@@ -32,7 +32,7 @@ final class VoiceSignal {
     static boolean receive(Source source, Sink sink, int seconds, boolean control, LongSupplier now) {
         short[] block = new short[BLOCK];
         int count = 0, voiced = 0, quiet = 0;
-        int endpoint = control ? RATE * 3 / 5 : RATE * 3 / 2;
+        int endpoint = control ? RATE * 11 / 25 : RATE * 3 / 2;
         try (Source mic = source) {
             if (sink.stopped() || !mic.open() || sink.stopped()) return false;
             long start = now.getAsLong(), last = start, meter = start - 50;

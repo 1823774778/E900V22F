@@ -52,13 +52,16 @@ public class VoiceKeyService extends AccessibilityService {
         boolean voice = RemoteKeys.voice(this, e);
         // The foreground session owns its selected mode, including caller-only dictation.
         if (voice && VoiceAssistantActivity.visible && RemoteKeys.inspector == null) return false;
-        if (!voice && k != KeyEvent.KEYCODE_SETTINGS && k != KeyEvent.KEYCODE_HOME) return false;
         if (!RemoteKeys.allowed(this)) return false;
+        String pkg = voice ? "" : RemoteKeys.shortcut(this,e);
+        if (pkg.isEmpty() && !voice && k != KeyEvent.KEYCODE_SETTINGS && k != KeyEvent.KEYCODE_HOME) return false;
         if (RemoteKeys.inspector != null) {
             RemoteKeys.inspector.accept(e);
         } else {
             BootTrace.record(this, "remote_key", KeyEvent.keyCodeToString(k) + "/" + e.getScanCode());
-            if (voice) {
+            if (!pkg.isEmpty()) {
+                if (!RemoteKeys.open(this,pkg)) return false;
+            } else if (voice) {
                 if (!RemoteKeys.launch(this, true)) return false;
             } else if (k == KeyEvent.KEYCODE_HOME) {
                 if (!BootReceiver.openHome(this)) return false;

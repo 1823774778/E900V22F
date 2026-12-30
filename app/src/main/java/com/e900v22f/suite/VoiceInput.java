@@ -96,6 +96,15 @@ final class VoiceInput {
 
     static int duration(Mode mode) { return mode == Mode.SPELL ? 30 : mode == Mode.CONTROL ? 9 : 15; }
 
+    void prepareChinese() {
+        int id=generation;
+        TIMER.removeCallbacks(EVICT);
+        DECODER.execute(()->{
+            if (id != generation || chinese != null) return;
+            try { model(false,id); } catch (IOException | RuntimeException | LinkageError ignored) { }
+        });
+    }
+
     void start(Mode mode) {
         cancel();
         TIMER.removeCallbacks(EVICT);
@@ -116,7 +125,7 @@ final class VoiceInput {
     void release() {
         cancel();
         TIMER.removeCallbacks(EVICT);
-        TIMER.postDelayed(EVICT, 60000);
+        TIMER.postDelayed(EVICT, 120000);
     }
 
     private void post(int id, Runnable action) {
@@ -150,7 +159,7 @@ final class VoiceInput {
         if (generation != s.id) throw new InterruptedException();
         try (Recognizer recognizer = grammar == null ? new Recognizer(model, RATE) : new Recognizer(model, RATE, grammar)) {
             recognizer.setWords(true);
-            short[] chunk = new short[live ? RATE / 10 : RATE / 5];
+            short[] chunk = new short[live && s.mode == Mode.CONTROL ? RATE * 2 / 25 : live ? RATE / 10 : RATE / 5];
             String previous = "";
             int offset = 0;
             while (generation == s.id) {

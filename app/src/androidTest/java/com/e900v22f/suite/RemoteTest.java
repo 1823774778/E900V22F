@@ -190,6 +190,12 @@ public final class RemoteTest extends Instrumentation {
                 finish(Activity.RESULT_OK,result);
                 return;
             }
+            require(VoiceSettings.direct("打开屏保")==VoiceSettings.SAVER_ON,"screen saver");
+            require(VoiceSettings.direct("使用二十四小时制")==VoiceSettings.CLOCK24,"clock");
+            require(VoiceSettings.proposal("把屏保关掉","8。")==VoiceSettings.SAVER_OFF,"model proposal");
+            require(VoiceSettings.proposal("把屏保关掉","7")==null && VoiceSettings.proposal("把屏保关掉","8;reboot")==null
+                    && VoiceSettings.proposal("不要关闭屏保","8")==null,"unsafe proposal");
+            require(RemoteKeys.shortcut(getTargetContext(),key(null,KeyEvent.KEYCODE_TV,0)).equals(RemoteKeys.LIVE),"TV binding");
             receiver();
             java.nio.ByteBuffer weights = Mandarin.model(getTargetContext());
             short[] spoken = Mandarin.synthesize(weights, "钦州今天晴，现在二十二度。");

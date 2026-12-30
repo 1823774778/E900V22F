@@ -67,7 +67,7 @@ final class RemoteKeys {
 
     static boolean canLearn(KeyEvent e) {
         int key = e.getKeyCode();
-        if (reserved(key) || signature(e).isEmpty()) return false;
+        if (reserved(key) || key == KeyEvent.KEYCODE_TV || signature(e).isEmpty()) return false;
         if (cmccMic(e)) return true;
         if (keyboardOrGamepad(e)) return false;
         return key != KeyEvent.KEYCODE_UNKNOWN || e.getScanCode() > 0;
@@ -96,7 +96,7 @@ final class RemoteKeys {
 
     static boolean voice(Context c, KeyEvent e) {
         int key = e.getKeyCode();
-        if (reserved(key)) return false;
+        if (reserved(key) || key == KeyEvent.KEYCODE_TV) return false;
         if (cmccMic(e)) return true;
         if (key == KeyEvent.KEYCODE_VOICE_ASSIST || key == KeyEvent.KEYCODE_ASSIST
                 || key == KeyEvent.KEYCODE_STEM_3) return true;
@@ -121,8 +121,44 @@ final class RemoteKeys {
         } catch (RuntimeException e) { return false; }
     }
 
+    static final String LIVE = "com.e900v22f.live";
+    static final String SHORTCUT = "shortcut/";
+    static String shortcutId(KeyEvent e) {
+        return e.getKeyCode() == KeyEvent.KEYCODE_TV ? "TV" : signature(e);
+    }
+
+    static boolean assignable(Context c, KeyEvent e) {
+        InputDevice d = e.getDevice();
+        if (d == null || d.isVirtual() || reserved(e.getKeyCode()) || voice(c,e)) return false;
+        return e.getKeyCode() == KeyEvent.KEYCODE_TV || canLearn(e) || (cmcc(d.getName())
+                && e.getScanCode() > 0 && e.getScanCode() != 63);
+    }
+
+    static String shortcut(Context c, KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.KEYCODE_TV)
+            return prefs(c).getString(SHORTCUT+"TV", LIVE);
+        if (!assignable(c,e)) return "";
+        return prefs(c).getString(SHORTCUT+signature(e),"");
+    }
+
+    static boolean open(Context c, String pkg) {
+        if (pkg.isEmpty() || !allowed(c)) return false;
+        try {
+            Intent i = c.getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
+            if (i == null) i = c.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i == null || i.getComponent() == null || !pkg.equals(i.getComponent().getPackageName())) return false;
+            c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+            return true;
+        } catch (RuntimeException e) { return false; }
+    }
+
     static boolean foreground(Context c, KeyEvent e) {
-        if (inspector != null || !voice(c, e)) return false;
+        if (inspector != null || !BootReceiver.unlocked(c)) return false;
+        if (!connected) {
+            String pkg = shortcut(c,e);
+            if (!pkg.isEmpty()) return e.getAction()!=KeyEvent.ACTION_DOWN || e.getRepeatCount()!=0 || e.isCanceled() || open(c,pkg);
+        }
+        if (!voice(c, e)) return false;
         return e.getAction() != KeyEvent.ACTION_DOWN || e.isCanceled() || e.getRepeatCount() != 0 || launch(c, true);
     }
 }

@@ -55,6 +55,7 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         input = new VoiceInput(this, this);
+        if (!compact() && !dictationOnly()) input.prepareChinese();
         if (compact()) {
             VoiceOrb orb = new VoiceOrb(this);
             stage = orb;
@@ -307,13 +308,37 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         execute(new VoiceText.Result(text, ""));
     }
 
+    private void confirmSetting(VoiceSettings setting,int id) {
+        if (!current(id)) return;
+        stopAnswer();
+        panel=true;
+        stage.show(setting.title,"请确认系统设置变更",false);
+        stage.suggestions("确认系统设置",java.util.Arrays.asList("取消更改","确认"+setting.title),index->{
+            if (!current(id) || !panel || !hasWindowFocus()) return;
+            closePanel();
+            if (index!=1 || !RemoteKeys.allowed(this)) {stage.show("已取消","未修改系统设置",false);return;}
+            boolean ok=setting.apply(this);
+            stage.show(setting.title,ok?"已保存":"系统未允许修改，请在设置中检查权限",!ok);
+        });
+    }
+
     private void execute(VoiceText.Result result) {
         if (!resumed || isFinishing() || mode != Mode.CONTROL || dictationOnly()) return;
         stopAnswer();
         lookup++;
         String phrase = result.text;
         VoiceCommand command = VoiceCommand.parse(phrase);
+        String q=VoiceSettings.clean(phrase);
+        if (!result.interrupted && VoiceSettings.eligible(q)) {
+            VoiceSettings setting=VoiceSettings.direct(q);
+            if(setting!=null){confirmSetting(setting,lookup);return;}
+            if(command.action == VoiceCommand.Action.UNKNOWN && VoiceBrain.installed(this)){ask(command,phrase);return;}
+        }
         try {
+            if(!result.interrupted && q.matches("打开电视直播|打开直播|看电视|看直播|打开晴空直播")){
+                if(RemoteKeys.open(this,RemoteKeys.LIVE)) finish(); else stage.show("直播不可用","请检查晴空直播是否已安装",true);
+                return;
+            }
             switch (command.action) {
                 case SUN: case NEWS: case WEATHER:
                     ask(command, phrase);
@@ -414,6 +439,17 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
         pending = questions.submit(() -> {
             try {
                 long now = System.currentTimeMillis()/1000;
+                String intent=VoiceSettings.clean(phrase);
+                if(general && VoiceSettings.eligible(intent) && VoiceBrain.installed(this)){
+                    String reply=worker.answer(this,VoiceSettings.prompt(intent)).get(0).text;
+                    VoiceSettings choice=VoiceSettings.proposal(intent,reply);
+                    runOnUiThread(()->{
+                        if(!current(id)||task!=network)return;
+                        if(choice!=null)confirmSetting(choice,id);
+                        else {stopAnswer();stage.show("未修改设置","请明确说出选项和开关状态",true);}
+                    });
+                    return;
+                }
                 List<VoiceFacts> items = general ? answerQuestion(phrase, options, now, task, worker, id)
                         : task.query(command, options.city(), now);
                 runOnUiThread(() -> {

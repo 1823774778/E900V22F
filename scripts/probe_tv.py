@@ -11,7 +11,7 @@ import shutil
 def get(url, limit):
     if not url.startswith('https://'):
         raise ValueError()
-    with urllib.request.urlopen(url,timeout=6) as response:
+    with urllib.request.urlopen(urllib.request.Request(url,headers={"Cache-Control":"no-cache"}),timeout=10) as response:
         if not response.url.startswith('https://'):
             raise ValueError()
         return response.read(limit)
@@ -38,7 +38,7 @@ def inspect(row):
         codec,w,h = result.stdout.decode().splitlines()[0].split(',')[:3]
         if int(h) < 720 or int(h) > 1080 or codec not in ('h264','hevc'):
             return 'other',tag+' '+codec+' '+h
-        time.sleep(25)
+        time.sleep(32)
         again = get(url,100000).decode()
         if again == body or files[-1] == [x for x in again.splitlines() if x and not x.startswith('#')][-1]:
             return 'static',tag
@@ -53,5 +53,5 @@ if __name__ == '__main__':
         results = list(pool.map(inspect,rows))
     for key in ('hd','static','other','offline'):
         values = [v for k,v in results if k == key]
-        for i in range(0,len(values),14):
-            print('::notice::'+key+' '+', '.join(values[i:i+14]))
+        for i in range(0,len(values),9):
+            print('::notice::'+key+' '+', '.join(values[i:i+9]))
