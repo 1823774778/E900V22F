@@ -7,6 +7,18 @@ final class VoiceCommandTest {
     private static int checks;
 
     public static void main(String[] args) {
+        expect("今天天气怎么样？", WEATHER, "0");
+        expect("请帮我查一下明天钦州的天气", WEATHER, "1钦州");
+        expect("南宁后天会下雨吗", WEATHER, "2南宁");
+        expect("今天会不会下雨", WEATHER, "0");
+        expect("最近的新闻是什么？", NEWS, "");
+        expect("给我播报一下最新新闻", NEWS, "");
+        expect("今天有什么新闻", NEWS, "");
+        expect("别播报新闻", UNKNOWN, "");
+        expect("明天天气怎么样然后重启", UNKNOWN, "");
+        expect("打开天气", OPEN, "天气");
+        expect("打开新闻", OPEN, "新闻");
+        expect("昨天的天气", UNKNOWN, "");
         expect("返回。", EXIT, "");
         expect("请帮我打开桌面", HOME, "");
         expect("打开 Wi-Fi 设置", WIFI, "");

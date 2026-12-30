@@ -55,7 +55,7 @@ jobs:
         run: |
           set -o pipefail
           bash scripts/build_mandarin.sh preview 2>&1 | tee work/mandarin.log || {
-            tail -n 28 work/mandarin.log | while IFS= read -r line; do echo "::error title=Mandarin::$line"; done
+            tail -n 38 work/mandarin.log | tac | while IFS= read -r line; do echo "::error title=Mandarin::$line"; done
             exit 1
           }
       - name: Stage launcher and build debug APK from the same sources

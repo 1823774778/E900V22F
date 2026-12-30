@@ -19,6 +19,7 @@ build_speaker() {
   local out="work/remote-libs/$abi/libe900speech.so"
   mkdir -p "work/remote-libs/$abi"
   rustup target add "$target"
+  echo "Building $target"
   cargo build --release --locked --manifest-path "$manifest" --target "$target"
   "$tools/${compiler}28-clang" -std=c11 -Os -Wall -Wextra -Werror -fPIC -shared native/mandarin/jni.c \
     "$CARGO_TARGET_DIR/$target/release/libe900_mandarin.a" -o "$out" -ldl -lm -llog -landroid \

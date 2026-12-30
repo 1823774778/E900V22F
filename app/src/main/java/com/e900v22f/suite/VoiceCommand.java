@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 final class VoiceCommand {
     enum Action { HOME, HALOTV, HALO_SETTINGS, EXIT, SETTINGS, WIFI, BLUETOOTH, DISPLAY, SOUND, APPS, INFO,
         RAISE, LOWER, MUTE, UNMUTE, LEVEL, OPEN, STORAGE, DATE, LOCATION, ACCESS,
-        HOMES, PLAY, PAUSE, NEXT, PREVIOUS, DICTATE, UNKNOWN }
+        HOMES, PLAY, PAUSE, NEXT, PREVIOUS, DICTATE, WEATHER, NEWS, UNKNOWN }
 
     final Action action;
     final String argument;
@@ -28,6 +28,11 @@ final class VoiceCommand {
         return s.matches(".*(不要|不用|不想|别|禁止|停止打开|安装|卸载|刷机|恢复出厂|重置|关机|重启|删除|清除|然后|接着|再打开|并且|同时|[，。!?？！:：/;&]|\\[unk\\]).*");
     }
 
+    private static final Pattern WEATHER = Pattern.compile(
+            "(今天|今日|明天|后天|现在)?(?:的)?([一-龥]{2,8}?)??(今天|今日|明天|后天|现在)?的?"
+            + "(?:天气(?:预报|情况)?(?:怎么样|怎样|如何|好不好|好吗|是什么样的|是什么|多少度|冷不冷|热不热|会下雨吗)?"
+            + "|(?:气温|温度)(?:怎么样|是多少度|是多少|多少度|多少|如何)?|(?:会不会|会|要|有没有)?下雨吗?|要带伞吗|需要带伞吗|多少度)");
+
     private static final Pattern LEVEL = Pattern.compile(
             "(?:把|将)?(?:媒体|电视|盒子)?(?:音量|声音)(?:调到|调整到|调为|设为|设置为|设置成|调成|到|调整为|调至|设置到|调)?(?:百分之)?([0-9零〇一二两三四五六七八九十百]{1,3})(?:%|％)?");
 
@@ -36,6 +41,23 @@ final class VoiceCommand {
         String t = normalize(text).replaceFirst("^(?:你好|小助手|语音助手)[,、]?", "")
                 .replaceFirst("^(?:麻烦你|麻烦|请你|请)?(?:帮我|给我|替我|我想要|我想|我要)?", "")
                 .replaceFirst("(?:一下吧|一下|吧|好吗)$", "");
+        String question = t.replaceFirst("[?？]+$", "")
+                .replaceFirst("^(?:查一查|查一下|查询一下|查询|查查|看看|看一下|告诉我|播报一下|播报|说说|听听|听|知道|了解一下|了解|请问|查)", "");
+        if (!blocked(question) && !question.contains(",")) {
+            if (question.matches("(?:现在|今天|今日|最近|近期|最新|这两天)?(?:有|都)?(?:什么|哪些)?(?:新鲜|重要|热点|最新)?的?(?:新闻|要闻|头条)(?:头条|快讯|播报)?(?:是什么|有哪些|有啥|有什么|都有什么|都有哪些|怎么样)?[啊呢吗呀]?"))
+                return new VoiceCommand(Action.NEWS);
+            String weather = question.replaceFirst("[啊呢呀]$", "");
+            Matcher place = WEATHER.matcher(weather);
+            if (place.matches()) {
+                String city = place.group(2) == null ? "" : place.group(2);
+                if (city.matches("本地|当地|这里|这边|我们这边|我这里")) city = "";
+                if (!city.matches(".*(?:打开|进入|启动|播放|不要|取消|关闭|新闻|昨天|后天|明天|今天|下周|周末|最近|未来|这周|这几天|星期|现在|如何|不是|不查|不听|我的|想听|查看).*")
+                        && (place.group(1) == null || place.group(3) == null)) {
+                    String day = place.group(1) != null ? place.group(1) : place.group(3);
+                    return new VoiceCommand(Action.WEATHER, ("明天".equals(day) ? "1" : "后天".equals(day) ? "2" : "0") + city);
+                }
+            }
+        }
         if (blocked(t) || t.contains(",")) return new VoiceCommand(Action.UNKNOWN);
         switch (t) {
             case "回家": case "回主页": case "回桌面": case "回到首页": case "返回首页":
