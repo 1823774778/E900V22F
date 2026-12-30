@@ -218,6 +218,10 @@ def main():
         require(f"package: name='{pkg}' versionCode='{args.build}'".encode() in details
                 and b'application-debuggable' not in details and b'launchable-activity:' in details, 'app mismatch')
     check_apks(args.suite, args.halotv, args.tools, args.build)
+    assemble(args, work, output)
+
+
+def assemble(args, work, output):
     header, items, original = media.extract(args.base, work)
     require(items[media.RECOVERY].size == recovery.SIZE, 'bad recovery partition size')
     parts = {media.DT: work / 'dt.img', media.SYSTEM: work / 'system.sparse', media.VENDOR: work / 'vendor.sparse'}
@@ -229,6 +233,7 @@ def main():
     vendor(work)
     handoff = contract.verify(args.base, items, work, args.build)
     print('Verified remote mic profile, Suite Bluetooth grant, ARM decoder and platform image checks')
+    print('::notice::South recovery and system applications verified')
     for i in (media.SYSTEM, media.VENDOR):
         media.encode(work / (items[i].sub + '.raw'), parts[i])
     candidate = work / (USB + '.building')

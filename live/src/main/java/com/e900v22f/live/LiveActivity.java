@@ -63,8 +63,9 @@ public final class LiveActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         screen=new FrameLayout(this);
+        screen.setFocusable(true);screen.setFocusableInTouchMode(true);
         screen.setBackgroundColor(0xff081327);
-        setContentView(screen);
+        setContentView(screen);screen.requestFocus();
         status=text(17,0xffffffff);status.setBackgroundColor(0xdf0a1930);
         screen.addView(status,new FrameLayout.LayoutParams(-2,dp(55),Gravity.END|Gravity.BOTTOM));
         pane=new LinearLayout(this);pane.setOrientation(LinearLayout.VERTICAL);
@@ -123,6 +124,7 @@ public final class LiveActivity extends Activity {
         status.setVisibility(View.VISIBLE);
         status.setText(playing.name+"  ·  正在连接 "+(route+1)+"/"+playing.urls.size());
         video=new VideoView(this);
+        video.setFocusable(false);video.setFocusableInTouchMode(false);
         screen.addView(video,0,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         video.setOnErrorListener((p,w,e)->{if(session==version)handler.post(()->{if(session==version)retry();});return true;});
         video.setOnInfoListener((p,w,e)->{

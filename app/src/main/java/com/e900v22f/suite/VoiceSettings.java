@@ -50,6 +50,7 @@ enum VoiceSettings {
         if(!m.matches())return null;
         VoiceSettings option=values()[Integer.parseInt(m.group(1))-1];
         if(!q.matches(".*("+option.topic+").*"))return null;
+        for(VoiceSettings other:values())if(!other.key.equals(option.key) && q.matches(".*("+other.topic+").*"))return null;
         if(option.value.equals("1")&&q.matches(".*(关|停用|禁用|取消|静音).*"))return null;
         if(option.value.equals("0")&&q.matches(".*(开|启用).*"))return null;
         return option;

@@ -101,6 +101,16 @@ jobs:
               print(f'::notice title=Space::Suite installed footprint {size} bytes, APK {p.stat().st_size}')
           PY
           PYTHONPATH=scripts python3 -c 'from pathlib import Path; from build_8188 import check_settings; import os; check_settings(Path(os.environ["ANDROID_HOME"]) / "build-tools/34.0.0/aapt", Path("app/build/outputs/apk/release/app-release-unsigned.apk"))'
+      - name: Rehearse system app installation, South partition and USB readback
+        if: github.ref == 'refs/heads/codex/settings-tv28'
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 --proto '=https' -o work/base.img https://github.com/1823774778/E900V22F/releases/download/base-fh8188/E900V22F-fh8188-base.img
+          python3 -u scripts/check_tv_image.py 2>&1 | tee work/assembly.log || {
+            tail -n 10 work/assembly.log | tac | while IFS= read -r line; do echo "::error title=Image::$line"; done
+            exit 1
+          }
+          grep 'bytes free' work/assembly.log | while IFS= read -r line; do echo "::notice::$line"; done
       - name: Exercise the remote on Android 9
         run: |
           set -o pipefail
@@ -111,18 +121,32 @@ jobs:
       - name: Check system folder, file browser and TV controls
         run: |
           set -euo pipefail
+          adb shell wm size 1280x720
+          sleep 1
+          verify_page() {
+            for attempt in 1 2 3 4; do
+              sleep 1
+              if adb shell uiautomator dump /sdcard/"$1.xml" | grep -q 'dumped to'; then
+                adb exec-out cat /sdcard/"$1.xml" > "work/screens/$1.xml"
+                adb exec-out screencap -p > "work/screens/$1.png"
+                if grep -Fq "$2" "work/screens/$1.xml"; then return 0; fi
+              fi
+            done
+            echo "::error::Missing $2 on $1"
+            adb shell dumpsys window windows | grep mCurrentFocus
+            adb logcat -d -b crash | tail -24
+            return 1
+          }
           adb install -r live/build/outputs/apk/debug/live-debug.apk
           adb install -r -g files/build/outputs/apk/debug/files-debug.apk
           adb shell am start -W -n com.e900v22f.suite/.SystemFolderActivity
-          adb shell uiautomator dump /sdcard/folder.xml
-          adb exec-out cat /sdcard/folder.xml | grep -F '小白文件夹'
+          verify_page folder '小白文件夹'
           adb shell am start -W -n com.e900v22f.files/.FilesActivity
-          adb shell uiautomator dump /sdcard/files.xml
-          adb exec-out cat /sdcard/files.xml | grep -F '内部存储'
+          verify_page files '内部存储'
           adb shell am start -W -n com.e900v22f.live/.LiveActivity
+          sleep 1
           adb shell input keyevent 23
-          adb shell uiautomator dump /sdcard/tv.xml
-          adb exec-out cat /sdcard/tv.xml | grep -F '上下选台'
+          verify_page tv '上下选台'
           adb shell input keyevent 22 22 20 23
           adb shell dumpsys window windows | grep 'mCurrentFocus=' | grep -F 'com.e900v22f.live'
           adb shell am force-stop com.e900v22f.live
