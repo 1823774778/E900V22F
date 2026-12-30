@@ -1,0 +1,52 @@
+name: Check installed HOME and speech providers
+on:
+  push:
+    branches: [codex/voice-inventory26]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read back released build 25 on Actions
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 4 --proto '=https' -o build25.zip https://github.com/1823774778/E900V22F/releases/download/ota-build-25/E900V22F-Suite-OTA.zip
+          echo 'c5d938e4a1315cb24fc8fe1cfd3d2c6530602133303c53be282098285309e924  build25.zip' | sha256sum -c -
+          PYTHONPATH=scripts python3 <<'PY'
+          from pathlib import Path
+          import os, re, subprocess, zipfile, hashlib
+          from fh8188.filesystem import Reader
+          def note(label, value):
+              print(f'::notice title={label}::{value}')
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                  print(label, value, '  ', file=summary)
+          def visit(fs, inode, path):
+              if int.from_bytes(inode[:2], 'little') & 0xf000 == 0x4000:
+                  for name, child in fs.entries(inode):
+                      yield from visit(fs,fs.inode(child), path+'/'+name)
+              elif path.endswith('.apk'):
+                  yield path, fs.content(inode)
+          aapt = sorted(Path(os.environ['ANDROID_HOME']).glob('build-tools/*/aapt'))[-1]
+          for part in ('system','vendor'):
+              with zipfile.ZipFile('build25.zip') as archive:
+                  path = Path(archive.extract(part+'.img'))
+              with Reader(path) as fs:
+                  note(part, f'{fs.free*4096} bytes free')
+                  for name, data in visit(fs,fs.inode(2),''):
+                      Path('read.apk').write_bytes(data)
+                      xml = subprocess.check_output([aapt,'dump','xmltree','read.apk','AndroidManifest.xml'], text=True, errors='replace')
+                      if not any(x in xml for x in ('android.intent.category.HOME','android.intent.category.LEANBACK_LAUNCHER','android.intent.category.LAUNCHER','android.intent.category.APPSTORE_LAUNCHER','android.intent.action.TTS_SERVICE')): continue
+                      pkg = re.search('package="([^"]+)',xml)[1]
+                      info=[]
+                      for item in re.split(r'\n\s*E: (?:activity(?:-alias)?|service) \(',xml)[1:]:
+                          cats = re.findall(r'android.intent.(?:category|action)\.(HOME|LEANBACK_LAUNCHER|LAUNCHER|APPSTORE_LAUNCHER|TTS_SERVICE)"', item)
+                          if cats:
+                              activity = re.search(r'android:name[^=]*="([^"]+)',item)
+                              info.append(str((activity[1] if activity else '?',cats,re.findall(r'android:priority.*?=(.*)',item))))
+                      note(name, pkg + ' ' + str(info) + ' sha256 ' + hashlib.sha256(data).hexdigest())
+          PY
