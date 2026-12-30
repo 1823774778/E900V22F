@@ -114,7 +114,7 @@ final class SystemRoutes {
     }
 
     static boolean vendorHome(Context c) {
-        return available(c, new ComponentName(START_HOME, START_HOME + ".MainActivity"));
+        return LegacyHome.vendor(c);
     }
 
     static void choose(Context c, ComponentName target) {
@@ -122,6 +122,7 @@ final class SystemRoutes {
         c.getSharedPreferences("home", Context.MODE_PRIVATE).edit().putString("selected", target.flattenToString()).apply();
         publishHome(c, target);
         if (BootReceiver.HALOTV.equals(target) && vendorHome(c)) LegacyHome.migrate(c);
+        LegacyHome.sync(c, target);
     }
 
     // The 8188 resolver points to FHStartHome. Report the actual downstream HOME.
@@ -167,6 +168,7 @@ final class SystemRoutes {
             ComponentName home = resolvedHome(c);
             publishHome(c, home);
             if (BootReceiver.HALOTV.equals(home)) LegacyHome.migrate(c);
+            LegacyHome.sync(c, home);
         }
         alias(c, "WifiSettings", wifi(c));
         alias(c, "BluetoothSettings", bluetooth(c) != null);

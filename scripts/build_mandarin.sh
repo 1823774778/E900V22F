@@ -10,6 +10,7 @@ mkdir -p "$notices" "$(dirname "$E900_SPEAKER")"
 hf=https://huggingface.co/kevinzhow/mili-tts/resolve/596e90ab899b7580457d4fe7470b99a877ceb7f0
 curl -fsSL --proto '=https' --proto-redir '=https' --retry 4 "$hf/mili-tts-zh/mili-tts-zh-suqing-q4_1.gguf" -o "$E900_SPEAKER"
 echo "c6bb940ca0c409737e5ca47c06d633f72885dd107376e86d76daf6fef5ee25c3  $E900_SPEAKER" | sha256sum -c -
+export CARGO_NET_GIT_FETCH_WITH_CLI=true
 cargo test --locked --release --manifest-path "$manifest"
 ndk=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
 tools="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -47,3 +48,5 @@ PY
 for doc in LICENSE NOTICE; do
   curl -fsSL --proto '=https' --proto-redir '=https' --retry 4 "$hf/$doc" -o "$notices/suqing-$doc"
 done
+curl -fsSL --retry 4 https://raw.githubusercontent.com/mozillazg/pinyin-data/5294a278fbb187bd8fe966b7e83151e0416f22b3/LICENSE -o "$notices/pinyin-data-LICENSE"
+curl -fsSL --retry 4 https://raw.githubusercontent.com/mozillazg/phrase-pinyin-data/99b9fa87503f6598c94dd7c083c170b71675410b/LICENSE -o "$notices/phrase-pinyin-data-LICENSE"

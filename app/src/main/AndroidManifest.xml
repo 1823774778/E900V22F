@@ -97,7 +97,7 @@
                 <category android:name="android.intent.category.DEFAULT"/>
             </intent-filter>
         </activity-alias>
-        <activity android:name=".VoiceEntryActivity" android:label="离线语音助手" android:exported="true"
+        <activity android:name=".VoiceEntryActivity" android:label="语音助手" android:exported="true"
             android:theme="@android:style/Theme.NoDisplay" android:noHistory="true" android:excludeFromRecents="true">
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST"/>
@@ -127,6 +127,14 @@
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service_config"/>
         </service>
+        <receiver android:name=".HomePackages" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED"/>
+                <action android:name="android.intent.action.PACKAGE_REMOVED"/>
+                <action android:name="android.intent.action.PACKAGE_CHANGED"/>
+                <data android:scheme="package"/>
+            </intent-filter>
+        </receiver>
         <receiver android:name=".BootReceiver" android:exported="false" android:directBootAware="true">
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>

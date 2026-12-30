@@ -23,7 +23,7 @@ public final class HomeActivity extends TvPage {
         status = line("", 17, AQUA);
         if (SystemRoutes.available(this, BootReceiver.HALOTV)) action("打开 HaloTV", () -> desktop(BootReceiver.HALOTV)).requestFocus();
         action("电视设置", () -> open(SettingsActivity.class));
-        action("离线语音助手", () -> open(VoiceAssistantActivity.class));
+        action("语音助手", () -> open(VoiceAssistantActivity.class));
         if (SystemRoutes.available(this, BootReceiver.MBOX)) action("备用桌面  ·  Mbox", () -> desktop(BootReceiver.MBOX));
         input = line("上下选择，确定打开。遥控无响应时可用 USB 键盘测试。", 16, MIST);
         body.getViewTreeObserver().addOnDrawListener(() -> {

@@ -144,6 +144,11 @@ public final class RemoteTest extends Instrumentation {
         Bundle result = new Bundle();
         try {
             receiver();
+            require(LegacyHome.shouldHide(true, true, true, false), "FH trampoline still visible");
+            require(!LegacyHome.shouldHide(false, true, true, false)
+                    && !LegacyHome.shouldHide(true, false, true, false)
+                    && !LegacyHome.shouldHide(true, true, false, false)
+                    && !LegacyHome.shouldHide(true, true, true, true), "lost alternate HOME route");
             InputDevice other = null;
             for (int id : InputDevice.getDeviceIds()) {
                 InputDevice device = InputDevice.getDevice(id);

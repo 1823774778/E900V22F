@@ -52,7 +52,12 @@ jobs:
       - name: Test and build the offline remote microphone decoder
         run: bash scripts/build_remote_voice.sh preview
       - name: Build and exercise Mandarin speech
-        run: bash scripts/build_mandarin.sh preview
+        run: |
+          set -o pipefail
+          bash scripts/build_mandarin.sh preview 2>&1 | tee work/mandarin.log || {
+            tail -n 28 work/mandarin.log | while IFS= read -r line; do echo "::error title=Mandarin::$line"; done
+            exit 1
+          }
       - name: Stage launcher and build debug APK from the same sources
         run: |
           set -euo pipefail

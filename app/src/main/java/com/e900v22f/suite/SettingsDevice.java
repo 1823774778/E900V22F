@@ -64,6 +64,15 @@ final class SettingsDevice {
             if (settings.available()) host.iconRow("HaloTV 桌面设置", "布局、时钟、壁纸与动效", HALO, settings::open);
             host.row("打开 HaloTV", "版本 " + host.version(HALO), () -> open(BootReceiver.HALOTV));
             host.row("HaloTV 应用详情", "权限与存储空间", () -> host.appDetails(HALO));
+            if (LegacyHome.canManage(host)) {
+                boolean hidden = LegacyHome.hidden(host);
+                host.toggle("隐藏原桌面图标", hidden ? "已隐藏 · 保留厂商组件" : "仅在 HaloTV 为唯一可用桌面时生效",
+                        hidden, () -> {
+                            LegacyHome.preferHidden(host, !hidden);
+                            host.refresh();
+                            host.tip(LegacyHome.hidden(host) == hidden ? "请检查默认桌面和其他 HOME 入口" : "返回桌面查看变化");
+                        });
+            }
         }
         if (current != null && !BootReceiver.HALOTV.equals(current))
             host.row("返回默认桌面", host.label(current.getPackageName()), () -> open(current));
