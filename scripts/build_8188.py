@@ -256,7 +256,7 @@ def main():
 
 
 def assemble(args, work, output):
-    require(args.build >= 30, 'expected a new OTA-enabled build number')
+    require(args.build >= 30, 'expected a new fh8188-v1 build number')
     header, items, original = media.extract(args.base, work)
     require(items[media.RECOVERY].size == recovery.SIZE, 'bad recovery partition size')
     parts = {media.DT: work / 'dt.img', media.SYSTEM: work / 'system.sparse', media.VENDOR: work / 'vendor.sparse'}
@@ -280,7 +280,7 @@ def assemble(args, work, output):
                   htv_sha256=media.sha256(args.htv), xiaobai_sha256=media.sha256(contract.XIAOBAI_APK),
                   panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
-                  remote_layouts=remote.VOICE_SCANS, image_checks=handoff, online_ota=True, hardware_tested=False)
+                  remote_layouts=remote.VOICE_SCANS, image_checks=handoff, online_ota=args.build in recovery.OTA_BUILDS, hardware_tested=False)
     candidate.replace(output / USB)
     for src, dest in [(args.suite, 'E900V22FSuite.apk'), (args.halotv, 'HaloTV.apk')]:
         if src.resolve() != (output / dest).resolve():

@@ -61,8 +61,12 @@ def layout(pair, old):
         changes.update(DPAD)
     else:
         changes.update({k: v for k, v in DPAD.items() if k not in before})
-    if 377 not in before:  # Linux KEY_TV -> Android KEYCODE_TV
-        changes[377] = 'TV'
+    # Linux KEY_TV / KEY_TV2 and their HID Consumer usages.
+    for code, usage in ((377, 0x0c0089), (378, 0x0c0097)):
+        if code not in before:
+            changes[code] = 'TV'
+        if before.get(code, 'TV') == 'TV' and ('usage', usage) not in before:
+            changes[('usage', usage)] = 'TV'
     if 582 in before and before[582] == 'VOICE_ASSIST':
         changes[582] = VOICE
     def replace(match):

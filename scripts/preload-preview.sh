@@ -56,6 +56,19 @@ grep -Fq '小白文件管理器' work/screens/preloads.xml
 grep -Fq 'HTV' work/screens/preloads.xml
 adb exec-out screencap -p > work/screens/preloads.png
 
+# Exercise the global binding from outside the suite after UIAutomator disconnects.
+adb shell settings put secure enabled_accessibility_services com.e900v22f.suite/.VoiceKeyService
+adb shell settings put secure accessibility_enabled 1
+adb shell am start -W -n com.xiaobaifile.tv/android.app.Activity
+sleep 2
+adb shell input keyevent 170
+for attempt in 1 2 3 4 5; do
+    adb shell dumpsys window windows > work/tv-focus.txt
+    if grep -E 'mCurrentFocus=.*com.htwmedia.htv/' work/tv-focus.txt; then break; fi
+    sleep 1
+done
+grep -E 'mCurrentFocus=.*com.htwmedia.htv/' work/tv-focus.txt
+
 for pkg in com.xiaobaifile.tv com.htwmedia.htv; do
     adb uninstall "$pkg"
     adb shell sh "$stage/preinstall.sh"

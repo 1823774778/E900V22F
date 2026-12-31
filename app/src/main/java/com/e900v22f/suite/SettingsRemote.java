@@ -127,10 +127,8 @@ final class SettingsRemote {
         if (adapter != null) host.row("蓝牙与配对", adapter.isEnabled() ? "蓝牙已开启  ·  管理遥控器和配件" : "蓝牙已关闭", this::pairing);
         else if (host.getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH))
             host.routeRow("蓝牙与配对", "管理系统蓝牙设备", new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+        serviceRow();
         boolean enabled = AccessibilityAccess.enabled(host, service);
-        String state = RemoteKeys.connected ? "已连接  ·  可接收语音、设置和主页键" : enabled ? "已启用，正在等待系统连接" : "未启用";
-        if (SystemRoutes.secure(host)) host.row("遥控按键服务", state, !RemoteKeys.connected, () -> toggleService(enabled));
-        else host.routeRow("遥控按键服务", state, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         host.row("按键测试", "查看键值、扫描码和输入设备，按返回结束", () -> inspect(false));
         boolean bound = !RemoteKeys.custom(host).isEmpty();
         String learn = bound ? "已保存自定义按键，按确定重新学习" : RemoteKeys.cmccDevice() != null
@@ -267,10 +265,20 @@ final class SettingsRemote {
         return host.getSharedPreferences("remote", Context.MODE_PRIVATE);
     }
 
+    private void serviceRow() {
+        boolean enabled = AccessibilityAccess.enabled(host, service);
+        String state = RemoteKeys.connected ? "已连接  ·  全局快捷键可用" : enabled ? "已启用，正在等待系统连接" : "未启用";
+        if (SystemRoutes.secure(host)) host.row("遥控按键服务", state, !RemoteKeys.connected, () -> toggleService(enabled));
+        else host.routeRow("遥控按键服务", state, new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+    }
+
     void shortcuts() {
         String tv = RemoteKeys.shortcutTarget(host, "TV");
         host.row("TV 键",host.label(tv),()-> choose("TV","TV 键"));
         host.row("学习应用快捷键","按一次要绑定的实体按键",()-> inspect(true,true));
+        host.row("测试启动 TV 应用", host.label(tv), () -> RemoteKeys.startShortcut(host, tv));
+        serviceRow();
+        host.row("按键测试", "查看键值、扫描码和输入设备，按返回结束", () -> inspect(false));
         if (buttons().contains(RemoteKeys.SHORTCUT+"TV")) host.row("恢复 TV 键默认应用","HTV",()->{
             buttons().edit().remove(RemoteKeys.SHORTCUT+"TV").apply();host.refresh();
         });
@@ -312,16 +320,22 @@ final class SettingsRemote {
         panel.addView(text, -1, host.px(155));
         text.setFocusable(true);
         text.setFocusableInTouchMode(true);
+        Runnable timeout = () -> text.setText("尚未收到按键。请按方向键对照。\n若只有 TV 键无响应，请检查遥控器配对或改用其他专用键。\n按返回退出。");
+        text.postDelayed(timeout, 6000);
         RemoteKeys.inspector = event -> {
+            text.removeCallbacks(timeout);
             int key = event.getKeyCode();
             InputDevice d = event.getDevice();
-            String desc = KeyEvent.keyCodeToString(key) + "  ·  " + key + "\n扫描码  " + event.getScanCode()
+            String desc = KeyEvent.keyCodeToString(key) + "  ·  " + key
+                    + (event.getAction() == KeyEvent.ACTION_UP ? "  ·  松开" : "  ·  按下") + "\n扫描码  " + event.getScanCode()
                     + "\n输入设备  " + (d == null ? "未知" : d.getName());
             if (app) {
                 if (!RemoteKeys.assignable(host,event)) { text.setText(desc+"\n这个按键已保留");return; }
-                String id=RemoteKeys.shortcutId(event);
+                String id = RemoteKeys.shortcutId(host, event);
                 dialog.dismiss();
-                choose(id,KeyEvent.keyCodeToString(key).replace("KEYCODE_","")+"  ·  "+event.getScanCode());
+                host.tip(desc);
+                String name = RemoteKeys.tv(event) ? "TV" : KeyEvent.keyCodeToString(key).replace("KEYCODE_", "");
+                choose(id, name + "  ·  键值 " + key + "  ·  扫描码 " + event.getScanCode());
                 return;
             }
             if (!learn || !RemoteKeys.canLearn(event) || buttons().contains(RemoteKeys.SHORTCUT+RemoteKeys.signature(event))) {
@@ -344,6 +358,7 @@ final class SettingsRemote {
             return true;
         });
         dialog.setOnDismissListener(() -> {
+            text.removeCallbacks(timeout);
             if (inspector == dialog) { inspector = null; RemoteKeys.inspector = null; }
         });
         host.ui.open(dialog);

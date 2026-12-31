@@ -95,7 +95,8 @@ class FirmwareTest(unittest.TestCase):
         for pair, scan in remote.VOICE_SCANS.items():
             keys = remote.mappings(remote.layout(pair, data))
             self.assertEqual(keys[scan], 'STEM_3')
-            self.assertEqual(keys[377], 'TV')
+            for code in (377, 378, ('usage', 0x0c0089), ('usage', 0x0c0097)):
+                self.assertEqual(keys[code], 'TV')
             existing = remote.layout(pair, data + b'key 377 TV_INPUT\n')
             self.assertEqual(remote.mappings(existing)[377], 'TV_INPUT')
             for k in [113, 115, 116, 139]:

@@ -158,6 +158,7 @@ def build(base, items, target):
 
 # Keep historical constants intact for audits and old signed OTA fixtures.
 SOUTH_CHANNEL = 'fh8188-south-usb'
+OTA_BUILDS = {25, 26, 27, 30, 31}  # Historical releases only, pending Recovery boot investigation.
 SOUTH_BUILDS = (28, 29)
 SOUTH_INPUT = '0df78e947996e84736bb3e4f75b2947c2a56258b25c7a22ca6422940949e74d0'
 SOUTH_PARTITION = 'e94aca7059bb9b8db78cd37b555fa5583a124ad0127512d87b0b87928bceb847'

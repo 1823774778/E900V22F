@@ -67,7 +67,7 @@ final class RemoteKeys {
 
     static boolean canLearn(KeyEvent e) {
         int key = e.getKeyCode();
-        if (reserved(key) || key == KeyEvent.KEYCODE_TV || signature(e).isEmpty()) return false;
+        if (reserved(key) || tv(e) || signature(e).isEmpty()) return false;
         if (cmccMic(e)) return true;
         if (keyboardOrGamepad(e)) return false;
         return key != KeyEvent.KEYCODE_UNKNOWN || e.getScanCode() > 0;
@@ -96,7 +96,7 @@ final class RemoteKeys {
 
     static boolean voice(Context c, KeyEvent e) {
         int key = e.getKeyCode();
-        if (reserved(key) || key == KeyEvent.KEYCODE_TV) return false;
+        if (reserved(key) || tv(e)) return false;
         if (cmccMic(e)) return true;
         if (key == KeyEvent.KEYCODE_VOICE_ASSIST || key == KeyEvent.KEYCODE_ASSIST
                 || key == KeyEvent.KEYCODE_STEM_3) return true;
@@ -129,20 +129,57 @@ final class RemoteKeys {
         return "com.e900v22f.live".equals(target) ? LIVE : target;
     }
     static final String SHORTCUT = "shortcut/";
+    static boolean tv(KeyEvent e) {
+        if (e.getKeyCode() == KeyEvent.KEYCODE_TV) return true;
+        if (e.getKeyCode() != KeyEvent.KEYCODE_UNKNOWN
+                || (e.getScanCode() != 377 && e.getScanCode() != 378)) return false;
+        InputDevice device = e.getDevice();
+        return device != null && !device.isVirtual()
+                && (cmcc(device.getName()) || !keyboardOrGamepad(e));
+    }
+
+    // A few bridges send a release without a press. Track presses per input device
+    // so releasing TV after closing the learning dialog cannot open the app.
+    static final class TvPress {
+        private final android.util.SparseBooleanArray pressed = new android.util.SparseBooleanArray();
+
+        boolean starts(KeyEvent e) {
+            int device = e.getDeviceId();
+            if (e.getAction() == KeyEvent.ACTION_UP) {
+                boolean paired = pressed.get(device);
+                pressed.delete(device);
+                return !paired && !e.isCanceled() && e.getRepeatCount() == 0;
+            }
+            if (e.getAction() != KeyEvent.ACTION_DOWN) return false;
+            pressed.put(device, true);
+            return !e.isCanceled() && e.getRepeatCount() == 0;
+        }
+
+        void clear() { pressed.clear(); }
+    }
+
+    private static final TvPress foregroundTv = new TvPress();
+
     static String shortcutId(KeyEvent e) {
-        return e.getKeyCode() == KeyEvent.KEYCODE_TV ? "TV" : signature(e);
+        return tv(e) ? "TV" : signature(e);
+    }
+
+    static String shortcutId(Context c, KeyEvent e) {
+        String original = signature(e);
+        if (!original.isEmpty() && prefs(c).contains(SHORTCUT + original)) return original;
+        return shortcutId(e);
     }
 
     static boolean assignable(Context c, KeyEvent e) {
+        if (tv(e)) return true;
         InputDevice d = e.getDevice();
         if (d == null || d.isVirtual() || reserved(e.getKeyCode()) || voice(c,e)) return false;
-        return e.getKeyCode() == KeyEvent.KEYCODE_TV || canLearn(e) || (cmcc(d.getName())
+        return canLearn(e) || (cmcc(d.getName())
                 && e.getScanCode() > 0 && e.getScanCode() != 63);
     }
 
     static String shortcut(Context c, KeyEvent e) {
-        if (e.getKeyCode() == KeyEvent.KEYCODE_TV)
-            return shortcutTarget(c, "TV");
+        if (tv(e)) return shortcutTarget(c, shortcutId(c, e));
         if (!assignable(c,e)) return "";
         return shortcutTarget(c, signature(e));
     }
@@ -158,8 +195,21 @@ final class RemoteKeys {
         } catch (RuntimeException e) { return false; }
     }
 
+    static void startShortcut(Context c, String pkg) {
+        if (!open(c, pkg)) {
+            android.widget.Toast.makeText(c, "无法启动绑定应用，请检查安装或重新绑定", android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
     static boolean foreground(Context c, KeyEvent e) {
-        if (inspector != null || !BootReceiver.unlocked(c)) return false;
+        if (!BootReceiver.unlocked(c)) return false;
+        if (tv(e)) {
+            if (!foregroundTv.starts(e)) return true;
+            if (inspector != null) inspector.accept(e);
+            else if (allowed(c)) startShortcut(c, shortcut(c, e));
+            return true;
+        }
+        if (inspector != null) return false;
         if (!connected) {
             String pkg = shortcut(c,e);
             if (!pkg.isEmpty()) return e.getAction()!=KeyEvent.ACTION_DOWN || e.getRepeatCount()!=0 || e.isCanceled() || open(c,pkg);

@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityEvent;
 /** Filter only remote shortcuts. Do not consume a key-up for an unhandled key-down. */
 public class VoiceKeyService extends AccessibilityService {
     private boolean factoryScreen;
+    private final RemoteKeys.TvPress tvPress = new RemoteKeys.TvPress();
     private final LongSparseArray<Boolean> handled = new LongSparseArray<>();
 
     @Override protected void onServiceConnected() {
@@ -28,7 +29,7 @@ public class VoiceKeyService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         RemoteKeys.connected = false;
-        handled.clear();
+        onInterrupt();
         return super.onUnbind(intent);
     }
 
@@ -41,6 +42,17 @@ public class VoiceKeyService extends AccessibilityService {
 
     @Override public boolean onKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
+        if (RemoteKeys.tv(e)) {
+            boolean starts = tvPress.starts(e);
+            if (factoryScreen || !RemoteKeys.allowed(this)) return false;
+            if (!starts) return true;
+            if (RemoteKeys.inspector != null) {
+                RemoteKeys.inspector.accept(e);
+                return true;
+            }
+            RemoteKeys.startShortcut(this, RemoteKeys.shortcut(this, e));
+            return true;
+        }
         long id = ((long) e.getDeviceId() << 32) | (k & 0xffffffffL);
         if (e.getAction() != KeyEvent.ACTION_DOWN || e.getRepeatCount() != 0) {
             boolean consumed = handled.get(id) != null;
@@ -54,7 +66,8 @@ public class VoiceKeyService extends AccessibilityService {
         if (voice && VoiceAssistantActivity.visible && RemoteKeys.inspector == null) return false;
         if (!RemoteKeys.allowed(this)) return false;
         String pkg = voice ? "" : RemoteKeys.shortcut(this,e);
-        if (pkg.isEmpty() && !voice && k != KeyEvent.KEYCODE_SETTINGS && k != KeyEvent.KEYCODE_HOME) return false;
+        if (pkg.isEmpty() && !voice && k != KeyEvent.KEYCODE_SETTINGS && k != KeyEvent.KEYCODE_HOME
+                && (RemoteKeys.inspector == null || !RemoteKeys.assignable(this, e))) return false;
         if (RemoteKeys.inspector != null) {
             RemoteKeys.inspector.accept(e);
         } else {
@@ -75,5 +88,5 @@ public class VoiceKeyService extends AccessibilityService {
         return true;
     }
 
-    @Override public void onInterrupt() { handled.clear(); }
+    @Override public void onInterrupt() { handled.clear(); tvPress.clear(); }
 }

@@ -42,6 +42,14 @@ public final class RemoteTest extends Instrumentation {
             prefs.edit().remove(id).apply();
             require(RemoteKeys.shortcut(context, tv).equals("com.htwmedia.htv"), "default TV binding");
             require(!RemoteKeys.voice(context, tv), "voice intercepted TV");
+            require(RemoteKeys.assignable(context, tv), "forwarded TV cannot be learned");
+            RemoteKeys.TvPress press = new RemoteKeys.TvPress();
+            KeyEvent up = KeyEvent.changeAction(tv, KeyEvent.ACTION_UP);
+            require(press.starts(tv), "lost TV press");
+            require(!press.starts(KeyEvent.changeTimeRepeat(tv, tv.getEventTime(), 1)), "TV auto-repeat");
+            require(!press.starts(up), "TV launched twice");
+            require(press.starts(up), "lost release-only TV");
+            require(!press.starts(KeyEvent.changeFlags(up, KeyEvent.FLAG_CANCELED)), "canceled TV");
             prefs.edit().putString(id, "com.e900v22f.live").apply();
             require(RemoteKeys.shortcut(context, tv).equals("com.htwmedia.htv"), "legacy TV binding");
             prefs.edit().putString(id, "org.example.tv").apply();
@@ -135,6 +143,13 @@ public final class RemoteTest extends Instrumentation {
         require(remote != null && keyboard != null, "missing physical input fixture");
         require(remote.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC, "expected full keyboard classification");
         KeyEvent mic = key(remote, KeyEvent.KEYCODE_F12, 63);
+        for (int scan : new int[]{377, 378}) {
+            KeyEvent raw = key(remote, KeyEvent.KEYCODE_UNKNOWN, scan);
+            require(RemoteKeys.assignable(activity, raw) && "TV".equals(RemoteKeys.shortcutId(raw)), "raw TV");
+            require(!RemoteKeys.canLearn(raw) && !RemoteKeys.voice(activity, raw), "TV learned as mic");
+            require(!RemoteKeys.tv(key(keyboard, KeyEvent.KEYCODE_UNKNOWN, scan)), "keyboard became TV");
+            require(!RemoteKeys.assignable(activity, key(remote, KeyEvent.KEYCODE_TV_POWER, scan)), "power became TV");
+        }
         require(RemoteKeys.custom(activity).isEmpty(), "start without a learned binding");
         require(RemoteKeys.voice(activity, mic) && RemoteKeys.canLearn(mic), "CMCC F12 / 63");
         for (KeyEvent other : new KeyEvent[]{key(keyboard, KeyEvent.KEYCODE_F12, 63),

@@ -175,13 +175,13 @@ final class SettingsUpdates {
             byte[] key = UpdateTransfer.read(host.getAssets().open("ota/release-public.der"), 1024);
             UpdateTransfer.Listing latest = transfer.listing(key);
             long build = identity();
-            boolean allowed = latest.signed != null && latest.build > build && compatible(build);
+            boolean allowed = latest.build > 31 && latest.signed != null && latest.build > build && compatible(build);
             String problem = allowed ? readiness() : null;
             return () -> {
                 firmware = build;
                 offer = allowed && problem == null ? latest.signed : null;
                 status = "公开构建 " + latest.build + " · " + (FirmwareIdentity.southUsb(build) ? SOUTH_MIGRATION
-                        : latest.signed == null ? "仅 USB 与应用"
+                        : latest.build <= 31 || latest.signed == null ? "OTA 暂停 · 仅 USB 与应用"
                         : latest.build <= build ? "无需升级" : problem != null ? problem : allowed ? "签名已验证" : "本机条件不符");
             };
         });
