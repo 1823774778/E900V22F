@@ -195,7 +195,7 @@ public final class RemoteTest extends Instrumentation {
             require(VoiceSettings.proposal("把屏保关掉","8。")==VoiceSettings.SAVER_OFF,"model proposal");
             require(VoiceSettings.proposal("把屏保关掉","7")==null && VoiceSettings.proposal("把屏保关掉","8;reboot")==null
                     && VoiceSettings.proposal("不要关闭屏保","8")==null,"unsafe proposal");
-            require(RemoteKeys.shortcut(getTargetContext(),key(null,KeyEvent.KEYCODE_TV,0)).equals(RemoteKeys.LIVE),"TV binding");
+            require(RemoteKeys.shortcut(getTargetContext(),key(null,KeyEvent.KEYCODE_TV,0)).equals("com.htwmedia.htv"),"TV binding");
             receiver();
             java.nio.ByteBuffer weights = Mandarin.model(getTargetContext());
             short[] spoken = Mandarin.synthesize(weights, "钦州今天晴，现在二十二度。");

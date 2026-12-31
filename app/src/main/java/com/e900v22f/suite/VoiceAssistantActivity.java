@@ -335,8 +335,8 @@ public class VoiceAssistantActivity extends Activity implements VoiceInput.Liste
             if(command.action == VoiceCommand.Action.UNKNOWN && VoiceBrain.installed(this)){ask(command,phrase);return;}
         }
         try {
-            if(!result.interrupted && q.matches("打开电视直播|打开直播|看电视|看直播|打开晴空直播")){
-                if(RemoteKeys.open(this,RemoteKeys.LIVE)) finish(); else stage.show("直播不可用","请检查晴空直播是否已安装",true);
+            if(!result.interrupted && q.matches("打开电视直播|打开直播|看电视|看直播|打开晴空直播|打开(?i:HTV)")){
+                if(RemoteKeys.open(this,RemoteKeys.LIVE)) finish(); else stage.show("直播不可用","请检查 HTV 是否已安装",true);
                 return;
             }
             switch (command.action) {

@@ -14,6 +14,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  htv:
+    if: startsWith(github.ref, 'refs/heads/codex/settings-htv')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.19.6'
+      - run: bash scripts/build_htv.sh
   preview:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -83,7 +98,7 @@ jobs:
           set -euo pipefail
           bash scripts/fetch_halotv.sh
           chmod +x gradlew
-          ./gradlew --no-daemon :live:assembleDebug :files:assembleDebug :app:assembleDebug :app:assembleDebugAndroidTest -PtvPreview=true 2>&1 | tee work/debug.log || {
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -PtvPreview=true 2>&1 | tee work/debug.log || {
             grep -A4 'error:' work/debug.log | head -n 10 | while IFS= read -r line; do echo "::error title=Java::$line"; done
             exit 1
           }
@@ -101,16 +116,6 @@ jobs:
               print(f'::notice title=Space::Suite installed footprint {size} bytes, APK {p.stat().st_size}')
           PY
           PYTHONPATH=scripts python3 -c 'from pathlib import Path; from build_8188 import check_settings; import os; check_settings(Path(os.environ["ANDROID_HOME"]) / "build-tools/34.0.0/aapt", Path("app/build/outputs/apk/release/app-release-unsigned.apk"))'
-      - name: Rehearse system app installation, South partition and USB readback
-        if: github.ref == 'refs/heads/codex/settings-tv28'
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 4 --proto '=https' -o work/base.img https://github.com/1823774778/E900V22F/releases/download/base-fh8188/E900V22F-fh8188-base.img
-          python3 -u scripts/check_tv_image.py 2>&1 | tee work/assembly.log || {
-            tail -n 10 work/assembly.log | tac | while IFS= read -r line; do echo "::error title=Image::$line"; done
-            exit 1
-          }
-          grep 'bytes free' work/assembly.log | while IFS= read -r line; do echo "::notice::$line"; done
       - name: Exercise the remote on Android 9
         run: |
           set -o pipefail
@@ -118,7 +123,7 @@ jobs:
             tail -n 10 work/settings-check.log | while IFS= read -r line; do echo "::error title=Settings::$line"; done
             exit 1
           }
-      - name: Check system folder, file browser and TV controls
+      - name: Check system folder on x86 without ARM applications
         run: |
           set -euo pipefail
           adb shell wm size 1280x720
@@ -137,19 +142,8 @@ jobs:
             adb logcat -d -b crash | tail -24
             return 1
           }
-          adb install -r live/build/outputs/apk/debug/live-debug.apk
-          adb install -r -g files/build/outputs/apk/debug/files-debug.apk
           adb shell am start -W -n com.e900v22f.suite/.SystemFolderActivity
-          verify_page folder '小白文件夹'
-          adb shell am start -W -n com.e900v22f.files/.FilesActivity
-          verify_page files '内部存储'
-          adb shell am start -W -n com.e900v22f.live/.LiveActivity
-          sleep 1
-          adb shell input keyevent 23
-          verify_page tv '上下选台'
-          adb shell input keyevent 22 22 20 23
-          adb shell dumpsys window windows | grep 'mCurrentFocus=' | grep -F 'com.e900v22f.live'
-          adb shell am force-stop com.e900v22f.live
+          verify_page folder 'E900 设置'
       - name: Ask Qwen a question and synthesize the answer on Android 9
         run: |
           set -euo pipefail

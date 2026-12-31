@@ -4,4 +4,4 @@ dependencyResolutionManagement {
   repositories { google(); mavenCentral() }
 }
 rootProject.name = 'E900V22F-Suite'
-include ':app', ':live', ':files'
+include ':app'

@@ -17,11 +17,11 @@ public final class SystemFolderActivity extends Activity {
         TextView title=new TextView(this);
         title.setText("系统文件");title.setTextSize(27);title.setTextColor(0xffa7e9fb);title.setGravity(Gravity.CENTER);
         root.addView(title,d*6,d*2);
-        for(String pkg:new String[]{getPackageName(),"com.e900v22f.files","com.e900v22f.live"}){
+        for(String pkg:new String[]{getPackageName(),"com.djtl.todo", RemoteKeys.LIVE}){
             Intent i=pkg.equals(getPackageName())?new Intent(this,SettingsActivity.class):getPackageManager().getLaunchIntentForPackage(pkg);
             if(i==null)continue;
             Button button=new Button(this);button.setTextSize(19);
-            button.setText(pkg.equals(getPackageName())?"E900 设置":pkg.endsWith("files")?"小白文件夹":"晴空直播");
+            button.setText(pkg.equals(getPackageName())?"E900 设置":pkg.equals(RemoteKeys.LIVE) ? "HTV" : "小白文件管理器");
             button.setOnClickListener(v->{try{startActivity(i);}catch(RuntimeException e){Toast.makeText(this,"应用不可用",0).show();}});
             root.addView(button,d*6,d);
         }

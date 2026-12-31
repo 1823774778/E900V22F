@@ -66,7 +66,13 @@ jobs:
           set -euo pipefail
           bash scripts/fetch_halotv.sh
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleRelease :live:assembleRelease :files:assembleRelease
+          ./gradlew --no-daemon :app:assembleRelease
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.19.6'
+      - name: Build HTV with the TV subscription
+        run: bash scripts/build_htv.sh
 
       - name: Fetch the pinned 8188 USB baseline
         run: |
@@ -88,11 +94,8 @@ jobs:
           "$TOOLS/apksigner" sign --key "$keys/suite.pk8" --cert signing/suite.x509.pem --v4-signing-enabled false \
             --out dist/E900V22FSuite.apk app/build/outputs/apk/release/app-release-unsigned.apk
 
-          for pair in live:SkyLive files:WhiteFiles; do
-            module=${pair%:*}
-            "$TOOLS/apksigner" sign --key "$keys/suite.pk8" --cert signing/suite.x509.pem --v4-signing-enabled false \
-              --out "work/${pair#*:}.apk" "$module/build/outputs/apk/release/$module-release-unsigned.apk"
-          done
+          "$TOOLS/apksigner" sign --key "$keys/suite.pk8" --cert signing/suite.x509.pem --v4-signing-enabled false \
+            --out work/HTV.apk work/HTV-unsigned.apk
 
       - name: Assemble and read back 8188 USB firmware
         run: |

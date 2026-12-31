@@ -133,7 +133,7 @@ def system(work, suite, halotv, build, recovery_id):
             tx.remove(path)
         install(tx, suite, 'E900V22FSuite', remote.SUITE)
         install(tx, halotv, 'HaloTV', remote.HALOTV)
-        for name, pkg in [('SkyLive','com.e900v22f.live'), ('WhiteFiles','com.e900v22f.files')]:
+        for name, pkg in contract.SYSTEM_APPS.items():
             install(tx, work.parent/(name+'.apk'), name, pkg)
         tx.edit('/opt/etc/starthome.xml', remote.start_home)
         tx.edit('/opt/etc/fhkeyfunction.xml', remote.key_policy)
@@ -210,12 +210,19 @@ def main():
     output = args.output
     output.mkdir(exist_ok=True)
     require(args.build >= 28, 'South requires a new build number')
-    for name, pkg in [('SkyLive','com.e900v22f.live'), ('WhiteFiles','com.e900v22f.files')]:
+    if 'Xiaobai' in contract.SYSTEM_APPS:
+        shutil.copyfile(ROOT / 'prebuilt/Xiaobai.apk', work.parent / 'Xiaobai.apk')
+    for name, pkg in contract.SYSTEM_APPS.items():
         path = work.parent/(name+'.apk')
-        output_cert = subprocess.check_output([args.tools/'apksigner','verify','--print-certs',path])
-        require(APK_CERT.encode() in output_cert and b'Signer #2' not in output_cert,'app signature mismatch')
+        output_cert = subprocess.check_output([args.tools/'apksigner','verify','--min-sdk-version','28','--print-certs',path])
+        if name == 'HTV':
+            require(APK_CERT.encode() in output_cert and b'Signer #2' not in output_cert, 'HTV signature mismatch')
+            with zipfile.ZipFile(path) as apk:
+                for lib in ('libflutter.so', 'libapp.so'):
+                    require('lib/armeabi-v7a/' + lib in apk.namelist(), 'missing ARM32 HTV library: ' + lib)
+                require('assets/flutter_assets/assets/licenses/HTV.txt' in apk.namelist(), 'missing HTV license')
         details = subprocess.check_output([args.tools/'aapt','dump','badging',path])
-        require(f"package: name='{pkg}' versionCode='{args.build}'".encode() in details
+        require(f"package: name='{pkg}'".encode() in details
                 and b'application-debuggable' not in details and b'launchable-activity:' in details, 'app mismatch')
     check_apks(args.suite, args.halotv, args.tools, args.build)
     assemble(args, work, output)

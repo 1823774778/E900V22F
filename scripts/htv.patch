@@ -1,0 +1,74 @@
+diff --git a/android/app/build.gradle b/android/app/build.gradle
+index 8929c4a..7dc1056 100644
+--- a/android/app/build.gradle
++++ b/android/app/build.gradle
+@@ -67 +67 @@ android {
+-            abiFilters 'arm64-v8a', 'armeabi-v7a'
++            abiFilters 'armeabi-v7a'
+@@ -93,2 +93,2 @@ android {
+-                logger.warn('未找到有效的 keystore.properties，将使用 debug 签名。')
+-                signingConfig signingConfigs.debug
++                logger.warn('E900V22F external signing')
++                // E900V22F signs the unsigned APK after checking the build.
+diff --git a/lib/common/enums/iptv_setting.dart b/lib/common/enums/iptv_setting.dart
+index b856f1e..afcbd69 100644
+--- a/lib/common/enums/iptv_setting.dart
++++ b/lib/common/enums/iptv_setting.dart
+@@ -84 +84,5 @@ class IptvSettings {
+-  static String get customIptvSource => PrefsUtil.getString(IptvSetting.customIptvSource.toString()) ?? '';
++  // E900V22F: only provide a default when the user has never set a URL.
++  static const playlist = 'https://raw.githubusercontent.com/best-fan/iptv-sources/master/cn_all.m3u8';
++  static const subscription = 'https://gh.bravetimes.cn/$playlist';
++  static String get customIptvSource =>
++      PrefsUtil.getString(IptvSetting.customIptvSource.toString()) ?? subscription;
+@@ -98 +102 @@ class IptvSettings {
+-      Constants.defaultIptvSourceApi;
++      '';
+diff --git a/lib/common/utils/iptv.dart b/lib/common/utils/iptv.dart
+index 65749cf..b343da4 100644
+--- a/lib/common/utils/iptv.dart
++++ b/lib/common/utils/iptv.dart
+@@ -164,0 +165,22 @@ class IptvUtil {
++  // E900V22F: fail over only for the supplied subscription. Never send
++  // user-configured URLs or individual channel streams through these proxies.
++  static Future<String> downloadSubscription(
++      Future<String> Function(String) fetch) async {
++    for (final endpoint in [
++      IptvSettings.subscription,
++      'https://gh-proxy.com/${IptvSettings.playlist}',
++      IptvSettings.playlist,
++    ]) {
++      try {
++        final body = (await fetch(endpoint)).trimLeft();
++        if (body.startsWith('#EXTM3U') && body.contains('#EXTINF:') &&
++            (await parseIptvSource(body)).any((group) => group.list.isNotEmpty)) {
++          return body;
++        }
++      } catch (_) {
++        // A timeout, HTML challenge or malformed response must not evict the cache.
++      }
++    }
++    throw const FormatException('无法获取有效的播放列表');
++  }
++
+@@ -177,3 +199,7 @@ class IptvUtil {
+-      // wget.la 等缓存代理首次抓取(冷缓存)可能需 40s+，使用更长超时
+-      var result = await RequestUtil.get(IptvSettings.customIptvSource,
+-          timeout: const Duration(seconds: 60));
++      final url = IptvSettings.customIptvSource;
++      final result = url == IptvSettings.subscription
++          ? await downloadSubscription((endpoint) => RequestUtil.get(endpoint,
++              timeout: const Duration(seconds: 3)).timeout(const Duration(seconds: 5)))
++          : await RequestUtil.get(url, timeout: const Duration(seconds: 60));
++      if (url != IptvSettings.customIptvSource) return '';
++      if (result.isEmpty) return cache;
+@@ -186 +212 @@ class IptvUtil {
+-        IptvSettings.customIptvSourceCacheUrl = IptvSettings.customIptvSource;
++        IptvSettings.customIptvSourceCacheUrl = url;
+diff --git a/lib/pages/iptv/view.dart b/lib/pages/iptv/view.dart
+index 6d30f8b..848a7ca 100644
+--- a/lib/pages/iptv/view.dart
++++ b/lib/pages/iptv/view.dart
+@@ -305 +305 @@ class _IptvPageState extends State<IptvPage> with WidgetsBindingObserver {
+-    updateStore.refreshLatestRelease();
++    // E900V22F ships updates with firmware, using its own signing identity.

@@ -121,7 +121,13 @@ final class RemoteKeys {
         } catch (RuntimeException e) { return false; }
     }
 
-    static final String LIVE = "com.e900v22f.live";
+    static final String LIVE = "com.htwmedia.htv";
+
+    static String shortcutTarget(Context context, String id) {
+        String fallback = "TV".equals(id) ? LIVE : "";
+        String target = prefs(context).getString(SHORTCUT + id, fallback);
+        return "com.e900v22f.live".equals(target) ? LIVE : target;
+    }
     static final String SHORTCUT = "shortcut/";
     static String shortcutId(KeyEvent e) {
         return e.getKeyCode() == KeyEvent.KEYCODE_TV ? "TV" : signature(e);
@@ -136,9 +142,9 @@ final class RemoteKeys {
 
     static String shortcut(Context c, KeyEvent e) {
         if (e.getKeyCode() == KeyEvent.KEYCODE_TV)
-            return prefs(c).getString(SHORTCUT+"TV", LIVE);
+            return shortcutTarget(c, "TV");
         if (!assignable(c,e)) return "";
-        return prefs(c).getString(SHORTCUT+signature(e),"");
+        return shortcutTarget(c, signature(e));
     }
 
     static boolean open(Context c, String pkg) {
