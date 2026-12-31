@@ -119,11 +119,7 @@ final class SettingsUi {
         DisplayMetrics dm = new DisplayMetrics();
         host.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
         scale = Math.min(dm.widthPixels / 960f, dm.heightPixels / 540f);
-        Window window = host.getWindow();
-        window.setStatusBarColor(BG);
-        window.setNavigationBarColor(BG);
-        window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        immersive();
         stage = new FrameLayout(host);
         stage.addView(new Twilight(host), -1, -1);
         root = new FrameLayout(host);
@@ -164,6 +160,14 @@ final class SettingsUi {
         root.addView(note, at(340, 479, 576, 42));
         host.setContentView(stage);
         home.loadVersion();
+    }
+
+    void immersive() {
+        Window window = host.getWindow();
+        window.setStatusBarColor(BG);
+        window.setNavigationBarColor(BG);
+        window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
     private void divider(int y) {
@@ -284,6 +288,9 @@ final class SettingsUi {
         if (items.isEmpty()) return;
         Row row = items.get(selected);
         String hint = zone == Zone.LIST ? row.detail : current.description;
+        if (zone == Zone.LIST && TextUtils.isEmpty(hint)) hint = host.halo.hint();
+        if (zone == Zone.LIST && row.fraction >= 0 && row.action != null)
+            hint = current == Page.MEDIA ? "按确定打开音量调节，左右键调整音量。" : "按确定刷新存储与内存用量。";
         if (nested && items.size() > 7) hint = (selected + 1) + "  /  " + items.size() + "     " + hint;
         note.setText(TextUtils.isEmpty(hint) ? current.description : hint);
         highlight();
@@ -330,6 +337,7 @@ final class SettingsUi {
 
     boolean dispatch(KeyEvent event) {
         if (modal != null) return modal.key(event);
+        if (items.isEmpty()) return false;
         int k = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         if (k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) {

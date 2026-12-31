@@ -1,5 +1,6 @@
 """Exercise the unmodified launcher with Suite on the disposable Android 9 AVD."""
 from pathlib import Path
+import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -74,6 +75,45 @@ def wallpaper():
                  '--es', 'wallpaper', "''")
 
 
+def paired_desktop():
+    # Use the address displayed by the launcher on this disposable AVD only.
+    # Keep the pairing screen and its temporary code out of logs and artifacts.
+    shell('input', 'tap', '1131', '146')
+    for _ in range(4):
+        time.sleep(1)
+        ui = adb('exec-out', 'uiautomator', 'dump', '/dev/tty')
+        address = re.search(r'http://[0-9.]+:(879\d)/([a-z0-9]{8})/', ui)
+        if address:
+            break
+    assert address, 'HaloTV did not display its phone connection address'
+    port, code = address.groups()
+    shell('input', 'keyevent', 'BACK')
+    settings('com.e900v22f.suite.HALO_SETTINGS')
+    time.sleep(.6)
+    shell('input', 'keyevent', 'DPAD_CENTER')
+    time.sleep(.6)
+    subprocess.run(['adb', 'shell', 'input', 'text', code if port == '8790' else port + '/' + code],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    shell('input', 'keyevent', 'DPAD_DOWN', 'DPAD_RIGHT', 'DPAD_CENTER')
+    time.sleep(2)
+    shot('halo-linked', '已选 3/3', '自动', '右边')
+    shell('input', 'keyevent', 'DPAD_DOWN', 'DPAD_DOWN', 'DPAD_DOWN', 'DPAD_RIGHT', 'DPAD_RIGHT', 'DPAD_CENTER')
+    time.sleep(1)
+    shot('halo-removed', '已选 2/3')
+    shell('input', 'keyevent', 'DPAD_CENTER')
+    time.sleep(1)
+    shell('input', 'keyevent', 'BACK')
+    shot('halo-shortcuts', '已选 3/3', '✓ 清理后台', '✓ 扫码设置', '✓ 切换壁纸')
+    shell('input', 'keyevent', 'DPAD_DOWN', 'DPAD_RIGHT', 'DPAD_DOWN')
+    shot('halo-layout', '每行 4 个', '桌面排列', '应用名称显示')
+    shell('input', 'keyevent', 'DPAD_CENTER', 'DPAD_DOWN', 'DPAD_CENTER')
+    time.sleep(1)
+    settings('android.settings.SETTINGS')
+    shell('input', 'keyevent', 'DPAD_DOWN', 'DPAD_DOWN', 'DPAD_DOWN')
+    shot('halo-layout-updated', '每行 5 个')
+    print('Verified paired desktop settings, shortcut edits and HaloTV column readback')
+
+
 def run():
     assert shell('getprop', 'ro.kernel.qemu') == '1' and shell('getprop', 'ro.build.version.sdk') == '28'
     shell('wm', 'size', '1280x720')
@@ -108,6 +148,7 @@ def run():
     focus(HOME)
     time.sleep(2)
     shot('halo-sea')
+    paired_desktop()
     settings('android.settings.APPLICATION_DETAILS_SETTINGS', '-d', 'package:' + HALO)
     shot('halo-details', HALO, 'HaloTV 桌面设置', '权限明细')
     shell('input', 'keyevent', 'HOME')

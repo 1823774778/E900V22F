@@ -39,7 +39,7 @@ final class HaloSettings {
     void resume() { link.sync(); }
     void close() { link.close(); }
 
-    boolean available() {
+    private boolean available() {
         if (!SystemRoutes.secure(host) || !SystemRoutes.available(host, BootReceiver.HALOTV)) return false;
         try {
             PackageManager pm = host.getPackageManager();
@@ -122,7 +122,7 @@ final class HaloSettings {
 
     void weather() {
         choice("天气显示", "weatherDisplay", "详细|简洁|关闭", "detailed|simple|off");
-        host.row("桌面天气城市", link.connected() ? link.value("city") : "连接 HaloTV", () -> {
+        host.row("桌面天气城市", link.connected() ? link.value("city") : "", () -> {
             if (ready()) edit("桌面天气城市", "输入城市名，如南宁", link.value("city"), false,
                     city -> link.change("city", city));
         });
@@ -144,7 +144,7 @@ final class HaloSettings {
     void profile() {
         toggle("显示头像", "showHomeAvatar");
         toggle("显示问候语", "showHomeGreeting");
-        host.row("自定义问候语", link.connected() ? link.value("customGreeting") : "连接 HaloTV", () -> {
+        host.row("自定义问候语", link.connected() ? link.value("customGreeting") : "", () -> {
             if (ready()) edit("自定义问候语", "留空恢复默认问候语", link.value("customGreeting"), false,
                     value -> link.change("customGreeting", value));
         });
@@ -165,6 +165,10 @@ final class HaloSettings {
 
     private void launch() {
         if (!BootReceiver.launch(host, BootReceiver.HALOTV)) host.tip("请先安装 HaloTV 标准版");
+    }
+
+    String hint() {
+        return link.connected() ? "" : "按确定连接本机 HaloTV，读取并修改桌面设置。";
     }
 
     private void pairingRow() {
@@ -222,16 +226,29 @@ final class HaloSettings {
         actions.addView(new android.view.View(host), host.px(10), 1);
         actions.addView(accept, new LinearLayout.LayoutParams(0, host.px(45), 1));
         panel.addView(actions, -1, -2);
-        dialog.setOnDismissListener(() -> input.getText().clear());
+        int secure = android.view.WindowManager.LayoutParams.FLAG_SECURE;
+        boolean protect = secret && (host.getWindow().getAttributes().flags & secure) == 0;
+        if (protect) host.getWindow().addFlags(secure);
+        dialog.setOnDismissListener(() -> {
+            input.getText().clear();
+            if (protect) host.getWindow().clearFlags(secure);
+        });
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        input.setOnEditorActionListener((v, action, event) -> {
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_DONE) return false;
+            accept.performClick();
+            return true;
+        });
         host.ui.open(dialog);
         input.requestFocus();
     }
 
     private void toggle(String title, String key) {
-        if (link.settings() == null || !link.settings().has(key)) {
-            host.row(title, "连接 HaloTV", this::pair);
+        if (link.settings() == null) {
+            host.row(title, "", this::pair);
             return;
         }
+        if (!link.settings().has(key)) return;
         boolean enabled = link.settings().optBoolean(key);
         host.toggle(title, enabled ? "已开启" : "已关闭", enabled, () -> link.change(key, String.valueOf(!enabled)));
     }
@@ -249,12 +266,12 @@ final class HaloSettings {
         String[] names = labels.split("[|]");
         String[] ids = keys.split("[|]");
         boolean direct = broadcast != null && available();
-        String fallback = direct ? "选择" : "连接 HaloTV";
-        host.row(title, label(key, names, ids, fallback), () -> {
+        host.row(title, label(key, names, ids, ""), () -> {
             if (!direct && !ready()) return;
             host.ui.choose(title, names, Arrays.asList(ids).indexOf(link.value(key)), i -> {
                 if (link.connected()) link.change(key, ids[i]);
-                else direct(broadcast, values[i], names[i]);
+                else if (direct) direct(broadcast, values[i], names[i]);
+                else pair();
             });
         });
     }

@@ -131,6 +131,11 @@ public final class SettingsActivity extends Activity {
         }
     }
 
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && ui != null) ui.immersive();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         active = true;
