@@ -94,8 +94,18 @@ def paired_desktop():
     time.sleep(.6)
     subprocess.run(['adb', 'shell', 'input', 'text', code if port == '8790' else port + '/' + code],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
-    shell('input', 'keyevent', 'DPAD_DOWN', 'DPAD_RIGHT', 'DPAD_CENTER')
+    shell('input', 'keyevent', 'DPAD_DOWN', 'DPAD_CENTER')
     time.sleep(2)
+    # A touch on the launcher puts Android into touch mode. Check the actual
+    # dialog state before capturing the screen, including when an IME is open.
+    ui = adb('exec-out', 'uiautomator', 'dump', '/dev/tty')
+    if '连接本机 HaloTV' in ui:
+        button = next(n for n in ET.fromstring(ui[:ui.index('</hierarchy>') + 12]).iter('node')
+                      if n.get('text') == '连接')
+        x1, y1, x2, y2 = map(int, re.findall(r'\d+', button.get('bounds')))
+        shell('input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
+        time.sleep(2)
+    assert '已选 3/3' in adb('exec-out', 'uiautomator', 'dump', '/dev/tty'), 'Pairing did not finish'
     shot('halo-linked', '已选 3/3', '自动', '右边')
     shell('input', 'keyevent', 'DPAD_DOWN', 'DPAD_DOWN', 'DPAD_DOWN', 'DPAD_RIGHT', 'DPAD_RIGHT', 'DPAD_CENTER')
     time.sleep(1)

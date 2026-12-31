@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.text.InputType;
+import android.view.KeyEvent;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -226,6 +227,19 @@ final class HaloSettings {
         actions.addView(new android.view.View(host), host.px(10), 1);
         actions.addView(accept, new LinearLayout.LayoutParams(0, host.px(45), 1));
         panel.addView(actions, -1, -2);
+        dialog.setOnKeyListener((v, key, event) -> {
+            if (input.hasFocus() && key != KeyEvent.KEYCODE_DPAD_DOWN) return false;
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN || key == KeyEvent.KEYCODE_DPAD_UP
+                    || key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    if (key == KeyEvent.KEYCODE_DPAD_UP) input.requestFocus();
+                    else if (key == KeyEvent.KEYCODE_DPAD_LEFT) cancel.requestFocus();
+                    else accept.requestFocus();
+                }
+                return true;
+            }
+            return dialog.confirm(event, panel.findFocus());
+        });
         int secure = android.view.WindowManager.LayoutParams.FLAG_SECURE;
         boolean protect = secret && (host.getWindow().getAttributes().flags & secure) == 0;
         if (protect) host.getWindow().addFlags(secure);
