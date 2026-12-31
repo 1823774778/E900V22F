@@ -1,0 +1,38 @@
+name: Inspect 8188 TV key routes
+on:
+  push:
+    branches: [codex/tv-routing]
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read pinned key policies
+        run: |
+          mkdir work
+          curl --retry 4 -fsSL https://github.com/1823774778/E900V22F/releases/download/base-fh8188/E900V22F-fh8188-base.img -o work/base.img
+          PYTHONPATH=scripts python3 - <<'PY'
+          from fh8188 import media, remote
+          from fh8188.filesystem import Reader
+          from pathlib import Path
+          import re
+          work = Path('work')
+          media.extract(work/'base.img', work)
+          with Reader(work/'system.raw') as system, Reader(work/'vendor.raw') as vendor:
+              print('FH:', system.file('/opt/etc/fhkeyfunction.xml').decode('utf-8','replace'))
+              for i in (1,2,3):
+                  print('IR:', vendor.file('/etc/remote.tab'+str(i)).decode('utf-8','replace'))
+              for fs in (vendor,system):
+                  for name,_ in fs.entries(fs.find('/usr/keylayout')):
+                      if not name.endswith('.kl'): continue
+                      data=fs.file('/usr/keylayout/'+name).decode('utf-8','replace')
+                      lines=[s for s in data.splitlines() if re.search(r'\b(TV|TV_INPUT|TV_POWER|GUIDE|DVR|STB_POWER|PROG_[A-Z]+|377|TV_[A-Z_]+)\b',s)]
+                      if lines: print('MAP',name,lines)
+                      if any(name in remote.filename(k) for k in remote.VOICE_SCANS) or 'remote' in name.lower() or 'cmcc' in name.lower():
+                          print('KEYS',name,' '.join(' '.join(s.split()) for s in data.splitlines() if s.strip().startswith('key ')))
+              print('IDC',list(fs.entries(vendor.find('/usr/idc'))) if False else [x for x,_ in vendor.entries(vendor.find('/usr/idc'))])
+          PY
