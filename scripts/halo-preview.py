@@ -118,6 +118,7 @@ def paired_desktop():
     shot('halo-layout', '每行 4 个', '桌面排列', '应用名称显示')
     shell('input', 'keyevent', 'DPAD_CENTER', 'DPAD_DOWN', 'DPAD_CENTER')
     time.sleep(1)
+    shot('halo-layout-saved', '每行 5 个')
     settings('android.settings.SETTINGS')
     shell('input', 'keyevent', 'DPAD_DOWN', 'DPAD_DOWN', 'DPAD_DOWN')
     shot('halo-layout-updated', '每行 5 个')

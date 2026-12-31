@@ -682,12 +682,24 @@ final class SettingsUi {
             params.topMargin = px(5);
             panel.addView(buttons[i], params);
         }
-        dialog.setOnKeyListener((v, key, event) -> {
-            if (key == KeyEvent.KEYCODE_DPAD_LEFT) {
-                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) dialog.dismiss();
-                return true;
+        dialog.setOnKeyListener(new View.OnKeyListener() {
+            int cursor = Math.max(0, current);
+
+            @Override public boolean onKey(View view, int key, KeyEvent event) {
+                if (key == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) dialog.dismiss();
+                    return true;
+                }
+                if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                        int step = key == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
+                        cursor = Math.max(0, Math.min(buttons.length - 1, cursor + step));
+                        buttons[cursor].requestFocus();
+                    }
+                    return true;
+                }
+                return dialog.confirm(event, buttons[cursor]);
             }
-            return dialog.confirm(event, panel.findFocus());
         });
         open(dialog);
         buttons[Math.max(0, current)].requestFocus();
