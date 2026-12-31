@@ -139,7 +139,6 @@ final class SettingsRemote {
         if (bound) host.row("清除自定义按键", "保留固件内置的语音键映射", () -> host.confirm("清除自定义按键", "仅移除本机学习的语音按键。", "清除", () -> {
             RemoteKeys.bind(host, ""); refresh();
         }));
-        host.row("按键绑定应用", "TV 键默认打开 HTV，支持学习其他专用键", () -> host.push("按键绑定应用",this::shortcuts));
         List<String> inputs = new ArrayList<>();
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
@@ -162,9 +161,6 @@ final class SettingsRemote {
             host.focus(RemoteKeys.connected ? "学习语音键" : "遥控按键服务");
         });
         host.row("音频输入", VoiceCapture.summary(host), () -> host.info("音频输入", VoiceCapture.details(host)));
-        VoiceOptions options = new VoiceOptions(host);
-        host.row("联网与播报", options.online() ? options.city() + "天气  ·  知识  ·  本地小模型" : "联网已关闭",
-                () -> host.push("联网与播报", () -> options.show(host)));
     }
 
     private void toggleService(boolean enabled) {
@@ -271,7 +267,7 @@ final class SettingsRemote {
         return host.getSharedPreferences("remote", Context.MODE_PRIVATE);
     }
 
-    private void shortcuts() {
+    void shortcuts() {
         String tv = RemoteKeys.shortcutTarget(host, "TV");
         host.row("TV 键",host.label(tv),()-> choose("TV","TV 键"));
         host.row("学习应用快捷键","按一次要绑定的实体按键",()-> inspect(true,true));
@@ -289,7 +285,7 @@ final class SettingsRemote {
     private void choose(String id,String title) {
         String key=RemoteKeys.SHORTCUT+id;
         host.push(title,()->{
-            if (buttons().contains(key)) host.row("解除绑定","TV 键将恢复默认直播应用",()->{
+            if (buttons().contains(key)) host.row("解除绑定", "TV".equals(id) ? "TV 键将恢复默认直播应用" : "取消此按键的应用快捷方式",()->{
                 buttons().edit().remove(key).remove("key-label/"+id).apply();host.backOneLevel();
             });
             java.util.TreeMap<String,String> choices=new java.util.TreeMap<>();

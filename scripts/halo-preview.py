@@ -44,7 +44,7 @@ def shot(name, *labels):
             raise AssertionError('missing hierarchy ' + name)
         data = adb('exec-out', 'cat', '/sdcard/halo.xml')
         (OUT / (name + '.xml')).write_text(data, encoding='utf8')
-        shown = [n.get('text', '') for n in ET.fromstring(data).iter('node')]
+        shown = [n.get(key, '') for n in ET.fromstring(data).iter('node') for key in ('text', 'content-desc')]
         assert all(any(label in text for text in shown) for label in labels), (name, labels, shown)
 
 
@@ -87,16 +87,16 @@ def run():
     shot('halo-home')
     focus(HOME)
     fh_settings_key()
-    shot('halo-settings', '网络连接', '桌面与屏保')
+    shot('halo-settings', '网络连接', '桌面外观')
     settings('android.settings.HOME_SETTINGS')
     shot('halo-default', '默认桌面', '当前默认', HALO)
     shell('input', 'keyevent', 'BACK')
-    shot('halo-desktop', 'HaloTV 桌面设置', '打开 HaloTV', 'HaloTV 应用详情')
-    shell('input', 'keyevent', 'DPAD_DOWN', 'DPAD_CENTER')
-    shot('halo-options', '桌面布局', '内置壁纸', '时钟样式', '桌面动效')
-    shell('input', 'keyevent', 'DPAD_CENTER', 'DPAD_CENTER')
+    shot('halo-desktop', '默认桌面', '打开 HaloTV', 'HaloTV 应用详情')
+    settings('com.e900v22f.suite.HALO_SETTINGS')
+    shot('halo-options', '文字与快捷图标', '壁纸与屏保', '桌面文字颜色', '桌面快捷栏')
+    shell('input', 'keyevent', 'BACK', 'DPAD_DOWN', 'DPAD_RIGHT', 'DPAD_RIGHT', 'DPAD_DOWN', 'DPAD_CENTER')
     shot('halo-columns', '每行 4 个', '每行 6 个', '每行 8 个')
-    shell('input', 'keyevent', 'DPAD_CENTER', 'BACK', 'BACK', 'DPAD_DOWN', 'DPAD_CENTER')
+    shell('input', 'keyevent', 'DPAD_CENTER', 'BACK', 'DPAD_UP', 'DPAD_RIGHT', 'DPAD_RIGHT', 'DPAD_DOWN', 'DPAD_CENTER')
     shot('halo-wallpapers', '山海一日', '黑胶唱片')
     before = wallpaper()
     assert 'wallpaper_before=' in before and 'wallpaper_before=land:sea ' not in before, before

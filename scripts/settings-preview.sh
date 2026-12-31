@@ -35,7 +35,7 @@ shot() {
 }
 start SETTINGS
 shot home
-key DPAD_RIGHT DPAD_CENTER
+key DPAD_DOWN DPAD_CENTER
 shot sound
 key DPAD_CENTER
 shot volume
@@ -47,29 +47,30 @@ key DPAD_CENTER DPAD_RIGHT DPAD_CENTER
 shot save
 key BACK
 shot return
-key DPAD_DOWN DPAD_CENTER
+key DPAD_DOWN
+shot appearance
+key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER
 shot voice
 key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER
 shot voice-input
-key BACK DPAD_DOWN DPAD_CENTER
+key BACK BACK DPAD_RIGHT DPAD_RIGHT DPAD_DOWN
 shot voice-online
 key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER
 shot voice-direct
-key DPAD_CENTER BACK BACK DPAD_RIGHT DPAD_CENTER
+key DPAD_CENTER BACK DPAD_DOWN DPAD_DOWN
 shot system
 key DPAD_CENTER
 shot storage
-key BACK BACK DPAD_RIGHT DPAD_CENTER
+key BACK DPAD_DOWN DPAD_CENTER
 shot about
-key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER
+key DPAD_DOWN DPAD_CENTER
 shot updates
 key DPAD_DOWN DPAD_CENTER
 shot recovery-info
 key BACK DPAD_DOWN DPAD_CENTER
 shot updates-direct
-key BACK
-key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN
-shot scrolled
+key BACK BACK DPAD_RIGHT DPAD_RIGHT DPAD_DOWN
+shot support
 # On P, Settings.Secure maps LOCATION_MODE to the GPS/network provider list.
 # Reading the raw location_mode database key can give a stale result.
 location_state() {
@@ -113,9 +114,9 @@ start DISPLAY_SETTINGS
 shot display
 start SETTINGS
 shot dashboard
-key DPAD_RIGHT DPAD_CENTER
+key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER
 shot remote
-key BACK DPAD_DOWN DPAD_LEFT DPAD_LEFT DPAD_CENTER
+key BACK DPAD_UP DPAD_UP DPAD_UP DPAD_RIGHT DPAD_RIGHT DPAD_RIGHT DPAD_DOWN
 shot launcher
 for size in 1920x1080 960x540; do
   adb shell am force-stop "$pkg"
@@ -123,7 +124,9 @@ for size in 1920x1080 960x540; do
   sleep 2
   start SETTINGS
   shot "home-$size"
-  key DPAD_DOWN DPAD_RIGHT DPAD_RIGHT DPAD_CENTER
+  key DPAD_DOWN DPAD_DOWN
+  shot "appearance-$size"
+  key DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_DOWN DPAD_CENTER
   shot "system-$size"
 done
 python3 scripts/check_screens.py "$out"

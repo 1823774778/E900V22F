@@ -104,7 +104,6 @@ final class SettingsApps {
         }
         host.row("设置与语音助手", "查看麦克风和位置等权限状态", () -> details(host.getPackageName()));
         host.routeRow("系统应用管理", "使用设备自带的应用管理工具", new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS), new Intent(Settings.ACTION_APPLICATION_SETTINGS));
-        host.routeRow("管理存储空间", "使用设备自带的空间管理工具", SystemRoutes.fh(host, "SPACEMANAGER"), new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS));
         host.routeRow("应用权限管理", "按权限查看系统授权", new Intent("android.intent.action.MANAGE_PERMISSIONS"));
         host.routeRow("默认应用", "管理系统默认打开方式", new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
         host.row("刷新应用列表", "重新检测已安装、停用及卸载的应用", this::load);
@@ -173,8 +172,7 @@ final class SettingsApps {
             Intent open = launchIntent(pkg);
             if (open != null) host.row("打开应用", host.label(pkg), () -> host.launch(open));
             if (BootReceiver.HALOTV.getPackageName().equals(pkg)) {
-                HaloSettings halo = new HaloSettings(host);
-                if (halo.available()) host.row("HaloTV 桌面设置", "布局、时钟、壁纸与动效", halo::open);
+                host.row("HaloTV 桌面设置", "文字与快捷图标、壁纸与屏保", () -> host.select(SettingsUi.Page.HOME));
             }
             if (info.requestedPermissions != null && info.requestedPermissions.length > 0)
                 host.row("权限明细", "查看应用请求的权限和授权状态", () -> permissions(info));

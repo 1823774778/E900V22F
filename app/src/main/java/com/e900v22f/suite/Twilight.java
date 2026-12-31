@@ -13,13 +13,6 @@ import android.view.View;
 /** Ambient color field, recorded once. No bitmap decoding, per-frame paths, blur or animation. */
 final class Twilight extends View {
     private final Picture picture = new Picture();
-    private boolean detail;
-
-    void setDetail(boolean detail) {
-        if (this.detail == detail) return;
-        this.detail = detail;
-        invalidate();
-    }
 
     Twilight(Context context) {
         super(context);
@@ -32,11 +25,6 @@ final class Twilight extends View {
     @Override protected void onDraw(Canvas canvas) {
         canvas.save();
         canvas.scale(getWidth() / 960f, getHeight() / 540f);
-        if (detail) {
-            // Mirror the brighter area behind the navigation column.
-            canvas.translate(960, 0);
-            canvas.scale(-1.12f, 1.12f);
-        }
         canvas.drawPicture(picture);
         canvas.restore();
     }
@@ -49,17 +37,13 @@ final class Twilight extends View {
             brush.setShader(new RadialGradient(x,y,r,color,color&0xffffff,Shader.TileMode.CLAMP));
             c.drawCircle(x,y,r,brush);
         }
-        void paint(){
-            brush.setShader(new LinearGradient(0,0,950,540,0xff0b1b2b,0xff17162e,Shader.TileMode.CLAMP));
-            c.drawRect(0,0,960,540,brush);
-            bloom(100,-90,490,0x996393ad);
-            bloom(845,10,400,0xa46652ae);
-            bloom(535,610,380,0x70357995);
-            brush.setShader(null);
-            brush.setStyle(Paint.Style.STROKE);
-            brush.setStrokeWidth(1);
-            brush.setColor(0x13d5eaff);
-            for(int i=0;i<6;i++)c.drawCircle(840,-345,410+i*22,brush);
+        void paint() {
+            brush.setShader(new LinearGradient(0, 0, 950, 540, 0xff18181e, 0xff101117, Shader.TileMode.CLAMP));
+            c.drawRect(0, 0, 960, 540, brush);
+            bloom(45, 210, 350, 0x60354155);
+            bloom(810, -30, 405, 0x6b55424b);
+            bloom(890, 582, 375, 0x905e353d);
+            bloom(155, 560, 255, 0x62492938);
         }
     }
 }

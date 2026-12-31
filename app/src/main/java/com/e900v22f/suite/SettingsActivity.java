@@ -16,10 +16,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static com.e900v22f.suite.SettingsUi.Page;
+import static com.e900v22f.suite.SettingsUi.Zone;
 
 /** A single navigation stack for the remote, Android settings intents and the app icon. */
 public final class SettingsActivity extends Activity {
-    static final int BG = 0xFF0C1221, WHITE = 0xFFF7FAFF, MIST = 0xFFC2CCE4,
+    static final int BG = 0xFF141419, WHITE = 0xFFF7FAFF, MIST = 0xFFDEE2EB,
             CYAN = 0xFF9FE5F6, AQUA = 0xFFA0E8DB, AMBER = 0xFFFFC48C, SIDE = 0xFF202B45;
     private static final class Screen {
         final String title;
@@ -31,23 +32,35 @@ public final class SettingsActivity extends Activity {
     private final List<SettingsUi.Row> rows = new ArrayList<>();
     SettingsUi ui;
     private Page page;
+    private int tab;
+    private final int[] sections = new int[Page.values().length];
+    private final int[][] cursors = new int[Page.values().length][];
+    HaloSettings halo;
     private SettingsWifi wifi;
     private SettingsRemote remote;
     private SettingsApps apps;
     private SettingsDevice device;
     final SettingsUpdates updates = new SettingsUpdates(this);
-    private boolean active;
+    private boolean active, deferredRefresh;
     private int locationRequest;
     private Toast toast;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        for (Page item : Page.values()) cursors[item.ordinal()] = new int[item.tabs.length];
+        halo = new HaloSettings(this);
         ui = new SettingsUi(this);
         wifi = new SettingsWifi(this);
         remote = new SettingsRemote(this);
         apps = new SettingsApps(this);
         device = new SettingsDevice(this);
-        if (saved != null && saved.containsKey("tile")) overview(Page.values()[saved.getInt("tile")]);
+        if (saved != null && saved.containsKey("tile")) {
+            Page restored = Page.values()[saved.getInt("tile")];
+            int section = saved.getInt("section");
+            cursors[restored.ordinal()][section] = saved.getInt("cursor");
+            open(restored, section, Zone.values()[saved.getInt("zone")]);
+            if (ui.zone() == Zone.LIST) show(saved.getInt("cursor"), Zone.LIST);
+        }
         else route(getIntent());
         getWindow().getDecorView().post(() -> {
             if (!isDestroyed() && !isFinishing()) SystemRoutes.publish(this);
@@ -56,7 +69,12 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        if (page == null) out.putInt("tile", ui.tile().ordinal());
+        if (stack.size() == 1) {
+            out.putInt("tile", page.ordinal());
+            out.putInt("section", tab);
+            out.putInt("cursor", ui.index());
+            out.putInt("zone", ui.zone().ordinal());
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -81,21 +99,22 @@ public final class SettingsActivity extends Activity {
         else if (Settings.ACTION_DEVICE_INFO_SETTINGS.equals(action)) target = Page.ABOUT;
         else if (Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(action) || Settings.ACTION_LOCATION_SOURCE_SETTINGS.equals(action)
                 || Settings.ACTION_DATE_SETTINGS.equals(action) || Settings.ACTION_INTERNAL_STORAGE_SETTINGS.equals(action)) target = Page.SYSTEM;
-        if (target == null) { overview(ui.tile()); return; }
-        select(target);
+        if (target == null) { open(Page.NETWORK, 0, Zone.SIDEBAR); return; }
+        if (Settings.ACTION_DATE_SETTINGS.equals(action)) open(Page.CLOCK, 2, Zone.LIST);
+        else if (SystemRoutes.DREAM.equals(action)) open(Page.HOME, 1, Zone.LIST);
+        else if (Settings.ACTION_HOME_SETTINGS.equals(action)) open(Page.HOME, 2, Zone.LIST);
+        else select(target);
         if (Settings.ACTION_APPLICATION_DETAILS_SETTINGS.equals(action)) {
             Uri uri = intent.getData();
             String pkg = uri == null || !"package".equals(uri.getScheme()) ? null : uri.getSchemeSpecificPart();
             if (pkg != null && pkg.matches("[A-Za-z0-9_.]{1,255}")) appDetails(pkg);
         } else if (Settings.ACTION_HOME_SETTINGS.equals(action)) device.homes();
         else if (SystemRoutes.DREAM.equals(action)) device.openDreams();
-        else if (HaloSettings.ACTION.equals(action)) new HaloSettings(this).open();
         else if (Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS.equals(action)
                 || Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS.equals(action)) apps.show(false);
         else if (Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(action)) device.accessibility();
-        else if (Settings.ACTION_DATE_SETTINGS.equals(action)) device.date();
         else if (Settings.ACTION_BLUETOOTH_SETTINGS.equals(action) && SystemRoutes.bluetooth(this) != null) remote.pairing();
-        else if (Settings.ACTION_INTERNAL_STORAGE_SETTINGS.equals(action)) device.storage();
+        else if (Settings.ACTION_INTERNAL_STORAGE_SETTINGS.equals(action)) focus("内部存储");
         else if (Settings.ACTION_DISPLAY_SETTINGS.equals(action)) focus("当前显示模式", "分辨率设置");
         else if (Settings.ACTION_SOUND_SETTINGS.equals(action)) focus("媒体音量", "音频输出");
         else if (Settings.ACTION_LOCATION_SOURCE_SETTINGS.equals(action)) focus("位置信息");
@@ -106,7 +125,7 @@ public final class SettingsActivity extends Activity {
     void focus(String... labels) {
         for (String label : labels) for (int i = 0; i < rows.size(); i++) {
             if (rows.get(i).title.contains(label)) {
-                ui.show(page, page.title, rows, i);
+                ui.show(page, tab, stack.peek().title, stack.size() > 1, rows, i, Zone.LIST);
                 return;
             }
         }
@@ -118,6 +137,7 @@ public final class SettingsActivity extends Activity {
         wifi.resume();
         remote.resume();
         apps.resume();
+        halo.resume();
         refresh();
     }
 
@@ -133,6 +153,7 @@ public final class SettingsActivity extends Activity {
     @Override protected void onDestroy() {
         ui.close();
         apps.close();
+        halo.close();
         super.onDestroy();
     }
 
@@ -142,48 +163,56 @@ public final class SettingsActivity extends Activity {
         if (code == SettingsRemote.LOCATION) remote.permissionResult();
     }
 
-    private void overview(Page tile) {
-        updates.cancel();
-        if (page == Page.REMOTE) remote.stopDiscovery();
-        locationRequest++;
-        page = null;
-        stack.clear();
-        rows.clear();
-        ui.overview(tile);
+    void browse(Page next) {
+        open(next, sections[next.ordinal()], Zone.SIDEBAR);
     }
 
-    void select(Page next) {
+    void select(Page next) { open(next, 0, Zone.LIST); }
+
+    void section(int index) { open(page, index, Zone.TABS); }
+
+    private void open(Page next, int section, Zone focus) {
+        if (page != null && !stack.isEmpty()) {
+            cursors[page.ordinal()][tab] = stack.size() == 1 ? ui.index() : stack.getLast().index;
+        }
         updates.cancel();
         if (page == Page.REMOTE) remote.stopDiscovery();
         locationRequest++;
         page = next;
+        tab = section;
+        sections[next.ordinal()] = section;
         stack.clear();
         stack.push(new Screen(next.title, this::populate));
-        show(0);
+        show(focus == Zone.LIST ? 0 : cursors[next.ordinal()][section], focus);
     }
 
     void push(String title, Runnable populate) {
         stack.peek().index = ui.index();
         stack.push(new Screen(title, populate));
-        show(0);
+        show(0, Zone.LIST);
     }
 
-    private void show(int index) {
+    private void show(int index, Zone focus) {
         rows.clear();
         Screen top = stack.peek();
         perform(top.populate);
         if (rows.isEmpty()) row("重新读取", "系统状态已变化，请重新读取", this::refresh);
-        ui.show(page, top.title, rows, index);
+        ui.show(page, tab, top.title, stack.size() > 1, rows, index, focus);
+    }
+
+    void applyDeferredRefresh() {
+        if (deferredRefresh) refresh();
     }
 
     void refresh() {
-        if (isFinishing() || isDestroyed() || ui.hasModal()) return;
-        if (page == null) ui.refreshOverview();
-        else if (!stack.isEmpty()) show(ui.index());
+        if (isFinishing() || isDestroyed()) return;
+        if (ui.hasModal()) { deferredRefresh = true; return; }
+        deferredRefresh = false;
+        if (!stack.isEmpty()) show(ui.index(), ui.zone());
     }
 
     void refresh(Page target) {
-        if (active && (page == target || (page == null && (target == Page.NETWORK || target == Page.REMOTE)))) refresh();
+        if (active && page == target) refresh();
     }
     boolean showing(Page target) { return active && page == target && !isFinishing() && !ui.hasModal(); }
     void locationPermissionPage() {
@@ -198,14 +227,14 @@ public final class SettingsActivity extends Activity {
         if (stack.size() > 1) {
             if (page == Page.REMOTE) remote.stopDiscovery();
             stack.pop();
-            show(stack.peek().index);
-        } else if (page != null) overview(page);
+            show(stack.peek().index, Zone.LIST);
+        } else if (ui.zone() == Zone.SIDEBAR) finish();
+        else ui.focus(Zone.SIDEBAR);
     }
 
     @Override public void onBackPressed() {
         if (ui.hasModal()) ui.closeModal();
-        else if (page != null) backOneLevel();
-        else finish();
+        else backOneLevel();
     }
 
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
@@ -215,29 +244,73 @@ public final class SettingsActivity extends Activity {
 
     private void populate() {
         switch (page) {
-            case HOME: device.home(); break;
             case NETWORK:
-                wifi.populate();
-                if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_ETHERNET) || SystemRoutes.fh(this, "ETHERNET") != null) {
-                    routeRow("有线网络", "查看和配置以太网连接", SystemRoutes.fh(this, "ETHERNET"), new Intent(SystemRoutes.ETHERNET));
+                if (tab == 0) {
+                    wifi.populate();
+                    if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_ETHERNET) || SystemRoutes.fh(this, "ETHERNET") != null)
+                        routeRow("有线网络", "查看和配置以太网连接", SystemRoutes.fh(this, "ETHERNET"), new Intent(SystemRoutes.ETHERNET));
+                    if (SystemRoutes.wifi(this))
+                        routeRow("无线网络设置", "管理已保存的 Wi-Fi 网络", SystemRoutes.fh(this, "WIRELESS"), new Intent(Settings.ACTION_WIFI_SETTINGS));
+                    routeRow("网络检测", "使用设备自带的网络诊断工具", SystemRoutes.fh(this, "ONEKEYCHECK"));
+                    routeRow("网络测速", "打开设备自带的网络测速工具", SystemRoutes.fh(this, "SPEEDTEST"));
+                    row("刷新网络状态", "重新读取当前连接和地址", this::refresh);
+                } else {
+                    if (SystemRoutes.wifi(this)) routeRow("无线热点", "管理热点", SystemRoutes.fh(this, "WIFI"));
+                    routeRow("网络共享", "管理热点与共享连接", new Intent("android.settings.TETHER_SETTINGS"));
+                    routeRow("VPN", "管理虚拟专用网络", new Intent("android.settings.VPN_SETTINGS"));
+                    halo.connection();
                 }
-                if (SystemRoutes.wifi(this)) {
-                    routeRow("无线网络设置", "管理已保存的 Wi-Fi 网络", SystemRoutes.fh(this, "WIRELESS"), new Intent(Settings.ACTION_WIFI_SETTINGS));
-                    routeRow("无线热点", "打开设备自带的热点设置", SystemRoutes.fh(this, "WIFI"));
-                }
-                routeRow("VPN", "管理虚拟专用网络", new Intent("android.settings.VPN_SETTINGS"));
-                routeRow("网络共享", "管理热点与共享连接", new Intent("android.settings.TETHER_SETTINGS"));
-                routeRow("网络检测", "使用设备自带的网络诊断工具", SystemRoutes.fh(this, "ONEKEYCHECK"));
-                routeRow("网络测速", "打开设备自带的网络测速工具", SystemRoutes.fh(this, "SPEEDTEST"));
-                row("刷新网络状态", "重新读取当前连接和地址", this::refresh);
                 break;
-            case REMOTE: remote.populate(); break;
-            case MEDIA: device.media(); break;
-            case VOICE: remote.voice(); break;
-            case APPS: apps.populate(); break;
-            case SYSTEM: device.system(); break;
-            case ABOUT: device.about(); break;
+            case HOME:
+                if (tab == 0) halo.appearance();
+                else if (tab == 1) {
+                    halo.wallpaper();
+                    device.savers();
+                } else device.home();
+                break;
+            case APPS:
+                if (tab == 0) apps.populate();
+                else if (tab == 1) halo.layout();
+                else halo.dock();
+                break;
+            case CLOCK:
+                if (tab == 0) halo.clock();
+                else if (tab == 1) halo.weather();
+                else device.date();
+                break;
+            case MEDIA:
+                if (tab == 0) device.media();
+                else halo.effects();
+                break;
+            case REMOTE:
+                if (tab == 0) remote.populate();
+                else remote.shortcuts();
+                break;
+            case VOICE:
+                if (tab == 0) remote.voice();
+                else new VoiceOptions(this).show(this);
+                break;
+            case FAMILY:
+                if (tab == 0) halo.profile();
+                else if (tab == 1) halo.family();
+                else halo.connection();
+                break;
+            case SYSTEM:
+                if (tab == 0) device.system();
+                else if (tab == 1) device.input();
+                else device.power();
+                break;
+            case ABOUT:
+                if (tab == 0) device.about();
+                else device.support();
+                break;
         }
+    }
+
+    void shortcuts(SettingsUi.Shortcuts shortcuts) {
+        SettingsUi.Row row = new SettingsUi.Row("桌面快捷栏", "选择最多三项。方向键移动，确定添加或移除。", false, null, null, -1, null);
+        row.shortcuts = shortcuts;
+        rows.add(row);
     }
 
     void row(String title, String detail, Runnable action) { row(title, detail, false, action); }

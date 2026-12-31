@@ -38,9 +38,11 @@ def check(root):
             assert png.startswith(b'\x89PNG\r\n\x1a\n'), screen
             size = struct.unpack_from('>II', png, 16)
             assert size in ((1280, 720), (width, height)), (screen, size)
-        has('home' + suffix, '网络连接', '显示与声音', '应用管理', '语音助手', '桌面与屏保', '遥控与蓝牙', '系统与权限', '关于设备')
+        has('home' + suffix, '网络连接', '显示与声音', '应用与底栏', '语音助手', '桌面外观', '时钟与天气', '个人与家庭', '遥控与蓝牙', '系统与权限', '关于设备')
         focused('home' + suffix, '网络连接')
-        has('system' + suffix, '系统与权限', '存储与内存', '位置信息')
+        has('appearance' + suffix, '文字与快捷图标', '桌面文字颜色', '设置图标位置', '设置图标显示', '桌面快捷栏', '扫码设置')
+        focused('appearance' + suffix, '桌面外观')
+        has('system' + suffix, '系统与权限', '内部存储', '位置信息')
     focused('return', '显示与声音')
     has('sound', '媒体音量', '显示与声音')
     has('volume', '保存音量')
@@ -69,7 +71,7 @@ def check(root):
     has('recovery-info', '系统构建', '更新证书', 'Recovery 服务', '安装记录')
     has('updates-direct', 'GitHub 直连')
     assert 'gh-proxy.com' not in trees['updates-direct']
-    has('scrolled', '许可与隐私')
+    has('support', '许可与隐私', '启动与按键记录')
     has('location-prompt', '开启位置信息', '取消')
     has('location-on', '已开启')
     has('location-off', '已关闭')

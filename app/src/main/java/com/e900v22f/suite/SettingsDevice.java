@@ -60,8 +60,6 @@ final class SettingsDevice {
         }
         boolean halo = SystemRoutes.available(host, BootReceiver.HALOTV);
         if (halo) {
-            HaloSettings settings = new HaloSettings(host);
-            if (settings.available()) host.iconRow("HaloTV 桌面设置", "布局、时钟、壁纸与动效", HALO, settings::open);
             host.row("打开 HaloTV", "版本 " + host.version(HALO), () -> open(BootReceiver.HALOTV));
             host.row("HaloTV 应用详情", "权限与存储空间", () -> host.appDetails(HALO));
             if (LegacyHome.canManage(host)) {
@@ -76,12 +74,15 @@ final class SettingsDevice {
         }
         if (current != null && !BootReceiver.HALOTV.equals(current))
             host.row("返回默认桌面", host.label(current.getPackageName()), () -> open(current));
+        if (homes.isEmpty()) host.row("桌面应用", "当前没有启用的桌面，查看已安装应用", () -> host.select(SettingsUi.Page.APPS));
+    }
+
+    void savers() {
         if (SystemRoutes.secure(host) && !dreams().isEmpty()) {
             host.row("屏幕保护程序", dreamSummary(), this::openDreams);
         } else host.routeRow("屏幕保护程序", "选择系统屏保和启动时间", new Intent(SystemRoutes.DREAM));
-        if (!BootReceiver.HALOTV.equals(current))
+        if (!BootReceiver.HALOTV.equals(SystemRoutes.resolvedHome(host)))
             host.routeRow("系统壁纸", "仅适用于使用系统壁纸的桌面", new Intent(Intent.ACTION_SET_WALLPAPER));
-        if (homes.isEmpty()) host.row("桌面应用", "当前没有启用的桌面，查看已安装应用", () -> host.select(SettingsUi.Page.APPS));
     }
 
     private void open(ComponentName item) {
@@ -256,14 +257,16 @@ final class SettingsDevice {
     }
 
     void system() {
-        storageRow("存储与内存", this::storage);
+        storage();
+        LocationAccess.row(host);
         if (SystemRoutes.secure(host) && !AccessibilityAccess.installed(host).isEmpty())
             host.row("无障碍服务", "管理遥控按键与已安装的辅助服务", this::accessibility);
         else host.routeRow("无障碍服务", "管理已安装的辅助服务", new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         host.routeRow("使用情况访问权限", "在系统中管理应用使用记录的访问权限", new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
         host.routeRow("通知使用权", "在系统中管理通知监听权限", new Intent(SystemRoutes.NOTIFICATION));
-        LocationAccess.row(host);
-        host.row("日期与时间", DateFormat.format("yyyy年M月d日", new Date()) + "  ·  " + TimeZone.getDefault().getDisplayName(Locale.CHINA), this::date);
+    }
+
+    void input() {
         InputMethodManager input = host.getSystemService(InputMethodManager.class);
         if (input != null) {
             List<InputMethodInfo> list = input.getEnabledInputMethodList();
@@ -272,6 +275,11 @@ final class SettingsDevice {
         }
         host.routeRow("输入法设置", "管理可用的输入法", new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
         host.routeRow("系统语言", "管理系统界面语言", new Intent(Settings.ACTION_LOCALE_SETTINGS));
+    }
+
+    void power() {
+        long minutes = SystemClock.elapsedRealtime() / 60000;
+        host.row("运行时间", minutes / 60 + " 小时 " + minutes % 60 + " 分钟", null);
         host.routeRow("待机设置", "管理待机方式", SystemRoutes.fh(host, "STANDBY"));
         host.routeRow("定时待机", "打开设备的定时待机设置", SystemRoutes.fh(host, "ACTION_MORNINGSTANDBY"));
         host.routeRow("设备高级设置", "进入设备厂商提供的常规设置", SystemRoutes.fh(host, "ADVANCED"));
@@ -309,27 +317,25 @@ final class SettingsDevice {
     }
 
     void date() {
-        host.push("日期与时间", () -> {
-            Date now = new Date();
-            host.row("本地时间", DateFormat.format("yyyy年M月d日", now) + "   " + DateFormat.getTimeFormat(host).format(now)
-                    + "  ·  " + TimeZone.getDefault().getID(), null);
-            if (SystemRoutes.secure(host)) {
-                int auto = Settings.Global.getInt(resolver, Settings.Global.AUTO_TIME, 1);
-                host.toggle("自动设置时间", auto == 1 ? "已开启" : "已关闭", auto == 1, () -> {
-                    if (!Settings.Global.putInt(resolver, Settings.Global.AUTO_TIME, 1 - auto)
-                            || Settings.Global.getInt(resolver, Settings.Global.AUTO_TIME, auto) == auto) host.tip("系统未更改自动时间");
-                    host.refresh();
-                });
-            }
-            if (Settings.System.canWrite(host)) {
-                boolean twentyFour = DateFormat.is24HourFormat(host);
-                host.toggle("24 小时制", twentyFour ? "已开启" : "使用 12 小时制", twentyFour, () -> {
-                    if (!Settings.System.putString(resolver, Settings.System.TIME_12_24, twentyFour ? "12" : "24")) host.tip("系统未接受时钟格式");
-                    host.refresh();
-                });
-            }
-            host.routeRow("系统时间设置", "更改时间和时区", new Intent(Settings.ACTION_DATE_SETTINGS));
-        });
+        Date now = new Date();
+        host.row("本地时间", DateFormat.format("yyyy年M月d日", now) + "   " + DateFormat.getTimeFormat(host).format(now)
+                + "  ·  " + TimeZone.getDefault().getID(), null);
+        if (SystemRoutes.secure(host)) {
+            int auto = Settings.Global.getInt(resolver, Settings.Global.AUTO_TIME, 1);
+            host.toggle("自动设置时间", auto == 1 ? "已开启" : "已关闭", auto == 1, () -> {
+                if (!Settings.Global.putInt(resolver, Settings.Global.AUTO_TIME, 1 - auto)
+                        || Settings.Global.getInt(resolver, Settings.Global.AUTO_TIME, auto) == auto) host.tip("系统未更改自动时间");
+                host.refresh();
+            });
+        }
+        if (Settings.System.canWrite(host)) {
+            boolean twentyFour = DateFormat.is24HourFormat(host);
+            host.toggle("24 小时制", twentyFour ? "已开启" : "使用 12 小时制", twentyFour, () -> {
+                if (!Settings.System.putString(resolver, Settings.System.TIME_12_24, twentyFour ? "12" : "24")) host.tip("系统未接受时钟格式");
+                host.refresh();
+            });
+        }
+        host.routeRow("系统时间设置", "更改时间和时区", new Intent(Settings.ACTION_DATE_SETTINGS));
     }
 
     private String bytes(long count) { return Formatter.formatShortFileSize(host, count); }
@@ -340,35 +346,38 @@ final class SettingsDevice {
                 total - available, total, action);
     }
 
-    void storage() {
-        host.push("存储与内存", () -> {
-            storageRow("内部存储", null);
-            ActivityManager activity = host.getSystemService(ActivityManager.class);
-            if (activity != null) {
-                ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
-                activity.getMemoryInfo(memory);
-                host.meter("运行内存", "已用 " + bytes(memory.totalMem - memory.availMem) + "  /  共 " + bytes(memory.totalMem)
-                        + "  ·  可用 " + bytes(memory.availMem), memory.totalMem - memory.availMem, memory.totalMem, null);
-            }
-            host.routeRow("管理存储空间", "打开设备自带的空间管理工具", SystemRoutes.fh(host, "SPACEMANAGER"), new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS));
-            host.row("刷新", "重新读取存储和运行内存", host::refresh);
-        });
+    private void storage() {
+        storageRow("内部存储", host::refresh);
+        ActivityManager activity = host.getSystemService(ActivityManager.class);
+        if (activity != null) {
+            ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+            activity.getMemoryInfo(memory);
+            host.meter("运行内存", "已用 " + bytes(memory.totalMem - memory.availMem) + "  /  共 " + bytes(memory.totalMem)
+                    + "  ·  可用 " + bytes(memory.availMem), memory.totalMem - memory.availMem, memory.totalMem, host::refresh);
+        }
+        host.routeRow("管理存储空间", "打开设备自带的空间管理工具", SystemRoutes.fh(host, "SPACEMANAGER"), new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS));
     }
 
     void about() {
-        host.row("设备型号", Build.MANUFACTURER + "  ·  " + Build.MODEL, () -> host.info("设备信息",
-                "型号  " + Build.MODEL + "\n设备  " + Build.DEVICE + "\n主板  " + Build.BOARD + "\n硬件  " + Build.HARDWARE + "\n\n" + Build.FINGERPRINT));
-        host.routeRow("系统信息", "查看厂商提供的硬件和版本信息", SystemRoutes.fh(host, "INFORMATION"));
-        host.row("Android 版本", Build.VERSION.RELEASE + "  ·  API " + Build.VERSION.SDK_INT, null);
         long version = host.ui.firmware();
         host.row("固件版本", (version > 0 ? "构建 " + version + "  ·  " : "") + Build.DISPLAY, null);
         host.row("系统更新", FirmwareIdentity.southUsb(version) ? "华南 Recovery · 需先 USB 线刷迁移"
                 : "在线 OTA · 检查更新与 Recovery 诊断", host.updates::open);
+        host.row("设备型号", Build.MANUFACTURER + "  ·  " + Build.MODEL, () -> host.info("设备信息",
+                "型号  " + Build.MODEL + "\n设备  " + Build.DEVICE + "\n主板  " + Build.BOARD + "\n硬件  " + Build.HARDWARE + "\n\n" + Build.FINGERPRINT));
+        host.routeRow("系统信息", "查看厂商提供的硬件和版本信息", SystemRoutes.fh(host, "INFORMATION"));
+        host.row("Android 版本", Build.VERSION.RELEASE + "  ·  API " + Build.VERSION.SDK_INT, null);
         if (!TextUtils.isEmpty(Build.VERSION.SECURITY_PATCH)) host.row("安全补丁", Build.VERSION.SECURITY_PATCH, null);
         host.row("设置与语音助手", host.version(host.getPackageName()), null);
         if (SystemRoutes.available(host, BootReceiver.HALOTV)) host.row("HaloTV 桌面", host.version(HALO), () -> host.appDetails(HALO));
-        long minutes = SystemClock.elapsedRealtime() / 60000;
-        host.row("运行时间", minutes / 60 + " 小时 " + minutes % 60 + " 分钟", null);
+    }
+
+    void support() {
+        host.row("网络诊断", "查看当前连接和地址", () -> host.select(SettingsUi.Page.NETWORK));
+        host.row("按键测试", "查看按键码和设备信息", () -> {
+            host.select(SettingsUi.Page.REMOTE);
+            host.focus("按键测试");
+        });
         host.row("启动与按键记录", "仅保存在本机的最近 24 条事件", () -> host.info("启动与按键记录", BootTrace.read(host)));
         host.row("许可与隐私", "本地语音和联网数据来源", () -> host.info("许可与隐私", "语音识别在本机完成，不保存或上传录音。按键测试不上传数据。天气和新闻按需联网，来源及开关见语音助手 → 联网与播报。\n\nVosk 语音识别组件  ·  Apache License 2.0\nJNA  ·  Apache License 2.0 / LGPL 2.1\nMili TTS 苏晴、Chibi  ·  Apache License 2.0"));
     }
