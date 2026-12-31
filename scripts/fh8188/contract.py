@@ -9,9 +9,9 @@ from .filesystem import Reader
 from .panel import require
 
 SIZES = {'system': 768 << 20, 'vendor': 256 << 20, 'boot': 16 << 20, 'recovery': 24 << 20}
-SYSTEM_APPS = {'HTV': 'com.htwmedia.htv'}
-if (Path(__file__).resolve().parents[2] / 'prebuilt/Xiaobai.apk').is_file():
-    SYSTEM_APPS['Xiaobai'] = 'com.djtl.todo'
+HTV = 'com.htwmedia.htv'
+XIAOBAI = 'com.djtl.todo'
+XIAOBAI_APK = Path(__file__).resolve().parents[2] / 'prebuilt/Xiaobai.apk'
 OTA_GRANTS = {'android.permission.RECOVERY', 'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM'}
 MARKER = '/etc/e900v22f-ota.prop'
 
@@ -123,8 +123,14 @@ def verify(base, items, work, build):
         require(system.metadata(system.find(engine))[0] == 0o100755, 'question engine cannot execute')
         speaker = system.file('/priv-app/E900V22FSuite/lib/arm/libe900speech.so')
         require(b'Java_com_e900v22f_suite_Mandarin_render' in speaker, 'missing ARM speech renderer')
-        for name in SYSTEM_APPS:
-            require(system.file(f'/app/{name}/{name}.apk')[:4] == b'PK\x03\x04', 'missing system app '+name)
+        apps = [HTV]
+        require(vendor.file('/app/HTV.apk')[:4] == b'PK\x03\x04', 'missing HTV')
+        require(b'vendor_app_file' in system.file('/etc/selinux/plat_sepolicy.cil'), 'missing vendor APK policy')
+        for name in ('SkyLive', 'WhiteFiles'):
+            require(system.find('/app/' + name) is None, 'retired app still installed: ' + name)
+        if XIAOBAI_APK.is_file():
+            require(system.file('/app/Xiaobai/Xiaobai.apk') == XIAOBAI_APK.read_bytes(), 'wrong Xiaobai APK')
+            apps.append(XIAOBAI)
         require(recovery.sha((work/'recovery.img').read_bytes()) == recovery.SOUTH_PARTITION, 'unexpected Recovery')
         voice = verify_voice(system, vendor)
         home = verify_home(system, vendor)
@@ -143,6 +149,6 @@ def verify(base, items, work, build):
                      b'(allow uncrypt app_data_file (file (ioctl read getattr lock map open)))'):
             require(rule in policy, 'missing OTA policy rule: ' + rule.decode())
     return {'default_home': home, 'remote_voice': voice, 'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
-            'system_apps': list(SYSTEM_APPS.values()), 'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
+            'system_apps': apps, 'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
             'misc_mapping_checked': True, 'cache_bytes': 64 << 20, 'recovery_boot_tested': False,
             'readable_ota_identity': MARKER, 'identity_matches_build_prop': True}

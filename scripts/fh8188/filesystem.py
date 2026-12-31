@@ -191,12 +191,18 @@ class Transaction:
         self.commands.extend([f'sif {name} mode 0{mode:o}', f'sif {name} uid {uid}', f'sif {name} gid {gid}',
                               f'ea_set -f "{native(file)}" {name} security.selinux'])
 
+    def new_context(self, name):
+        if self.image.stem == 'vendor' and (name == '/app' or name.startswith('/app/')):
+            return b'u:object_r:vendor_app_file:s0\0'
+        require(self.image.stem == 'system', 'vendor file needs a context template')
+        return b'u:object_r:system_file:s0\0'
+
     def mkdir(self, name):
         self.check(name)
         require(self.reader.find(name) is None and name not in self.metadata, 'existing directory ' + name)
         parent, leaf = name.rsplit('/', 1)
         self.commands.extend([f"cd {parent or '/'}", 'mkdir ' + leaf, 'cd /'])
-        self.attrs(name, 0o40755, 0, 0, b'u:object_r:system_file:s0\0')
+        self.attrs(name, 0o40755, 0, 0, self.new_context(name))
 
     def write(self, name, payload, *, template=None):
         self.check(name)
@@ -209,8 +215,7 @@ class Transaction:
         elif template:
             metadata = self.reader.metadata(self.reader.find(template))
         else:
-            require(self.image.stem == 'system', 'vendor file needs a context template')
-            metadata = (0o100644, 0, 0, b'u:object_r:system_file:s0\0')
+            metadata = (0o100644, 0, 0, self.new_context(name))
         if isinstance(payload, bytes):
             file = self.stage / (str(len(self.metadata)) + '-' + name.rsplit('/', 1)[1])
             file.write_bytes(payload)

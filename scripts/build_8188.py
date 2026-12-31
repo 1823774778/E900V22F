@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from fh8188 import contract, media, panel, recovery, remote
-from fh8188.filesystem import Reader, Transaction
+from fh8188.filesystem import Transaction
 from fh8188.panel import require
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,6 +97,41 @@ def check_apks(suite, halotv, tools, build):
         print(f'{package} {version}, APK signature and ABI checked')
 
 
+def check_tv_apps(tools, htv, *, signed):
+    apps = [(htv, contract.HTV)]
+    if contract.XIAOBAI_APK.is_file():
+        apps.append((contract.XIAOBAI_APK, contract.XIAOBAI))
+    for path, package in apps:
+        if signed or path == contract.XIAOBAI_APK:
+            cert = subprocess.check_output([tools / 'apksigner', 'verify', '--min-sdk-version', '28', '--print-certs', path])
+            if path == htv:
+                require(APK_CERT.encode() in cert and b'Signer #2' not in cert, 'HTV signature mismatch')
+        details = subprocess.check_output([tools / 'aapt', 'dump', 'badging', path])
+        sdk = re.search(rb"sdkVersion:'(\d+)'", details)
+        require(f"package: name='{package}'".encode() in details and sdk and int(sdk[1]) <= 28
+                and b'application-debuggable' not in details and b'launchable-activity:' in details,
+                'expected Android 9 launcher app: ' + package)
+        print(f'{package} {path.stat().st_size} bytes')
+
+    # Android 9 maps HTV libraries in place. Extracting a second copy would
+    # exceed the free space on the stock vendor filesystem.
+    subprocess.run([tools / 'zipalign', '-c', '-p', '4', htv], check=True)
+    manifest = subprocess.check_output([tools / 'aapt', 'dump', 'xmltree', htv, 'AndroidManifest.xml'])
+    require(re.search(rb'android:extractNativeLibs\([^)]*\)=\(type 0x12\)0x0\s', manifest),
+            'HTV must use in-APK native libraries')
+    with zipfile.ZipFile(htv) as apk:
+        require(apk.testzip() is None and 'assets/flutter_assets/assets/licenses/HTV.txt' in apk.namelist(),
+                'damaged HTV APK or missing license')
+        libs = [entry for entry in apk.infolist() if entry.filename.startswith('lib/') and entry.filename.endswith('.so')]
+        required = {'libflutter.so', 'libapp.so', 'libijkffmpeg.so', 'libijkplayer.so', 'libijksdl.so', 'libc++_shared.so'}
+        require(required <= {Path(entry.filename).name for entry in libs}, 'missing Flutter or player libraries')
+        for entry in libs:
+            with apk.open(entry) as stream:
+                header = stream.read(20)
+            require(entry.filename.startswith('lib/armeabi-v7a/') and entry.compress_type == zipfile.ZIP_STORED
+                    and header[:5] == b'\x7fELF\x01' and header[18:20] == b'(\0', 'invalid HTV library: ' + entry.filename)
+
+
 def install(tx, apk, name, package):
     privileged = package == remote.SUITE
     prefix = ('/priv-app/' if privileged else '/app/') + name
@@ -133,8 +168,8 @@ def system(work, suite, halotv, build, recovery_id):
             tx.remove(path)
         install(tx, suite, 'E900V22FSuite', remote.SUITE)
         install(tx, halotv, 'HaloTV', remote.HALOTV)
-        for name, pkg in contract.SYSTEM_APPS.items():
-            install(tx, work.parent/(name+'.apk'), name, pkg)
+        if contract.XIAOBAI_APK.is_file():
+            install(tx, contract.XIAOBAI_APK, 'Xiaobai', contract.XIAOBAI)
         tx.edit('/opt/etc/starthome.xml', remote.start_home)
         tx.edit('/opt/etc/fhkeyfunction.xml', remote.key_policy)
         allow = tx.reader.file('/opt/etc/delayWhiteApps.txt').rstrip() + b'\n'
@@ -159,7 +194,7 @@ def system(work, suite, halotv, build, recovery_id):
                 'ro.e900v22f.settings': remote.SUITE, 'ro.e900v22f.channel': recovery.SOUTH_CHANNEL}))
 
 
-def vendor(work):
+def vendor(work, htv):
     with Transaction(work / 'vendor.raw') as tx:
         for name in remote.STB_PROPS:
             tx.edit('/' + name, lambda data: properties(data, remote.HOME_PROPS))
@@ -191,6 +226,9 @@ def vendor(work):
         require(all(v in hbg for v in (b'VENDOR_ID:0x1d5a', b'PRODUCT_ID:0xc081', b'AUDIOKEY_VALUE:0x0221',
                 b'DYNAMIC_BLE:1', b'DEBUG_LOG:1')), 'unexpected HBG remote')
         tx.write('/etc/remote.txt', hbg.replace(b'DEBUG_LOG:1', b'DEBUG_LOG:0'))
+        if tx.reader.find('/app') is None:
+            tx.mkdir('/app')
+        tx.write('/app/HTV.apk', htv)
 
 
 def main():
@@ -199,6 +237,7 @@ def main():
     parser.add_argument('--base', type=Path, default=Path('work/base/dangbei-8188-s905l3s-l3sb.img'))
     parser.add_argument('--suite', type=Path, default=WORK / SUITE_APK)
     parser.add_argument('--halotv', type=Path, default=Path('work/downloads/HaloTV.apk'))
+    parser.add_argument('--htv', type=Path, default=Path('work/HTV.apk'))
     parser.add_argument('--tools', type=Path, default=Path('work/tools/android/android-14'))
     parser.add_argument('--work', type=Path, default=WORK / 'firmware')
     parser.add_argument('--output', type=Path, default=ROOT / 'dist')
@@ -210,20 +249,7 @@ def main():
     output = args.output
     output.mkdir(exist_ok=True)
     require(args.build >= 28, 'South requires a new build number')
-    if 'Xiaobai' in contract.SYSTEM_APPS:
-        shutil.copyfile(ROOT / 'prebuilt/Xiaobai.apk', work.parent / 'Xiaobai.apk')
-    for name, pkg in contract.SYSTEM_APPS.items():
-        path = work.parent/(name+'.apk')
-        output_cert = subprocess.check_output([args.tools/'apksigner','verify','--min-sdk-version','28','--print-certs',path])
-        if name == 'HTV':
-            require(APK_CERT.encode() in output_cert and b'Signer #2' not in output_cert, 'HTV signature mismatch')
-            with zipfile.ZipFile(path) as apk:
-                for lib in ('libflutter.so', 'libapp.so'):
-                    require('lib/armeabi-v7a/' + lib in apk.namelist(), 'missing ARM32 HTV library: ' + lib)
-                require('assets/flutter_assets/assets/licenses/HTV.txt' in apk.namelist(), 'missing HTV license')
-        details = subprocess.check_output([args.tools/'aapt','dump','badging',path])
-        require(f"package: name='{pkg}'".encode() in details
-                and b'application-debuggable' not in details and b'launchable-activity:' in details, 'app mismatch')
+    check_tv_apps(args.tools, args.htv, signed=True)
     check_apks(args.suite, args.halotv, args.tools, args.build)
     assemble(args, work, output)
 
@@ -237,7 +263,7 @@ def assemble(args, work, output):
     parts[media.RECOVERY] = work / 'recovery.img'
     recovery_id, recovery_sha = recovery.south(parts[media.RECOVERY])
     system(work, args.suite, args.halotv, args.build, recovery_id)
-    vendor(work)
+    vendor(work, args.htv)
     handoff = contract.verify(args.base, items, work, args.build)
     print('Verified remote mic profile, Suite Bluetooth grant, ARM decoder and platform image checks')
     print('::notice::South recovery and system applications verified')
@@ -249,7 +275,7 @@ def assemble(args, work, output):
     panel.verify(original, parts[media.DT].read_bytes())
     report.update(build=args.build, channel=recovery.SOUTH_CHANNEL, recovery_sha256=recovery_sha,
                   base_sha256=media.BASE_SHA256, halotv_sha256=media.sha256(args.halotv), suite_sha256=media.sha256(args.suite),
-                  panel_board=panel.BOARD[:-1].decode(),
+                  htv_sha256=media.sha256(args.htv), panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
                   remote_layouts=remote.VOICE_SCANS, image_checks=handoff, online_ota=False, hardware_tested=False)
     candidate.replace(output / USB)

@@ -14,24 +14,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  htv:
-    if: startsWith(github.ref, 'refs/heads/codex/settings-htv')
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.19.6'
-      - run: bash scripts/build_htv.sh
   preview:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -59,6 +44,15 @@ jobs:
           import json
           print('::notice title=Sources::' + ', '.join(json.load(open('work/voice-sample.json')).keys()))
           PY
+      - uses: subosito/flutter-action@v2
+        if: startsWith(github.ref, 'refs/heads/codex/settings-htv')
+        with:
+          flutter-version: '3.19.6'
+      - name: Build and check ARM32 HTV for the 8188 rehearsal
+        if: startsWith(github.ref, 'refs/heads/codex/settings-htv')
+        run: |
+          bash scripts/build_htv.sh
+          python3 scripts/check_tv_image.py --apps-only
       - name: Boot a landscape Android 9 emulator
         run: |
           set -euo pipefail
@@ -181,6 +175,12 @@ jobs:
           timeout 8 adb emu kill || true
           tail -n 40 work/emulator.log || true
           tail -n 40 work/settings.log || true
+      - name: Rehearse 8188 firmware installation and read-back
+        if: startsWith(github.ref, 'refs/heads/codex/settings-htv')
+        run: |
+          curl --fail --location --retry 5 --retry-all-errors --proto '=https' -o work/base.img \
+            https://github.com/1823774778/E900V22F/releases/download/base-fh8188/E900V22F-fh8188-base.img
+          python3 -u scripts/check_tv_image.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

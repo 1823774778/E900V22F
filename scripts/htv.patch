@@ -1,11 +1,25 @@
 diff --git a/android/app/build.gradle b/android/app/build.gradle
-index 8929c4a..7dc1056 100644
 --- a/android/app/build.gradle
 +++ b/android/app/build.gradle
+@@ -61 +61 @@ android {
+-        minSdkVersion flutter.minSdkVersion
++        minSdkVersion 28
 @@ -67 +67 @@ android {
 -            abiFilters 'arm64-v8a', 'armeabi-v7a'
 +            abiFilters 'armeabi-v7a'
-@@ -93,2 +93,2 @@ android {
+@@ -71,4 +71,7 @@ android {
+-//    packagingOptions {
+-//        exclude 'lib/**/libflutter.so'
+-//        exclude 'lib/**/libapp.so'
+-//    }
++    packagingOptions {
++        jniLibs {
++            // Load directly from the APK. libc++.so is a linker script.
++            useLegacyPackaging = false
++            excludes += ['**/libc++.so']
++        }
++    }
+@@ -93,2 +96,2 @@ android {
 -                logger.warn('未找到有效的 keystore.properties，将使用 debug 签名。')
 -                signingConfig signingConfigs.debug
 +                logger.warn('E900V22F external signing')

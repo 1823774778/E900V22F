@@ -2,7 +2,9 @@ package com.e900v22f.suite;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
@@ -28,6 +30,25 @@ public final class RemoteTest extends Instrumentation {
         long now = SystemClock.uptimeMillis();
         return new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
                 device == null ? -1 : device.getId(), scan, 0, InputDevice.SOURCE_KEYBOARD);
+    }
+
+    private void verifyTvShortcut() {
+        Context context = getTargetContext();
+        SharedPreferences prefs = context.getSharedPreferences("remote", Context.MODE_PRIVATE);
+        String id = RemoteKeys.SHORTCUT + "TV";
+        String previous = prefs.getString(id, null);
+        KeyEvent tv = key(null, KeyEvent.KEYCODE_TV, 0);
+        try {
+            prefs.edit().remove(id).apply();
+            require(RemoteKeys.shortcut(context, tv).equals("com.htwmedia.htv"), "default TV binding");
+            require(!RemoteKeys.voice(context, tv), "voice intercepted TV");
+            prefs.edit().putString(id, "com.e900v22f.live").apply();
+            require(RemoteKeys.shortcut(context, tv).equals("com.htwmedia.htv"), "legacy TV binding");
+            prefs.edit().putString(id, "org.example.tv").apply();
+            require(RemoteKeys.shortcut(context, tv).equals("org.example.tv"), "custom TV binding");
+        } finally {
+            prefs.edit().putString(id, previous).apply();
+        }
     }
 
     private static void tap(Activity activity, int code) {
@@ -195,7 +216,7 @@ public final class RemoteTest extends Instrumentation {
             require(VoiceSettings.proposal("把屏保关掉","8。")==VoiceSettings.SAVER_OFF,"model proposal");
             require(VoiceSettings.proposal("把屏保关掉","7")==null && VoiceSettings.proposal("把屏保关掉","8;reboot")==null
                     && VoiceSettings.proposal("不要关闭屏保","8")==null,"unsafe proposal");
-            require(RemoteKeys.shortcut(getTargetContext(),key(null,KeyEvent.KEYCODE_TV,0)).equals("com.htwmedia.htv"),"TV binding");
+            verifyTvShortcut();
             receiver();
             java.nio.ByteBuffer weights = Mandarin.model(getTargetContext());
             short[] spoken = Mandarin.synthesize(weights, "钦州今天晴，现在二十二度。");
