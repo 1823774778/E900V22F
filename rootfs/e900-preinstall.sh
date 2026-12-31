@@ -33,7 +33,7 @@ until installed android; do
     attempt=$((attempt + 1))
 done
 preload HTV com.htwmedia.htv
-preload Xiaobai com.djtl.todo
+preload Xiaobai com.xiaobaifile.tv
 
 if [ -x /system/bin/opt/etc/factorykillservice.sh ]; then
     sleep 15

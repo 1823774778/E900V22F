@@ -87,7 +87,8 @@ func verifyMetadata(data, sig, certificate []byte) error {
 
 func parseBuild(raw string) (int, error) {
 	v, err := strconv.Atoi(raw)
-	if err != nil || v < 14 || v > 2100000000 || strconv.Itoa(v) != raw {
+	// The unmodified South Recovery shipped only in USB builds 28 and 29.
+	if err != nil || v < 14 || v == 28 || v == 29 || v > 2100000000 || strconv.Itoa(v) != raw {
 		return 0, invalid("invalid build")
 	}
 	return v, nil

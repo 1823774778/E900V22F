@@ -6,17 +6,16 @@
 
 > **实体盒子待验证。** 离线构建和模拟器测试无法证明实际冷启动、面板接线、蓝牙麦克风和断电恢复正常。历史第 4、9 版有黑屏或遥控异常反馈，第 9 版 OTA 会清空数据。请勿混用旧附件。
 
-## 1.13.0 · HTV 与华南 Recovery
+## 1.14.0 · 在线 OTA 与 TV 版小白文件管理器
 
-构建 28 起采用 `fh8188-south-usb`，仅 USB 线刷。使用已核对的华南 20240318 Recovery，输入与 751 全网通附带镜像一致，未获厂商鉴真。分区尾部补零至 24 MiB，保持原签名信任配置。没有加入 751 的擦除参数或升级脚本。该 Recovery 的内核、挂载表和信任密钥与旧版不同，且另外引用 skparam、skbackup，尚无真机引导或卡刷成功记录。不要使用旧通道 OTA，线刷可能清空数据。
+构建 30 起恢复 `fh8188-v1` 专用 Recovery 和签名 OTA。使用构建 25–27 的匹配设备可直接检查在线升级。**构建 28、29 需先备份，再使用新版 USB 镜像线刷迁移一次**，线刷可能清空数据。这两版的 `fh8188-south-usb` 华南 Recovery 使用不同的内核、挂载表和信任密钥，覆盖安装设置 APK 无法更换 Recovery。
 
-- 「系统文件」可打开 E900 设置、HTV 和已安装的小白文件管理器。USB 镜像在首次开机时将 HTV 安装为普通应用，卸载后重启不会重新安装。恢复出厂设置会重置安装记录。
-- 本版未附带小白文件管理器。8188 只支持 32 位 ARM。构建时可将签名完整、兼容 Android 9 和 32 位 ARM、能放入 vendor 剩余空间的 `com.djtl.todo` 放到 `prebuilt/Xiaobai.apk`，同样按普通应用安装。
+- USB 和 OTA 镜像均预置小白文件管理器 TV 版 2.8.0（`com.xiaobaifile.tv`，原始签名）和 HTV。首次开机时分别安装为普通应用，已有安装会保留。可从「系统文件」打开。卸载后重启不会重新安装，恢复出厂设置会重置安装记录。
 - 「遥控与蓝牙 → 按键绑定应用」可更改 TV 键、学习专用键和解除绑定。需启用遥控按键服务，遥控器必须向盒子发送 Android 按键事件。仅控制电视机的红外按键无法由盒子接收。电源、方向、音量和语音等按键保留。
 - TV 键默认启动 [HTV](https://github.com/HTWMedia/HTV/tree/ba60d211274cd56bb43a9f7c8c5710eff5577804)。完整 USB 镜像使用项目签名的定制版，单装设置 APK 需另装播放器。首次启动默认只加载 [best-fan 全量订阅](https://github.com/best-fan/iptv-sources)，依次尝试 gh.bravetimes.cn、gh-proxy.com 和 GitHub 直连，失败时沿用缓存。代理仅加载频道列表。可在 HTV 设置中更换或清空自定义源。
 - 语音可说“打开电视直播”“关闭按键音”“开启屏保”“使用二十四小时制”“打开自动校时”。本地模型对扩展说法仅能提出固定选项，默认取消，需选中确认才能写入。模型无法自行调用系统命令。短句控制静音等待约 440 毫秒，听写保持 1.5 秒。
 
-## 历史版本 25–27 实验性在线 OTA 与诊断
+## 实验性在线 OTA 与诊断
 
 1. 使用套件 1.9.0 或更高版本。到「设置 → 关于设备 → 系统更新 → Recovery 诊断」查看实际固件构建和安装条件。覆盖安装设置 APK 不会更换 Recovery，也不会给构建 20–24 补齐系统权限。如果缺权限，需备份后先用新版 USB 镜像迁移一次。非本项目固件禁止混刷。
 2. 选「检查更新」。默认经 gh-proxy.com 加速，失败后直连 GitHub，也可关闭加速。只请求项目发布文件，不上传日志或录音。固件已是最新时不会出现安装按钮。HaloTV 自带更新只更新桌面。
@@ -142,10 +141,10 @@ Android 9 的 [RecoverySystem](https://android.googlesource.com/platform/framewo
 
 ## 源码与构建
 
-`main` 的推送及手动运行 [GitHub Actions](.github/workflows/build.yml) 会执行测试、校验官方桌面、构建并签名设置应用、组装并回读 USB 镜像。正式版只接受上表的七个附件。构建 28 起不生成 OTA 预发布或更新清单。发布前复核附件与当前提交，完成后将完整版本设为 Latest。构建号为工作流运行编号加 3，14 和 15 留给本地验证。
+`main` 的推送及手动运行 [GitHub Actions](.github/workflows/build.yml) 会执行测试、校验应用签名、组装并回读 USB 镜像。正式版保留上表的七个附件。独立的 `ota-build-N` 预发布包含整包、清单、清单签名和校验值。发布流程会核对两组附件与当前提交，先发布 OTA，再将对应正式版设为 Latest。构建号为工作流运行编号加 3，14 和 15 留给本地验证。
 
 - 固件输入固定为 [8188 基线](https://github.com/1823774778/E900V22F/releases/tag/base-fh8188)，SHA-256 为 `83b5fbcb2cd1a3899912e0e8ee0f2f70bd4d7aed73bc36bdc1d235070008466d`。此为第三方底包，散列值只能核对文件一致性，未进行完整安全审计。
-- 历史 `fh8188-v1` 的专用 Recovery 镜像 SHA-256 为 `84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e`。更换 Recovery、密钥或分区布局需重新评估通道兼容性。参见[签名说明](signing/README.md)。
+- `fh8188-v1` 的专用 Recovery 镜像 SHA-256 为 `84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e`。更换 Recovery、密钥或分区布局需重新评估通道兼容性。参见[签名说明](signing/README.md)。
 - `scripts/fetch_halotv.sh` 固定获取 [Null9797 的 HaloTV](https://github.com/Null9797/halo-tv) 5.4 Standard 443 原包及许可材料，核对 SHA-256 和官方证书。原包不修改、不重签，作为普通系统应用安装，不授予特权白名单。仅供个人、家庭非商业使用，遵循[上游许可](https://github.com/Null9797/halo-tv/blob/v5.4-halo/LICENSE-HaloTV.md)。本项目由社区独立维护。
 - 语音模型来自 [Alpha Cephei](https://alphacephei.com/vosk/models)，许可见 [VOICE-NOTICE.txt](app/src/main/assets/licenses/VOICE-NOTICE.txt)。中文模型为 small-cn-0.22。英文模型从 small-en-us-0.15 派生，保留拼读所需词表。用 `python scripts/build_spell_model.py vosk-model-small-en-us-0.15.zip` 可从固定哈希的原始压缩包重建。
 - 开发环境使用 GitHub Actions、JDK 17、Android SDK 34、Python 3.12、OpenSSL 和 e2fsprogs。所有测试与打包在 GitHub 上完成。单独的 [Android 9 设置预览](.github/workflows/settings-preview.yml) 在模拟器执行遥控器操作并保留截图，不使用发布签名或发布固件。发布流程还会构建静态 ARM 升级程序，模拟碎片化存储升级，并用客户端代码从公开地址下载和验证整包。

@@ -19,6 +19,10 @@ final class UpdateTransferTest {
     }
     public static void main(String[] args) throws Exception {
         check(UpdateManifest.matches("fh8188-v1", OtaPreflight.FINGERPRINT, "p291_iptv", 28, 14));
+        for (int number : new int[]{27, 28, 29, 30, 31}) {
+            check(UpdateManifest.matches("fh8188-v1", OtaPreflight.FINGERPRINT, "p291_iptv", 28, number)
+                    == (number != 28 && number != 29));
+        }
         check(!UpdateManifest.matches("fh8188", OtaPreflight.FINGERPRINT, "p291_iptv", 28, 14));
         check(!UpdateManifest.matches("fh8188-v1", OtaPreflight.FINGERPRINT, "other", 28, 14));
         check(!UpdateManifest.matches("fh8188-v1", OtaPreflight.FINGERPRINT, "p291_iptv", 29, 14));
@@ -70,7 +74,8 @@ final class UpdateTransferTest {
                 File dest = new File(args[2]);
                 online.download(found, dest, (n, total) -> {}, (n, total) -> {});
                 online.verify(dest, found);
-                check(OtaPreflight.inspect(dest, found.build - 1, found.build, true) == found.build);
+                long source = found.build == 30 ? 27 : found.build - 1;
+                check(OtaPreflight.inspect(dest, source, found.build, true) == found.build);
                 System.out.println("Verified public download via the app transfer code");
             }
         }

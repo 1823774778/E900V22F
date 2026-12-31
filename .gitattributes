@@ -10,6 +10,7 @@ native/mandarin/** text eol=lf
 *.pem text eol=lf
 *.keys text eol=lf
 *.der binary
+prebuilt/*.apk binary
 *.in text eol=lf
 *.md text eol=lf
 *.gradle text eol=lf

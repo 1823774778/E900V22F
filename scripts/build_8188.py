@@ -22,6 +22,7 @@ SUITE_VERSION = re.search(r"versionName '([0-9.]+)'", GRADLE)[1]
 DEFAULT_BUILD = int(re.search(r"versionCode\s*=.*\?:\s*'(\d+)'", GRADLE)[1])
 SUITE_APK = f'E900V22FSuite-{SUITE_VERSION}-signed.apk'
 APK_CERT = '590f48560b220da12bc0ae0be0c4ea029e5fc524375239be329bf41745832153'
+XIAOBAI_CERT = '6e4cead8b3b709913b83a18563cfb9437903626a3acae4ffd092005a09610c0d'
 REMOVED = ['/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServiced.apk',
            '/app/SystemXiri_release-2.0.4', '/app/SettingBridge',
            '/app/SoftDetector_V6.1.0_20220905_37284_x087_encrypt.apk']
@@ -98,14 +99,12 @@ def check_apks(suite, halotv, tools, build):
 
 
 def check_tv_apps(tools, htv, *, signed):
-    apps = [(htv, contract.HTV)]
-    if contract.XIAOBAI_APK.is_file():
-        apps.append((contract.XIAOBAI_APK, contract.XIAOBAI))
-    for path, package in apps:
+    require(media.sha256(contract.XIAOBAI_APK) == contract.XIAOBAI_SHA256, 'unexpected Xiaobai TV input')
+    for package, path in contract.preloads(htv).values():
         if signed or path == contract.XIAOBAI_APK:
             cert = subprocess.check_output([tools / 'apksigner', 'verify', '--min-sdk-version', '28', '--print-certs', path])
-            if path == htv:
-                require(APK_CERT.encode() in cert and b'Signer #2' not in cert, 'HTV signature mismatch')
+            signer = APK_CERT if path == htv else XIAOBAI_CERT
+            require(signer.encode() in cert and b'Signer #2' not in cert, 'signature mismatch: ' + package)
         details = subprocess.check_output([tools / 'aapt', 'dump', 'badging', path])
         sdk = re.search(rb"sdkVersion:'(\d+)'", details)
         require(f"package: name='{package}'".encode() in details and sdk and int(sdk[1]) <= 28
@@ -192,9 +191,9 @@ def system(work, suite, halotv, build, recovery_id):
         require(tx.reader.find('/bin/uncrypt') is not None and b'service setup-bcb ' in tx.reader.file('/etc/init/uncrypt.rc'),
                 'missing RecoverySystem service')
         tx.edit('/build.prop', lambda data: properties(data, {**remote.HOME_PROPS, 'ro.e900v22f.build': str(build),
-                'ro.expect.recovery_id': recovery_id, 'ro.e900v22f.recovery': recovery.SOUTH_PARTITION,
+                'ro.expect.recovery_id': recovery_id, 'ro.e900v22f.recovery': recovery.RELEASE_SHA256,
                 'ro.e900v22f.suite': SUITE_VERSION, 'ro.e900v22f.desktop': 'halotv',
-                'ro.e900v22f.settings': remote.SUITE, 'ro.e900v22f.channel': recovery.SOUTH_CHANNEL}))
+                'ro.e900v22f.settings': remote.SUITE, 'ro.e900v22f.channel': recovery.CHANNEL}))
 
 
 def vendor(work, htv):
@@ -251,36 +250,37 @@ def main():
     work.mkdir(exist_ok=True, parents=True)
     output = args.output
     output.mkdir(exist_ok=True)
-    require(args.build >= 28, 'South requires a new build number')
     check_tv_apps(args.tools, args.htv, signed=True)
     check_apks(args.suite, args.halotv, args.tools, args.build)
     assemble(args, work, output)
 
 
 def assemble(args, work, output):
+    require(args.build >= 30, 'expected a new OTA-enabled build number')
     header, items, original = media.extract(args.base, work)
     require(items[media.RECOVERY].size == recovery.SIZE, 'bad recovery partition size')
     parts = {media.DT: work / 'dt.img', media.SYSTEM: work / 'system.sparse', media.VENDOR: work / 'vendor.sparse'}
     parts[media.DT].write_bytes(panel.patch(original))
     print('AZ201 2G LED wiring updated, all other boards byte-identical')
     parts[media.RECOVERY] = work / 'recovery.img'
-    recovery_id, recovery_sha = recovery.south(parts[media.RECOVERY])
+    recovery_id, recovery_sha = recovery.build(args.base, items, parts[media.RECOVERY])
     system(work, args.suite, args.halotv, args.build, recovery_id)
     vendor(work, args.htv)
     handoff = contract.verify(args.base, items, work, args.build, args.htv)
     print('Verified remote mic profile, Suite Bluetooth grant, ARM decoder and platform image checks')
-    print('::notice::South recovery and system applications verified')
+    print('::notice::Verified fh8188-v1 Recovery and user preloads:', handoff['user_apps'])
     for i in (media.SYSTEM, media.VENDOR):
         media.encode(work / (items[i].sub + '.raw'), parts[i])
     candidate = work / (USB + '.building')
     media.pack(args.base, candidate, header, items, parts)
     report = media.verify(args.base, candidate, items, parts, work)
     panel.verify(original, parts[media.DT].read_bytes())
-    report.update(build=args.build, channel=recovery.SOUTH_CHANNEL, recovery_sha256=recovery_sha,
+    report.update(build=args.build, channel=recovery.CHANNEL, recovery_sha256=recovery_sha,
                   base_sha256=media.BASE_SHA256, halotv_sha256=media.sha256(args.halotv), suite_sha256=media.sha256(args.suite),
-                  htv_sha256=media.sha256(args.htv), panel_board=panel.BOARD[:-1].decode(),
+                  htv_sha256=media.sha256(args.htv), xiaobai_sha256=media.sha256(contract.XIAOBAI_APK),
+                  panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
-                  remote_layouts=remote.VOICE_SCANS, image_checks=handoff, online_ota=False, hardware_tested=False)
+                  remote_layouts=remote.VOICE_SCANS, image_checks=handoff, online_ota=True, hardware_tested=False)
     candidate.replace(output / USB)
     for src, dest in [(args.suite, 'E900V22FSuite.apk'), (args.halotv, 'HaloTV.apk')]:
         if src.resolve() != (output / dest).resolve():

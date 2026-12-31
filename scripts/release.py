@@ -34,7 +34,7 @@ def changelog():
 def verify(dist, number, commit):
     require(25 <= number <= 2100000000 and re.fullmatch('[a-f0-9]{40}', commit), 'invalid build or commit')
     report = json.loads((dist/'boot-contract.json').read_text(encoding='utf8'))
-    south = number >= 28
+    south = number in recovery.SOUTH_BUILDS
     expected = dict(build=number, channel=recovery.SOUTH_CHANNEL if south else recovery.CHANNEL, base_sha256=media.BASE_SHA256,
                     recovery_sha256=recovery.SOUTH_PARTITION if south else recovery.RELEASE_SHA256, sha256=media.sha256(dist/USB),
                     suite_sha256=media.sha256(dist/'E900V22FSuite.apk'), halotv_sha256=media.sha256(dist/'HaloTV.apk'))
@@ -42,6 +42,10 @@ def verify(dist, number, commit):
     require(all(report.get(k) == v for k, v in expected.items()), 'mismatched USB, apps or report')
     require(report.get('online_ota') is (not south), 'missing OTA eligibility flag')
     checks = report.get('image_checks', {})
+    if number >= 30:
+        require(checks.get('user_apps') == [contract.HTV, contract.XIAOBAI]
+                and report.get('xiaobai_sha256') == contract.XIAOBAI_SHA256
+                and re.fullmatch('[a-f0-9]{64}', report.get('htv_sha256', '')), 'missing TV user applications')
     require(checks.get('default_home') == remote.HALOTV + '/' + remote.HALO_ACTIVITY, 'unexpected default home')
     voice = checks.get('remote_voice', {})
     require(voice.get('mic_idc') == remote.CMCC_IDC and voice.get('bluetooth_privileged') == remote.SUITE
@@ -51,12 +55,15 @@ def verify(dist, number, commit):
 
 
 def index(directory, number, commit, version, notes):
+    require(number not in recovery.SOUTH_BUILDS, 'cannot publish OTA for USB-only Recovery')
     ota = directory / OTA
     size = ota.stat().st_size
     require(0 < size <= ota_policy.LIMIT, 'incorrect OTA size')
     with zipfile.ZipFile(ota) as z:
         ota_policy.check_entries(z)
-        require(f'suite-build={number}'.encode() in z.read(ota_policy.METADATA).splitlines(), 'wrong OTA release')
+        metadata = z.read(ota_policy.METADATA).splitlines()
+        require(f'suite-build={number}'.encode() in metadata and f'suite-channel={recovery.CHANNEL}'.encode() in metadata
+                and f'suite-recovery-sha256={recovery.RELEASE_SHA256}'.encode() in metadata, 'wrong OTA release')
     target = dict(channel=recovery.CHANNEL, device='p291_iptv', sdk=28, fingerprint=recovery.FINGERPRINT,
                   bootSha256=recovery.BOOT_SHA256, recoverySha256=recovery.RELEASE_SHA256,
                   mode='full-keep-data', file=OTA, size=size, sha256=media.sha256(ota), notes=notes)
@@ -94,7 +101,10 @@ def publish(dist, number, commit, notes_path, halotv):
     sums = dist/'SHA256SUMS.txt'
     require({p.name for p in dist.iterdir() if p != sums} == ASSETS, 'unexpected release files')
     sums.write_bytes(''.join(f'{media.sha256(dist/name)}  {name}\n' for name in sorted(ASSETS)).encode('ascii'))
-    mode = '华南 Recovery 版仅限 USB 线刷，旧版 OTA 与此版不兼容。系统镜像已回读，未验证实机启动和卡刷。' if number >= 28 else '实验性在线 OTA'
+    if number in recovery.SOUTH_BUILDS:
+        mode = '华南 Recovery 版仅限 USB 线刷，旧版 OTA 与此版不兼容。系统镜像已回读，未验证实机启动和卡刷。'
+    else:
+        mode = '实验性在线 OTA · 在「设置 → 关于设备 → 系统更新」检查更新。仅限匹配的 fh8188-v1 固件。'
     intro = f'''# E900V22F 8188 · 套件 {version} · 构建 {number}
 
 **{mode}**
@@ -126,5 +136,5 @@ if __name__ == '__main__':
     parser.add_argument('--ota', type=Path)
     args = parser.parse_args()
     publish(args.dist, args.build, args.commit, args.notes, args.halotv)
-    if args.build < 28:
+    if args.build not in recovery.SOUTH_BUILDS:
         sign_feed(args.ota, args.build, args.commit, args.key)

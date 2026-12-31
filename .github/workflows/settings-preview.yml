@@ -172,24 +172,7 @@ jobs:
       - name: Verify HaloTV HOME, settings navigation and wallpaper on Android 9
         run: python3 scripts/halo-preview.py
       - name: Check first-boot install and persistent uninstall on Android 9
-        run: |
-          set -euo pipefail
-          stage=/data/local/tmp/e900-preload
-          pkg=com.e900v22f.suite.test
-          adb uninstall "$pkg"
-          adb shell mkdir "$stage"
-          sed -e "s|^payload=.*|payload=$stage|" -e "s|^state=.*|state=$stage|" \
-              -e "s/com.htwmedia.htv/$pkg/" rootfs/e900-preinstall.sh > work/preinstall.sh
-          adb push work/preinstall.sh "$stage/"
-          adb push app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$stage/HTV.apk"
-          adb shell sh "$stage/preinstall.sh"
-          adb shell pm path "$pkg" | grep -F 'package:/data/app/'
-          adb shell pm list packages -3 | grep -Fx "package:$pkg"
-          adb shell test -f "$stage/e900-installed-$pkg"
-          adb uninstall "$pkg"
-          adb shell sh "$stage/preinstall.sh"
-          adb shell pm list packages -3 > work/after-uninstall.txt
-          if grep -Fx "package:$pkg" work/after-uninstall.txt; then exit 1; fi
+        run: bash scripts/preload-preview.sh
       - name: Collect the screen captures and diagnostics
         if: always()
         run: |
@@ -203,6 +186,7 @@ jobs:
           curl --fail --location --retry 5 --retry-all-errors --proto '=https' -o work/base.img \
             https://github.com/1823774778/E900V22F/releases/download/base-fh8188/E900V22F-fh8188-base.img
           python3 -u scripts/check_tv_image.py
+          python3 -u scripts/audit_recovery.py --source-27
       - uses: actions/upload-artifact@v4
         if: always()
         with:

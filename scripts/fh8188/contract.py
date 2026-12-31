@@ -11,8 +11,9 @@ from .panel import require
 
 SIZES = {'system': 768 << 20, 'vendor': 256 << 20, 'boot': 16 << 20, 'recovery': 24 << 20}
 HTV = 'com.htwmedia.htv'
-XIAOBAI = 'com.djtl.todo'
+XIAOBAI = 'com.xiaobaifile.tv'
 XIAOBAI_APK = Path(__file__).resolve().parents[2] / 'prebuilt/Xiaobai.apk'
+XIAOBAI_SHA256 = '443e088719041cc8938d05338f9f96fc06740444499e3c5abe449981022edf37'
 INSTALLER = '/bin/opt/etc/preinstall.sh'
 PRELOAD = '/etc/e900-preload'
 OTA_GRANTS = {'android.permission.RECOVERY', 'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM'}
@@ -21,7 +22,7 @@ MARKER = '/etc/e900v22f-ota.prop'
 
 def ota_marker(build):
     require(type(build) is int and 14 <= build <= 2100000000, 'invalid firmware build')
-    channel, digest = (recovery.SOUTH_CHANNEL, recovery.SOUTH_PARTITION) if build >= 28 else (recovery.CHANNEL, recovery.RELEASE_SHA256)
+    channel, digest = (recovery.SOUTH_CHANNEL, recovery.SOUTH_PARTITION) if build in recovery.SOUTH_BUILDS else (recovery.CHANNEL, recovery.RELEASE_SHA256)
     return (f'ro.e900v22f.build={build}\nro.e900v22f.channel={channel}\n'
             f'ro.e900v22f.recovery={digest}\n').encode('ascii')
 
@@ -91,10 +92,7 @@ def mount_table(raw):
 
 
 def preloads(htv):
-    apps = {'HTV': (HTV, htv)}
-    if XIAOBAI_APK.is_file():
-        apps['Xiaobai'] = (XIAOBAI, XIAOBAI_APK)
-    return apps
+    return {'HTV': (HTV, htv), 'Xiaobai': (XIAOBAI, XIAOBAI_APK)}
 
 
 def verify_preloads(system, vendor, htv, boot_files):
@@ -138,7 +136,12 @@ def verify(base, items, work, build, htv):
     boot_files = recovery.cpio(gzip.decompress(initramfs))
     init = boot_files['init.rc'][1]
     require(b'mkdir /cache/recovery 0770 system cache' in init, 'missing Recovery staging directory')
-    ramdisk = recovery.cpio(gzip.decompress(recovery.parts((work / 'recovery.img').read_bytes())[1]))
+    image = (work / 'recovery.img').read_bytes()
+    require(recovery.sha(image) == recovery.RELEASE_SHA256, 'unexpected OTA Recovery')
+    ramdisk = recovery.cpio(gzip.decompress(recovery.parts(image)[1]))
+    require(recovery.sha(ramdisk['res/keys'][1]) == recovery.KEY_SHA256 and
+            b'ro.e900v22f.recovery=' + recovery.CHANNEL.encode() in ramdisk['prop.default'][1].splitlines(),
+            'wrong OTA verification key or Recovery channel')
     table = mount_table(ramdisk['etc/recovery.fstab'][1])
     for name in ('system', 'vendor', 'data', 'cache'):
         require(name in ramdisk and ('/dev/block/' + name, '/' + name, 'ext4') in table,
@@ -160,7 +163,6 @@ def verify(base, items, work, build, htv):
         speaker = system.file('/priv-app/E900V22FSuite/lib/arm/libe900speech.so')
         require(b'Java_com_e900v22f_suite_Mandarin_render' in speaker, 'missing ARM speech renderer')
         apps = verify_preloads(system, vendor, htv, boot_files)
-        require(recovery.sha((work/'recovery.img').read_bytes()) == recovery.SOUTH_PARTITION, 'unexpected Recovery')
         voice = verify_voice(system, vendor)
         home = verify_home(system, vendor)
         verify_identity(system, build)

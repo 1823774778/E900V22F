@@ -68,6 +68,22 @@ class UsbReleaseTest(unittest.TestCase):
                 (self.dist/'boot-contract.json').write_text(json.dumps(self.report))
                 release.verify(self.dist,28,self.commit)
 
+    def test_resume_ota_with_both_user_apps(self):
+        self.report.update(build=30, htv_sha256='a' * 64, xiaobai_sha256=contract.XIAOBAI_SHA256)
+        self.report['image_checks']['user_apps'] = ['com.htwmedia.htv', 'com.xiaobaifile.tv']
+        report = self.dist / 'boot-contract.json'
+        report.write_text(json.dumps(self.report))
+        release.publish(self.dist, 30, self.commit, self.notes, self.root)
+        self.assertIn('实验性在线 OTA', self.notes.read_text(encoding='utf8'))
+        self.assertEqual({p.name for p in self.dist.iterdir()}, release.ASSETS | {'SHA256SUMS.txt'})
+        self.assertIn(recovery.CHANNEL.encode(), contract.ota_marker(30))
+        self.assertIn(recovery.SOUTH_CHANNEL.encode(), contract.ota_marker(29))
+        for fields in ({'online_ota': False}, {'channel': recovery.SOUTH_CHANNEL},
+                       {'recovery_sha256': recovery.SOUTH_PARTITION}, {'xiaobai_sha256': '0' * 64}):
+            with patch.dict(self.report, fields), self.assertRaises(ValueError):
+                report.write_text(json.dumps(self.report))
+                release.verify(self.dist, 30, self.commit)
+
     def test_block_old_feed_or_installation_package_in_staging(self):
         for filename in ('latest.json', 'latest.json.sig', 'E900V22F-Suite-OTA.zip'):
             with self.subTest(name=filename):

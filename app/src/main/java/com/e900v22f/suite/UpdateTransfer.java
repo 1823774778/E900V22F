@@ -162,8 +162,11 @@ final class UpdateTransfer {
         byte[] raw = manifestFile("latest/download/boot-contract.json", UpdateManifest.MAX_MANIFEST, viaProxy);
         org.json.JSONObject report = new org.json.JSONObject(new String(raw, java.nio.charset.StandardCharsets.UTF_8));
         long number = OtaPreflight.decimal(report.get("build").toString(), "构建号");
-        if (number >= 28 && "fh8188-south-usb".equals(report.optString("channel"))
-                && Boolean.FALSE.equals(report.get("online_ota"))) return new Listing(number,null);
+        if (FirmwareIdentity.southUsb(number)) {
+            require("fh8188-south-usb".equals(report.optString("channel"))
+                    && Boolean.FALSE.equals(report.get("online_ota")), "华南构建仅支持 USB 线刷");
+            return new Listing(number, null);
+        }
         require(OtaPreflight.CHANNEL.equals(report.getString("channel"))
                 && OtaPreflight.RECOVERY.equals(report.getString("recovery_sha256")), "固件通道不匹配");
         Object enabled = report.get("online_ota");

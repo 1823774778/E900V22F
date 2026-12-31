@@ -45,6 +45,14 @@ func sourceProps(build int) []byte {
 }
 
 func TestForwardOnly(t *testing.T) {
+	for _, n := range []int{28, 29} {
+		if eligible(sourceProps(n), 30) == nil {
+			t.Fatal("accepted USB-only source", n)
+		}
+	}
+	if eligible(sourceProps(27), 30) != nil || eligible(sourceProps(30), 31) != nil {
+		t.Fatal("rejected compatible OTA upgrade")
+	}
 	base := sourceProps(14)
 	if err := eligible(base, 15); err != nil {
 		t.Fatal(err)
@@ -225,7 +233,11 @@ func TestSignedRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := sourceProps(pkg.build - 1)
+	previous := pkg.build - 1
+	if pkg.build == 30 {
+		previous = 27
+	}
+	source := sourceProps(previous)
 	if path := os.Getenv("E900_TEST_SOURCE_PROPS"); path != "" {
 		source, err = os.ReadFile(path)
 		if err != nil {

@@ -26,10 +26,15 @@ final class OtaPreflightTest {
             throw new AssertionError("wrong URL or build");
         UpdateTransfer transfer = new UpdateTransfer();
         transfer.verify(file, target);
-        if (OtaPreflight.inspect(file, build-1, build, true) != build) throw new AssertionError("target build");
+        long source = build >= 30 ? 27 : build - 1;
+        if (OtaPreflight.inspect(file, source, build, true) != build) throw new AssertionError("target build");
+        if (build >= 30) {
+            reject(() -> OtaPreflight.inspect(file, 28, build, false));
+            reject(() -> OtaPreflight.inspect(file, 29, build, false));
+        }
         reject(() -> OtaPreflight.inspect(file, build, build, false));
         reject(() -> OtaPreflight.inspect(file, build+1, 0, false));
-        reject(() -> OtaPreflight.inspect(file, build-1, build+1, false));
+        reject(() -> OtaPreflight.inspect(file, source, build+1, false));
         reject(() -> OtaPreflight.inspect(file, 0, build, false));
         reject(() -> UpdateManifest.verify(doc, signature, key, "unknown"));
         doc[0] ^= 1;
@@ -51,7 +56,7 @@ final class OtaPreflightTest {
                 copy.seek(pos + find.length - 2);
                 copy.writeByte(find[find.length - 2] == '8' ? '9' : '8');
             }
-            reject(() -> OtaPreflight.inspect(bad.toFile(), build-1, 0, false));
+            reject(() -> OtaPreflight.inspect(bad.toFile(), source, 0, false));
             reject(() -> transfer.verify(bad.toFile(), target));
         } finally { Files.deleteIfExists(bad); }
         System.out.println("Verified Android feed, package, payloads, forward upgrade and tamper rejection for #" + build);

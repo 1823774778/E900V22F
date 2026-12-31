@@ -112,7 +112,7 @@ class FirmwareTest(unittest.TestCase):
         for line in [b'ota-type=BLOCK', b'pre-device=p291_iptv', b'suite-build=15', b'suite-mode=full-keep-data',
                      b'suite-recovery-sha256='+recovery.RELEASE_SHA256.encode(), b'suite-channel=fh8188-v1']:
             self.assertIn(line, spec.splitlines())
-        for invalid in [None, True, 1, '15', 2100000001]:
+        for invalid in [None, True, 1, '15', 28, 29, 2100000001]:
             with self.assertRaises(ValueError):
                 policy.metadata(invalid, hashes)
         self.assertEqual(set(policy.SIZES), {'system', 'vendor'})

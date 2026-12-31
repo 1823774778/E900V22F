@@ -1,11 +1,13 @@
 """Check historical USB and OTA artifacts without mounting or executing their contents."""
+import argparse
 import gzip
 import hashlib
 from pathlib import Path
 import subprocess
+import tempfile
 import zipfile
 
-from fh8188 import media, panel, recovery
+from fh8188 import contract, media, panel, recovery
 from fh8188.filesystem import Reader
 from fh8188.panel import require
 import ota_policy as policy
@@ -19,8 +21,8 @@ USB = {
 }
 
 
-def fetch(number, name, digest):
-    dest = WORK / f'{number}.{name.rsplit(".", 1)[1]}'
+def fetch(number, name, digest, directory=WORK):
+    dest = directory / f'{number}.{name.rsplit(".", 1)[1]}'
     url = f'https://github.com/1823774778/E900V22F/releases/download/suite-build-{number}/E900V22F-Suite-{name}'
     subprocess.run(['curl', '-fsSL', '--retry', '4', '--proto', '=https', '--proto-redir', '=https',
                     '-o', dest, url], check=True)
@@ -43,6 +45,25 @@ def inspect_rec(image, dt):
                                if k.startswith('/partitions/') and 'size' in v})
     for marker in [b'update_package', b'/res/keys', policy.BINARY.encode(), b'/tmp/update-binary']:
         require(marker in binary, 'missing recovery interface: ' + marker.decode())
+
+
+def source_27():
+    """Use the real pre-South firmware as the source for the signed OTA rehearsal."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=WORK) as tmp:
+        image = fetch(27, 'USB.img', '538d431af94e605e365ef7afb4ab8bcbcf1b7b9bec5693df875dec77f72e462c', Path(tmp))
+        _, items = media.inspect(image)
+        raw = Path(tmp) / 'system.raw'
+        with image.open('rb') as src, raw.open('wb') as out:
+            require(items[8].digest(src) == recovery.BOOT_SHA256, 'unexpected build 27 boot image')
+            inspect_rec(items[media.RECOVERY].bytes(src), items[media.DT].bytes(src))
+            system = items[media.SYSTEM]
+            src.seek(system.offset)
+            media.unpack_sparse(src, system.size, out.write)
+        with Reader(raw) as fs:
+            contract.verify_identity(fs, 27)
+            (WORK / 'build27.prop').write_bytes(fs.file('/build.prop'))
+        print('Verified build 27 boot, Recovery, channel and installed OTA trust store')
 
 
 def audit():
@@ -89,4 +110,9 @@ def audit():
 
 
 if __name__ == '__main__':
-    audit()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source-27', action='store_true')
+    if parser.parse_args().source_27:
+        source_27()
+    else:
+        audit()

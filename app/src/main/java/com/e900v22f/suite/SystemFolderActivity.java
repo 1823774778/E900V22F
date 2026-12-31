@@ -17,7 +17,7 @@ public final class SystemFolderActivity extends Activity {
         TextView title=new TextView(this);
         title.setText("系统文件");title.setTextSize(27);title.setTextColor(0xffa7e9fb);title.setGravity(Gravity.CENTER);
         root.addView(title,d*6,d*2);
-        for(String pkg:new String[]{getPackageName(),"com.djtl.todo", RemoteKeys.LIVE}){
+        for(String pkg:new String[]{getPackageName(),"com.xiaobaifile.tv", RemoteKeys.LIVE}){
             Intent i=pkg.equals(getPackageName())?new Intent(this,SettingsActivity.class):getPackageManager().getLaunchIntentForPackage(pkg);
             if(i==null)continue;
             Button button=new Button(this);button.setTextSize(19);

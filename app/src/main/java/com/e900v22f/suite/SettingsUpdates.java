@@ -17,6 +17,7 @@ import java.util.zip.ZipFile;
 
 /** Only a foreground confirmation can hand a verified package to Android Recovery. */
 final class SettingsUpdates {
+    private static final String SOUTH_MIGRATION = "华南 Recovery · 需先用新版 USB 镜像线刷迁移";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final SettingsActivity host;
     private UpdateTransfer job;
@@ -76,7 +77,7 @@ final class SettingsUpdates {
         });
         host.toggle("下载加速", proxy ? "gh-proxy.com · 失败后直连 GitHub" : "GitHub 直连", proxy,
                 () -> { proxy = !proxy; host.refresh(); });
-        host.row("系统安装", firmware >= 28 ? "华南 Recovery · 仅 USB · 单槽无自动回滚" : "实验性 OTA · 单槽无自动回滚", null);
+        host.row("系统安装", FirmwareIdentity.southUsb(firmware) ? SOUTH_MIGRATION : "实验性 OTA · 单槽无自动回滚", null);
         host.row("清理下载", "仅删除本应用的 OTA 缓存", () ->
                 host.confirm("清理下载", "删除已下载的 OTA 文件和断点？", "删除", this::clear));
     }
@@ -164,7 +165,7 @@ final class SettingsUpdates {
     }
 
     private boolean compatible(long build) {
-        return build < 28 && SystemRoutes.system(host.getApplicationInfo()) && certificate()
+        return SystemRoutes.system(host.getApplicationInfo()) && certificate()
                 && UpdateManifest.matches(OtaPreflight.CHANNEL, Build.FINGERPRINT, Build.DEVICE, Build.VERSION.SDK_INT, build);
     }
 
@@ -179,7 +180,8 @@ final class SettingsUpdates {
             return () -> {
                 firmware = build;
                 offer = allowed && problem == null ? latest.signed : null;
-                status = "公开构建 " + latest.build + " · " + (latest.signed == null ? "仅 USB 与应用"
+                status = "公开构建 " + latest.build + " · " + (FirmwareIdentity.southUsb(build) ? SOUTH_MIGRATION
+                        : latest.signed == null ? "仅 USB 与应用"
                         : latest.build <= build ? "无需升级" : problem != null ? problem : allowed ? "签名已验证" : "本机条件不符");
             };
         });
@@ -215,7 +217,9 @@ final class SettingsUpdates {
     }
 
     private String readiness() {
-        if (identity() >= 28) return "华南 Recovery 仅支持 USB 版，禁止旧通道 OTA";
+        long build = identity();
+        if (FirmwareIdentity.southUsb(build)) return SOUTH_MIGRATION;
+        if (!compatible(build)) return "固件、机型或更新证书不匹配";
         for (String name : new String[]{"RECOVERY", "REBOOT", "ACCESS_CACHE_FILESYSTEM"}) {
             if (host.checkSelfPermission("android.permission." + name) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                 return "缺少系统升级权限，请先线刷新版固件";

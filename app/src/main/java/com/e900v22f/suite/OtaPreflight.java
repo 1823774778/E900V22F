@@ -94,6 +94,7 @@ final class OtaPreflight {
 
     static long inspect(File file, long current, long target, boolean expand) throws Exception {
         require(current >= MIN_BUILD && current <= MAX_BUILD, "无法确认本机构建号");
+        require(!FirmwareIdentity.southUsb(current), "华南 Recovery 需先线刷迁移");
         require(file.isFile() && file.length() > 0 && file.length() <= MAX_PACKAGE, "升级包大小无效");
         try (ZipFile z = new ZipFile(file)) {
             require(z.size() == ENTRIES.size(), "升级包包含额外文件或重复条目");
@@ -109,6 +110,7 @@ final class OtaPreflight {
             String[] lines = spec.substring(HEADER.length()).split("\n", -1);
             require(lines.length == 6 && lines[5].isEmpty() && lines[0].startsWith("suite-build="), "升级信息异常");
             long build = decimal(lines[0].substring("suite-build=".length()), "目标版本");
+            require(!FirmwareIdentity.southUsb(build), "目标版本仅支持 USB 线刷");
             require(build > current, "不能重复安装或降级");
             require(target == 0 || build == target, "升级包版本与清单不一致");
             String[] names = {"updater", "vintf", "system", "vendor"};

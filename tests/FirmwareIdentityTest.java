@@ -40,6 +40,16 @@ final class FirmwareIdentityTest {
             expect(28,FirmwareIdentity.read(root.toFile()));
             write(marker,south.replace("fh8188-south-usb","fh8188-v1"));
             reject(() -> FirmwareIdentity.read(root.toFile()));
+            write(marker, south.replace("build=28", "build=29"));
+            expect(29, FirmwareIdentity.read(root.toFile()));
+            write(marker, south.replace("build=28", "build=30"));
+            reject(() -> FirmwareIdentity.read(root.toFile()));
+            for (String number : new String[]{"28", "29"}) {
+                write(marker, identity(number));
+                reject(() -> FirmwareIdentity.read(root.toFile()));
+            }
+            write(marker, identity("30"));
+            expect(30, FirmwareIdentity.read(root.toFile()));
             Files.delete(marker);
             write(apk, "a different preload");
             reject(() -> FirmwareIdentity.read(root.toFile()));

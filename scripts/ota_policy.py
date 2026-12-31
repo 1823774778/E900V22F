@@ -54,6 +54,7 @@ def check_engine(data):
 
 def metadata(build, hashes):
     require(type(build) is int and 14 <= build <= 2_100_000_000, 'invalid Suite build number')
+    require(build not in recovery.SOUTH_BUILDS, 'South Recovery builds are USB-only')
     return (f'ota-type=BLOCK\nota-required-cache=0\npre-device=p291_iptv\npost-build={recovery.FINGERPRINT}\n'
             'post-build-incremental=11.356350.01\npost-sdk-level=28\npost-security-patch-level=2018-08-05\n'
             f'post-timestamp=1717055604\nsuite-channel={recovery.CHANNEL}\nsuite-mode=full-keep-data\n'

@@ -21,7 +21,7 @@ final class UpdateManifest {
     static boolean matches(String channel, String fingerprint, String device, int sdk, long build) {
         if (sdk != 28 || !OtaPreflight.DEVICE.equals(device) || build > OtaPreflight.MAX_BUILD) return false;
         return OtaPreflight.CHANNEL.equals(channel) && OtaPreflight.FINGERPRINT.equals(fingerprint)
-                && build >= OtaPreflight.MIN_BUILD;
+                && build >= OtaPreflight.MIN_BUILD && !FirmwareIdentity.southUsb(build);
     }
 
     static UpdateManifest verify(byte[] document, byte[] signature, byte[] key, String channel) throws Exception {
