@@ -74,8 +74,8 @@ final class UpdateTransferTest {
                 File dest = new File(args[2]);
                 online.download(found, dest, (n, total) -> {}, (n, total) -> {});
                 online.verify(dest, found);
-                long source = found.build == 30 ? 27 : found.build - 1;
-                check(OtaPreflight.inspect(dest, source, found.build, true) == found.build);
+                long sourceBuild = found.build == 30 ? 27 : found.build - 1;
+                check(OtaPreflight.inspect(dest, sourceBuild, found.build, true) == found.build);
                 System.out.println("Verified public download via the app transfer code");
             }
         }
