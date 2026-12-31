@@ -50,6 +50,7 @@ public class VoiceKeyService extends AccessibilityService {
                 RemoteKeys.inspector.accept(e);
                 return true;
             }
+            BootTrace.record(this, "remote_key", KeyEvent.keyCodeToString(k) + "/" + e.getScanCode());
             RemoteKeys.startShortcut(this, RemoteKeys.shortcut(this, e));
             return true;
         }

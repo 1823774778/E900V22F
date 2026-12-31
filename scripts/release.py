@@ -40,7 +40,7 @@ def verify(dist, number, commit):
                     suite_sha256=media.sha256(dist/'E900V22FSuite.apk'), halotv_sha256=media.sha256(dist/'HaloTV.apk'))
     require(expected['halotv_sha256'] == remote.HALO_SHA256, 'unexpected launcher hash')
     require(all(report.get(k) == v for k, v in expected.items()), 'mismatched USB, apps or report')
-    require(report.get('online_ota') is (number in recovery.OTA_BUILDS), 'missing OTA eligibility flag')
+    require(report.get('online_ota') is (not south), 'missing OTA eligibility flag')
     checks = report.get('image_checks', {})
     if number >= 30:
         require(checks.get('user_apps') == [contract.HTV, contract.XIAOBAI]
@@ -55,7 +55,7 @@ def verify(dist, number, commit):
 
 
 def index(directory, number, commit, version, notes):
-    require(number in recovery.OTA_BUILDS, 'OTA publication paused')
+    require(number not in recovery.SOUTH_BUILDS, 'cannot publish OTA for USB-only Recovery')
     ota = directory / OTA
     size = ota.stat().st_size
     require(0 < size <= ota_policy.LIMIT, 'incorrect OTA size')
@@ -103,8 +103,6 @@ def publish(dist, number, commit, notes_path, halotv):
     sums.write_bytes(''.join(f'{media.sha256(dist/name)}  {name}\n' for name in sorted(ASSETS)).encode('ascii'))
     if number in recovery.SOUTH_BUILDS:
         mode = '华南 Recovery 版仅限 USB 线刷，旧版 OTA 与此版不兼容。系统镜像已回读，未验证实机启动和卡刷。'
-    elif number not in recovery.OTA_BUILDS:
-        mode = '已暂停 OTA。已有升级后反复进入 Recovery 的反馈，测试遥控器请直接覆盖安装 E900V22FSuite.apk。'
     else:
         mode = '实验性在线 OTA · 在「设置 → 关于设备 → 系统更新」检查更新。仅限匹配的 fh8188-v1 固件。'
     intro = f'''# E900V22F 8188 · 套件 {version} · 构建 {number}
@@ -138,5 +136,5 @@ if __name__ == '__main__':
     parser.add_argument('--ota', type=Path)
     args = parser.parse_args()
     publish(args.dist, args.build, args.commit, args.notes, args.halotv)
-    if args.build in recovery.OTA_BUILDS:
+    if args.build not in recovery.SOUTH_BUILDS:
         sign_feed(args.ota, args.build, args.commit, args.key)

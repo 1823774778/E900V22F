@@ -68,18 +68,6 @@ class UsbReleaseTest(unittest.TestCase):
                 (self.dist/'boot-contract.json').write_text(json.dumps(self.report))
                 release.verify(self.dist,28,self.commit)
 
-    def test_paused_ota(self):
-        self.report.update(build=32, online_ota=False, htv_sha256='a' * 64, xiaobai_sha256=contract.XIAOBAI_SHA256)
-        self.report['image_checks']['user_apps'] = [contract.HTV, contract.XIAOBAI]
-        report = self.dist / 'boot-contract.json'
-        report.write_text(json.dumps(self.report))
-        release.publish(self.dist, 32, self.commit, self.notes, self.root)
-        self.assertIn('已暂停 OTA', self.notes.read_text(encoding='utf8'))
-        self.report['online_ota'] = True
-        report.write_text(json.dumps(self.report))
-        with self.assertRaises(ValueError):
-            release.verify(self.dist, 32, self.commit)
-
     def test_resume_ota_with_both_user_apps(self):
         self.report.update(build=30, htv_sha256='a' * 64, xiaobai_sha256=contract.XIAOBAI_SHA256)
         self.report['image_checks']['user_apps'] = ['com.htwmedia.htv', 'com.xiaobaifile.tv']

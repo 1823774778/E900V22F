@@ -57,16 +57,41 @@ grep -Fq 'HTV' work/screens/preloads.xml
 adb exec-out screencap -p > work/screens/preloads.png
 
 # Exercise the global binding from outside the suite after UIAutomator disconnects.
+adb shell settings put secure enabled_accessibility_services null
+sleep 1
+adb logcat -c
 adb shell settings put secure enabled_accessibility_services com.e900v22f.suite/.VoiceKeyService
 adb shell settings put secure accessibility_enabled 1
 adb shell am start -W -n com.xiaobaifile.tv/android.app.Activity
 sleep 2
-adb shell input keyevent 170
+adb shell dumpsys accessibility | grep -i 'VoiceKeyService' || true
+adb shell grep '377' /system/usr/keylayout/Generic.kl || true
+python3 - <<'PY'
+import json
+import subprocess
+import time
+
+# Consumer page, one 16-bit usage. ADB input injection can bypass accessibility.
+descriptor = [0x05, 0x0c, 0x09, 0x01, 0xa1, 0x01, 0x15, 0, 0x26, 0xff, 0x03,
+              0x19, 0, 0x2a, 0xff, 0x03, 0x75, 16, 0x95, 1, 0x81, 0, 0xc0]
+with subprocess.Popen(['adb', 'shell', '-T', 'hid', '-'], stdin=subprocess.PIPE, text=True) as hid:
+    def send(command, **args):
+        print(json.dumps(dict(id=1, command=command, **args)), file=hid.stdin, flush=True)
+
+    send('register', name='TV Remote', vid=0xf010, pid=3, descriptor=descriptor)
+    time.sleep(2)
+    send('report', report=[0x89, 0])
+    time.sleep(.15)
+    send('report', report=[0, 0])
+    time.sleep(1)
+PY
+adb logcat -d | grep -E 'voice_service|remote_key|htwmedia.htv|TV Remote|FATAL EXCEPTION' | tail -25 || true
 for attempt in 1 2 3 4 5; do
     adb shell dumpsys window windows > work/tv-focus.txt
     if grep -E 'mCurrentFocus=.*com.htwmedia.htv/' work/tv-focus.txt; then break; fi
     sleep 1
 done
+grep 'mCurrentFocus=' work/tv-focus.txt
 grep -E 'mCurrentFocus=.*com.htwmedia.htv/' work/tv-focus.txt
 
 for pkg in com.xiaobaifile.tv com.htwmedia.htv; do
