@@ -5,6 +5,10 @@ test "$(adb shell getprop ro.kernel.qemu)" = 1
 test "$(adb shell getprop ro.build.version.sdk)" = 28
 stage=/data/local/tmp/e900-preload
 tools="$ANDROID_HOME/build-tools/34.0.0"
+keydir=$(mktemp -d)
+trap 'rm -f "$keydir/fixture.p12"; rmdir "$keydir"' EXIT
+keytool -genkeypair -alias fixture -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=E900 AVD fixture' \
+    -keystore "$keydir/fixture.p12" -storepass android -keypass android -noprompt
 mkdir -p work/preload
 adb shell mkdir "$stage"
 sed -e "s|^payload=.*|payload=$stage|" -e "s|^state=.*|state=$stage|" \
@@ -27,7 +31,7 @@ fixture() {
 EOF
     "$tools/aapt" package -f -M work/preload/AndroidManifest.xml -I "$ANDROID_HOME/platforms/android-34/android.jar" \
         -F work/preload/unsigned.apk
-    "$tools/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
+    "$tools/apksigner" sign --ks "$keydir/fixture.p12" --ks-pass pass:android \
         --out "work/preload/$1.apk" work/preload/unsigned.apk
     adb push "work/preload/$1.apk" "$stage/"
 }
@@ -41,8 +45,13 @@ for pkg in com.htwmedia.htv com.xiaobaifile.tv; do
     adb shell test -f "$stage/e900-installed-$pkg"
 done
 adb shell am start -W -n com.e900v22f.suite/.SystemFolderActivity
-adb shell uiautomator dump /sdcard/preloads.xml
-adb exec-out cat /sdcard/preloads.xml > work/screens/preloads.xml
+for attempt in 1 2 3; do
+    if adb shell uiautomator dump /sdcard/preloads.xml | grep -q 'dumped to'; then
+        adb exec-out cat /sdcard/preloads.xml > work/screens/preloads.xml
+        if grep -Fq '小白文件管理器' work/screens/preloads.xml && grep -Fq 'HTV' work/screens/preloads.xml; then break; fi
+    fi
+    sleep 1
+done
 grep -Fq '小白文件管理器' work/screens/preloads.xml
 grep -Fq 'HTV' work/screens/preloads.xml
 adb exec-out screencap -p > work/screens/preloads.png
@@ -53,4 +62,5 @@ for pkg in com.xiaobaifile.tv com.htwmedia.htv; do
     adb shell pm list packages -3 > work/after-uninstall.txt
     if grep -Fx "package:$pkg" work/after-uninstall.txt; then exit 1; fi
 done
+if grep -Fx 'package:com.xiaobaifile.tv' work/after-uninstall.txt; then exit 1; fi
 echo 'Verified user installs, launcher entries and persistent uninstalls for both fixtures'
