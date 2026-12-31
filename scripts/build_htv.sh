@@ -11,7 +11,6 @@ git apply --unidiff-zero "$root/scripts/htv.patch"
 mkdir -p assets/licenses
 cp LICENSE assets/licenses/HTV.txt
 echo "HTWMedia/HTV $version. E900V22F changes: ARM32 packaging, custom IPTV subscription, cache and proxy fallback, firmware updates." > assets/licenses/HTV-NOTICE.txt
-echo '    - assets/licenses/' >> pubspec.yaml
 cp "$root/scripts/htv_subscription_test.dart" test/
 chmod +x android/gradlew
 flutter config --no-analytics

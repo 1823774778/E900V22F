@@ -95,6 +95,9 @@ class FirmwareTest(unittest.TestCase):
         for pair, scan in remote.VOICE_SCANS.items():
             keys = remote.mappings(remote.layout(pair, data))
             self.assertEqual(keys[scan], 'STEM_3')
+            self.assertEqual(keys[377], 'TV')
+            existing = remote.layout(pair, data + b'key 377 TV_INPUT\n')
+            self.assertEqual(remote.mappings(existing)[377], 'TV_INPUT')
             for k in [113, 115, 116, 139]:
                 self.assertEqual(keys[k], remote.mappings(data)[k])
             if pair in remote.HBG:

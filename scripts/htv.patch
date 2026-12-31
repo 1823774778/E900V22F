@@ -1,4 +1,5 @@
 diff --git a/android/app/build.gradle b/android/app/build.gradle
+index 8929c4a..4aead88 100644
 --- a/android/app/build.gradle
 +++ b/android/app/build.gradle
 @@ -61 +61 @@ android {
@@ -38,11 +39,28 @@ index b856f1e..afcbd69 100644
 @@ -98 +102 @@ class IptvSettings {
 -      Constants.defaultIptvSourceApi;
 +      '';
+diff --git a/lib/common/stores/iptv.dart b/lib/common/stores/iptv.dart
+index fa69dfb..8133006 100644
+--- a/lib/common/stores/iptv.dart
++++ b/lib/common/stores/iptv.dart
+@@ -173 +173,2 @@ abstract class IptvStoreBase with Store {
+-    final builtinExpired = now - IptvSettings.iptvSourceCacheTime >= IptvSettings.iptvSourceCacheKeepTime;
++    final builtinExpired = IptvSettings.defaultIptvSourceApi.isNotEmpty &&
++        now - IptvSettings.iptvSourceCacheTime >= IptvSettings.iptvSourceCacheKeepTime;
 diff --git a/lib/common/utils/iptv.dart b/lib/common/utils/iptv.dart
-index 65749cf..b343da4 100644
+index 65749cf..68c83a2 100644
 --- a/lib/common/utils/iptv.dart
 +++ b/lib/common/utils/iptv.dart
-@@ -164,0 +165,22 @@ class IptvUtil {
+@@ -164,0 +165,31 @@ class IptvUtil {
++  static bool _validChannel(Iptv channel) {
++    final urls = SourceHealthUtil.splitSources(channel.url);
++    return channel.name.trim().isNotEmpty && urls.isNotEmpty && urls.every((url) {
++      final uri = Uri.tryParse(url);
++      return uri != null && (uri.isScheme('https') || uri.isScheme('http')) &&
++          uri.host.isNotEmpty;
++    });
++  }
++
 +  // E900V22F: fail over only for the supplied subscription. Never send
 +  // user-configured URLs or individual channel streams through these proxies.
 +  static Future<String> downloadSubscription(
@@ -54,10 +72,10 @@ index 65749cf..b343da4 100644
 +    ]) {
 +      try {
 +        final body = (await fetch(endpoint)).trimLeft();
-+        if (body.startsWith('#EXTM3U') && body.contains('#EXTINF:') &&
-+            (await parseIptvSource(body)).any((group) => group.list.isNotEmpty)) {
-+          return body;
-+        }
++        if (!body.startsWith('#EXTM3U')) continue;
++        final groups = await parseIptvSource(body);
++        final channels = groups.expand((group) => group.list);
++        if (channels.isNotEmpty && channels.every(_validChannel)) return body;
 +      } catch (_) {
 +        // A timeout, HTML challenge or malformed response must not evict the cache.
 +      }
@@ -65,20 +83,39 @@ index 65749cf..b343da4 100644
 +    throw const FormatException('无法获取有效的播放列表');
 +  }
 +
-@@ -177,3 +199,7 @@ class IptvUtil {
+@@ -168,0 +200 @@ class IptvUtil {
++    final url = IptvSettings.customIptvSource;
+@@ -169,0 +202 @@ class IptvUtil {
++    if (url != IptvSettings.customIptvSource) return '';
+@@ -177,3 +210,6 @@ class IptvUtil {
 -      // wget.la 等缓存代理首次抓取(冷缓存)可能需 40s+，使用更长超时
 -      var result = await RequestUtil.get(IptvSettings.customIptvSource,
 -          timeout: const Duration(seconds: 60));
-+      final url = IptvSettings.customIptvSource;
 +      final result = url == IptvSettings.subscription
 +          ? await downloadSubscription((endpoint) => RequestUtil.get(endpoint,
 +              timeout: const Duration(seconds: 3)).timeout(const Duration(seconds: 5)))
 +          : await RequestUtil.get(url, timeout: const Duration(seconds: 60));
 +      if (url != IptvSettings.customIptvSource) return '';
 +      if (result.isEmpty) return cache;
-@@ -186 +212 @@ class IptvUtil {
+@@ -182,7 +218,7 @@ class IptvUtil {
+-      if (result.isNotEmpty) {
+-        final cacheFile = await _getCustomCacheFile();
+-        await cacheFile.writeAsString(result);
+-        IptvSettings.customIptvSourceCacheTime = DateTime.now().millisecondsSinceEpoch;
 -        IptvSettings.customIptvSourceCacheUrl = IptvSettings.customIptvSource;
-+        IptvSettings.customIptvSourceCacheUrl = url;
+-        _logger.debug('已缓存自定义直播源');
+-      }
++      final cacheFile = await _getCustomCacheFile();
++      if (url != IptvSettings.customIptvSource) return '';
++      await cacheFile.writeAsString(result);
++      if (url != IptvSettings.customIptvSource) return '';
++      IptvSettings.customIptvSourceCacheTime = DateTime.now().millisecondsSinceEpoch;
++      IptvSettings.customIptvSourceCacheUrl = url;
++      _logger.debug('已缓存自定义直播源');
+@@ -191,0 +228 @@ class IptvUtil {
++      if (url != IptvSettings.customIptvSource) return '';
+@@ -206,0 +244 @@ class IptvUtil {
++    if (IptvSettings.defaultIptvSourceApi.isEmpty) return '';
 diff --git a/lib/pages/iptv/view.dart b/lib/pages/iptv/view.dart
 index 6d30f8b..848a7ca 100644
 --- a/lib/pages/iptv/view.dart
@@ -86,3 +123,18 @@ index 6d30f8b..848a7ca 100644
 @@ -305 +305 @@ class _IptvPageState extends State<IptvPage> with WidgetsBindingObserver {
 -    updateStore.refreshLatestRelease();
 +    // E900V22F ships updates with firmware, using its own signing identity.
+diff --git a/lib/pages/settings/widgets/app_info.dart b/lib/pages/settings/widgets/app_info.dart
+index 824a27d..69fb0f0 100644
+--- a/lib/pages/settings/widgets/app_info.dart
++++ b/lib/pages/settings/widgets/app_info.dart
+@@ -39 +38,0 @@ class _SettingsAppInfoState extends State<SettingsAppInfo> {
+-    await updateStore.refreshLatestRelease();
+diff --git a/pubspec.yaml b/pubspec.yaml
+index c0d8223..2c5be0d 100644
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -62 +62,3 @@ flutter:
+-    - assets/images/
++    - assets/images/qq-group1.jpg
++    - assets/images/qq-group2.jpg
++    - assets/licenses/
