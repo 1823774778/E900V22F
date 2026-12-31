@@ -1,5 +1,5 @@
 diff --git a/android/app/build.gradle b/android/app/build.gradle
-index 8929c4a..4aead88 100644
+index 8929c4a..fc2ecb8 100644
 --- a/android/app/build.gradle
 +++ b/android/app/build.gradle
 @@ -61 +61 @@ android {
@@ -15,8 +15,8 @@ index 8929c4a..4aead88 100644
 -//    }
 +    packagingOptions {
 +        jniLibs {
-+            // Load directly from the APK. libc++.so is a linker script.
-+            useLegacyPackaging = false
++            // PackageManager extracts ARM libraries at install time. libc++.so is a linker script.
++            useLegacyPackaging = true
 +            excludes += ['**/libc++.so']
 +        }
 +    }
@@ -26,19 +26,33 @@ index 8929c4a..4aead88 100644
 +                logger.warn('E900V22F external signing')
 +                // E900V22F signs the unsigned APK after checking the build.
 diff --git a/lib/common/enums/iptv_setting.dart b/lib/common/enums/iptv_setting.dart
-index b856f1e..afcbd69 100644
+index b856f1e..e9eb31c 100644
 --- a/lib/common/enums/iptv_setting.dart
 +++ b/lib/common/enums/iptv_setting.dart
-@@ -84 +84,5 @@ class IptvSettings {
+@@ -25,2 +25 @@ enum IptvSetting {
+-  /// 未设置时取 [Constants.defaultIptvSourceApi]；主动置空字符串表示禁用内置源，
+-  /// 此时只加载自定义源——这是壳源分离留给第三方接入者的口子。
++  /// E900V22F 初次启动仅使用自定义订阅，默认停用内置源。
+@@ -84 +83,5 @@ class IptvSettings {
 -  static String get customIptvSource => PrefsUtil.getString(IptvSetting.customIptvSource.toString()) ?? '';
 +  // E900V22F: only provide a default when the user has never set a URL.
 +  static const playlist = 'https://raw.githubusercontent.com/best-fan/iptv-sources/master/cn_all.m3u8';
 +  static const subscription = 'https://gh.bravetimes.cn/$playlist';
 +  static String get customIptvSource =>
 +      PrefsUtil.getString(IptvSetting.customIptvSource.toString()) ?? subscription;
-@@ -98 +102 @@ class IptvSettings {
+@@ -98 +101 @@ class IptvSettings {
 -      Constants.defaultIptvSourceApi;
 +      '';
+@@ -113,0 +117,5 @@ class IptvSettings {
++  static bool get hasSourceCache =>
++      (defaultIptvSourceApi.isNotEmpty && iptvSourceCacheTime > 0) ||
++      (customIptvSource.isNotEmpty && customIptvSourceCacheUrl == customIptvSource &&
++          customIptvSourceCacheTime > 0);
++
+@@ -147 +155 @@ class IptvSettings {
+-}
+\ No newline at end of file
++}
 diff --git a/lib/common/stores/iptv.dart b/lib/common/stores/iptv.dart
 index fa69dfb..8133006 100644
 --- a/lib/common/stores/iptv.dart
@@ -48,7 +62,7 @@ index fa69dfb..8133006 100644
 +    final builtinExpired = IptvSettings.defaultIptvSourceApi.isNotEmpty &&
 +        now - IptvSettings.iptvSourceCacheTime >= IptvSettings.iptvSourceCacheKeepTime;
 diff --git a/lib/common/utils/iptv.dart b/lib/common/utils/iptv.dart
-index 65749cf..68c83a2 100644
+index 65749cf..6f02619 100644
 --- a/lib/common/utils/iptv.dart
 +++ b/lib/common/utils/iptv.dart
 @@ -164,0 +165,31 @@ class IptvUtil {
@@ -97,25 +111,66 @@ index 65749cf..68c83a2 100644
 +          : await RequestUtil.get(url, timeout: const Duration(seconds: 60));
 +      if (url != IptvSettings.customIptvSource) return '';
 +      if (result.isEmpty) return cache;
-@@ -182,7 +218,7 @@ class IptvUtil {
+@@ -182 +218,2 @@ class IptvUtil {
 -      if (result.isNotEmpty) {
--        final cacheFile = await _getCustomCacheFile();
++      // Keep the last usable list until the entire replacement is on disk.
++      try {
+@@ -184,4 +221,13 @@ class IptvUtil {
 -        await cacheFile.writeAsString(result);
 -        IptvSettings.customIptvSourceCacheTime = DateTime.now().millisecondsSinceEpoch;
 -        IptvSettings.customIptvSourceCacheUrl = IptvSettings.customIptvSource;
 -        _logger.debug('已缓存自定义直播源');
--      }
-+      final cacheFile = await _getCustomCacheFile();
++        final staging = await cacheFile.parent.createTemp('iptv-');
++        try {
++          final next = File('${staging.path}/custom.txt');
++          await next.writeAsString(result, flush: true);
++          if (url != IptvSettings.customIptvSource) return '';
++          next.renameSync(cacheFile.path);
++          IptvSettings.customIptvSourceCacheUrl = url;
++          IptvSettings.customIptvSourceCacheTime = DateTime.now().millisecondsSinceEpoch;
++        } finally {
++          await staging.delete(recursive: true);
++        }
++      } on FileSystemException catch (e) {
++        _logger.warning('无法保存自定义直播源缓存: $e');
+@@ -189 +235 @@ class IptvUtil {
+-      return result;
++      return url == IptvSettings.customIptvSource ? result : '';
+@@ -191,0 +238 @@ class IptvUtil {
 +      if (url != IptvSettings.customIptvSource) return '';
-+      await cacheFile.writeAsString(result);
-+      if (url != IptvSettings.customIptvSource) return '';
-+      IptvSettings.customIptvSourceCacheTime = DateTime.now().millisecondsSinceEpoch;
-+      IptvSettings.customIptvSourceCacheUrl = url;
-+      _logger.debug('已缓存自定义直播源');
-@@ -191,0 +228 @@ class IptvUtil {
-+      if (url != IptvSettings.customIptvSource) return '';
-@@ -206,0 +244 @@ class IptvUtil {
+@@ -206,0 +254 @@ class IptvUtil {
 +    if (IptvSettings.defaultIptvSourceApi.isEmpty) return '';
+@@ -221 +269 @@ class IptvUtil {
+-  static Future<List<IptvGroup>?> getCachedGroups() async {
++  static Future<List<IptvGroup>?> getCachedGroups({bool filter = true}) async {
+@@ -225 +273 @@ class IptvUtil {
+-    return buildMergedGroups(builtinCache, customCache);
++    return buildMergedGroups(builtinCache, customCache, filter: filter);
+@@ -279,3 +327,2 @@ class IptvUtil {
+-    final cache = await _getCache();
+-    if (cache.isEmpty) return [];
+-    final groups = await _parseSource(cache, filter: false);
++    final groups = await getCachedGroups(filter: false);
++    if (groups == null) return [];
+@@ -370,3 +417,6 @@ class IptvUtil {
+-  static Future<List<IptvGroup>> buildMergedGroups(String builtinSource, String customSource) async {
+-    var builtinGroups = builtinSource.isEmpty ? <IptvGroup>[] : await _parseSource(builtinSource);
+-    var customGroups = customSource.isEmpty ? <IptvGroup>[] : await _parseSource(customSource);
++  static Future<List<IptvGroup>> buildMergedGroups(String builtinSource, String customSource,
++      {bool filter = true}) async {
++    final builtinGroups = builtinSource.isEmpty
++        ? <IptvGroup>[] : await _parseSource(builtinSource, filter: filter);
++    final customGroups = customSource.isEmpty
++        ? <IptvGroup>[] : await _parseSource(customSource, filter: filter);
+@@ -394 +443,0 @@ class IptvUtil {
+-    builtinGroups = _mergeDuplicateChannels(builtinGroups);
+@@ -396 +445 @@ class IptvUtil {
+-    return _reindex(builtinGroups);
++    return _reindex(_mergeDuplicateChannels(builtinGroups));
+@@ -433 +482 @@ class IptvUtil {
+-}
+\ No newline at end of file
++}
 diff --git a/lib/pages/iptv/view.dart b/lib/pages/iptv/view.dart
 index 6d30f8b..848a7ca 100644
 --- a/lib/pages/iptv/view.dart
@@ -129,6 +184,18 @@ index 824a27d..69fb0f0 100644
 +++ b/lib/pages/settings/widgets/app_info.dart
 @@ -39 +38,0 @@ class _SettingsAppInfoState extends State<SettingsAppInfo> {
 -    await updateStore.refreshLatestRelease();
+diff --git a/lib/pages/settings/widgets/settings.dart b/lib/pages/settings/widgets/settings.dart
+index 33654b6..b580325 100644
+--- a/lib/pages/settings/widgets/settings.dart
++++ b/lib/pages/settings/widgets/settings.dart
+@@ -466 +466 @@ class _SettingsMainState extends State<SettingsMain> {
+-          description: () => IptvSettings.iptvSourceCacheTime > 0 ? "已缓存(点击清除缓存)" : "未缓存",
++          description: () => IptvSettings.hasSourceCache ? '已缓存（点击刷新）' : '未缓存',
+@@ -468 +468 @@ class _SettingsMainState extends State<SettingsMain> {
+-            if (IptvSettings.iptvSourceCacheTime > 0) {
++            if (IptvSettings.hasSourceCache) {
+@@ -469,0 +470 @@ class _SettingsMainState extends State<SettingsMain> {
++              IptvSettings.customIptvSourceCacheTime = 0;
 diff --git a/pubspec.yaml b/pubspec.yaml
 index c0d8223..2c5be0d 100644
 --- a/pubspec.yaml
@@ -138,3 +205,34 @@ index c0d8223..2c5be0d 100644
 +    - assets/images/qq-group1.jpg
 +    - assets/images/qq-group2.jpg
 +    - assets/licenses/
+diff --git a/test/iptv_cache_test.dart b/test/iptv_cache_test.dart
+index 3863e73..5ae6659 100644
+--- a/test/iptv_cache_test.dart
++++ b/test/iptv_cache_test.dart
+@@ -162,0 +163,26 @@ void main() {
++    setUp(() {
++      IptvSettings.defaultIptvSourceApi = 'https://example.org/builtin';
++    });
++
++    test('subscription only: keep all channels selectable, hide stale caches', () async {
++      IptvSettings.defaultIptvSourceApi = '';
++      IptvSettings.customIptvSource = IptvSettings.subscription;
++      IptvSettings.customIptvSourceCacheUrl = IptvSettings.subscription;
++      IptvSettings.customIptvSourceCacheTime = DateTime.now().millisecondsSinceEpoch;
++      File('${tmpDir.path}/iptv.txt').writeAsStringSync(_jsonBuiltin);
++      File('${tmpDir.path}/custom.txt').writeAsStringSync(_m3uCustom);
++      IptvSettings.iptvSourceSimplify = true;
++      IptvSettings.allowedChannels = ['CCTV1'];
++      addTearDown(() {
++        IptvSettings.iptvSourceSimplify = false;
++        IptvSettings.allowedChannels = [];
++      });
++      expect(IptvSettings.hasSourceCache, isTrue);
++      expect(await IptvUtil.getAllChannelNames(), ['CCTV1', '凤凰卫视']);
++      final groups = await IptvUtil.refreshAndGet();
++      expect(groups.single.list.single.url, 'http://c/1.m3u8');
++      IptvSettings.customIptvSource = _customUrl;
++      expect(IptvSettings.hasSourceCache, isFalse);
++      expect(await IptvUtil.getAllChannelNames(), isEmpty);
++    });
++

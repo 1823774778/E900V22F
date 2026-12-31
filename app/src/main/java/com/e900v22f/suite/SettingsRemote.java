@@ -139,7 +139,7 @@ final class SettingsRemote {
         if (bound) host.row("清除自定义按键", "保留固件内置的语音键映射", () -> host.confirm("清除自定义按键", "仅移除本机学习的语音按键。", "清除", () -> {
             RemoteKeys.bind(host, ""); refresh();
         }));
-        host.row("按键绑定应用", "TV 键默认打开HTV，支持学习其他专用键", () -> host.push("按键绑定应用",this::shortcuts));
+        host.row("按键绑定应用", "TV 键默认打开 HTV，支持学习其他专用键", () -> host.push("按键绑定应用",this::shortcuts));
         List<String> inputs = new ArrayList<>();
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);

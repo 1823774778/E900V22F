@@ -192,8 +192,8 @@ class Transaction:
                               f'ea_set -f "{native(file)}" {name} security.selinux'])
 
     def new_context(self, name):
-        if self.image.stem == 'vendor' and (name == '/app' or name.startswith('/app/')):
-            return b'u:object_r:vendor_app_file:s0\0'
+        if self.image.stem == 'vendor' and name.startswith('/etc/'):
+            return b'u:object_r:vendor_configs_file:s0\0'
         require(self.image.stem == 'system', 'vendor file needs a context template')
         return b'u:object_r:system_file:s0\0'
 

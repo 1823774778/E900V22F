@@ -111,14 +111,18 @@ def check_tv_apps(tools, htv, *, signed):
         require(f"package: name='{package}'".encode() in details and sdk and int(sdk[1]) <= 28
                 and b'application-debuggable' not in details and b'launchable-activity:' in details,
                 'expected Android 9 launcher app: ' + package)
+        if path == contract.XIAOBAI_APK:
+            with zipfile.ZipFile(path) as apk:
+                libs = [name for name in apk.namelist() if name.startswith('lib/') and name.endswith('.so')]
+                require(not libs or any(name.startswith(('lib/armeabi-v7a/', 'lib/armeabi/')) for name in libs),
+                        'Xiaobai requires a 32-bit ARM build')
         print(f'{package} {path.stat().st_size} bytes')
 
-    # Android 9 maps HTV libraries in place. Extracting a second copy would
-    # exceed the free space on the stock vendor filesystem.
-    subprocess.run([tools / 'zipalign', '-c', '-p', '4', htv], check=True)
+    # PackageManager extracts the compressed libraries under /data/app.
+    subprocess.run([tools / 'zipalign', '-c', '4', htv], check=True)
     manifest = subprocess.check_output([tools / 'aapt', 'dump', 'xmltree', htv, 'AndroidManifest.xml'])
-    require(re.search(rb'android:extractNativeLibs\([^)]*\)=\(type 0x12\)0x0\s', manifest),
-            'HTV must use in-APK native libraries')
+    require(not re.search(rb'android:extractNativeLibs\([^)]*\)=\(type 0x12\)0x0\s', manifest),
+            'HTV must allow native library extraction')
     with zipfile.ZipFile(htv) as apk:
         require(apk.testzip() is None and 'assets/flutter_assets/assets/licenses/HTV.txt' in apk.namelist(),
                 'damaged HTV APK or missing license')
@@ -128,7 +132,7 @@ def check_tv_apps(tools, htv, *, signed):
         for entry in libs:
             with apk.open(entry) as stream:
                 header = stream.read(20)
-            require(entry.filename.startswith('lib/armeabi-v7a/') and entry.compress_type == zipfile.ZIP_STORED
+            require(entry.filename.startswith('lib/armeabi-v7a/') and entry.compress_type == zipfile.ZIP_DEFLATED
                     and header[:5] == b'\x7fELF\x01' and header[18:20] == b'(\0', 'invalid HTV library: ' + entry.filename)
 
 
@@ -168,8 +172,7 @@ def system(work, suite, halotv, build, recovery_id):
             tx.remove(path)
         install(tx, suite, 'E900V22FSuite', remote.SUITE)
         install(tx, halotv, 'HaloTV', remote.HALOTV)
-        if contract.XIAOBAI_APK.is_file():
-            install(tx, contract.XIAOBAI_APK, 'Xiaobai', contract.XIAOBAI)
+        tx.write(contract.INSTALLER, ROOT / 'rootfs/e900-preinstall.sh')
         tx.edit('/opt/etc/starthome.xml', remote.start_home)
         tx.edit('/opt/etc/fhkeyfunction.xml', remote.key_policy)
         allow = tx.reader.file('/opt/etc/delayWhiteApps.txt').rstrip() + b'\n'
@@ -226,9 +229,9 @@ def vendor(work, htv):
         require(all(v in hbg for v in (b'VENDOR_ID:0x1d5a', b'PRODUCT_ID:0xc081', b'AUDIOKEY_VALUE:0x0221',
                 b'DYNAMIC_BLE:1', b'DEBUG_LOG:1')), 'unexpected HBG remote')
         tx.write('/etc/remote.txt', hbg.replace(b'DEBUG_LOG:1', b'DEBUG_LOG:0'))
-        if tx.reader.find('/app') is None:
-            tx.mkdir('/app')
-        tx.write('/app/HTV.apk', htv)
+        tx.mkdir(contract.PRELOAD)
+        for name, (_, apk) in contract.preloads(htv).items():
+            tx.write(f'{contract.PRELOAD}/{name}.apk', apk)
 
 
 def main():
@@ -264,7 +267,7 @@ def assemble(args, work, output):
     recovery_id, recovery_sha = recovery.south(parts[media.RECOVERY])
     system(work, args.suite, args.halotv, args.build, recovery_id)
     vendor(work, args.htv)
-    handoff = contract.verify(args.base, items, work, args.build)
+    handoff = contract.verify(args.base, items, work, args.build, args.htv)
     print('Verified remote mic profile, Suite Bluetooth grant, ARM decoder and platform image checks')
     print('::notice::South recovery and system applications verified')
     for i in (media.SYSTEM, media.VENDOR):

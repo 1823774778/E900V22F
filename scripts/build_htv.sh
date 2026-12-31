@@ -15,7 +15,7 @@ cp "$root/scripts/htv_subscription_test.dart" test/
 chmod +x android/gradlew
 flutter config --no-analytics
 flutter pub get
-flutter test --no-pub test/htv_subscription_test.dart
+flutter test --no-pub test/htv_subscription_test.dart test/iptv_cache_test.dart
 flutter build apk --no-pub --release --target-platform android-arm
 cp build/app/outputs/flutter-apk/app-release.apk ../HTV-unsigned.apk
 "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging ../HTV-unsigned.apk > ../htv-info.txt

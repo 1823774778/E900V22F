@@ -1,5 +1,6 @@
 """Offline checks for the exact 8188 board, stock Recovery environment and OTA handoff."""
 import gzip
+import re
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import zlib
@@ -12,6 +13,8 @@ SIZES = {'system': 768 << 20, 'vendor': 256 << 20, 'boot': 16 << 20, 'recovery':
 HTV = 'com.htwmedia.htv'
 XIAOBAI = 'com.djtl.todo'
 XIAOBAI_APK = Path(__file__).resolve().parents[2] / 'prebuilt/Xiaobai.apk'
+INSTALLER = '/bin/opt/etc/preinstall.sh'
+PRELOAD = '/etc/e900-preload'
 OTA_GRANTS = {'android.permission.RECOVERY', 'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM'}
 MARKER = '/etc/e900v22f-ota.prop'
 
@@ -87,7 +90,39 @@ def mount_table(raw):
     return {(fields[0], fields[1], fields[2]) for fields in rows if len(fields) >= 3}
 
 
-def verify(base, items, work, build):
+def preloads(htv):
+    apps = {'HTV': (HTV, htv)}
+    if XIAOBAI_APK.is_file():
+        apps['Xiaobai'] = (XIAOBAI, XIAOBAI_APK)
+    return apps
+
+
+def verify_preloads(system, vendor, htv, boot_files):
+    rules = b'\n'.join(data for name, (_, data) in boot_files.items() if name.endswith('.rc'))
+    require(b'service preinstall /system' + INSTALLER.encode() in rules and
+            re.search(rb'on property:init\.svc\.bootanim=stopped\s+(?:[ \t]*[^\n]+\n[ \t]+)*?start preinstall\b', rules),
+            'missing stock preinstall trigger')
+    mode, uid, _, label = system.metadata(system.find(INSTALLER))
+    require(uid == 0 and mode & 0o100 and not mode & 0o022 and label.rstrip(b'\0') == b'u:object_r:fh_preinstall_exec:s0',
+            'unexpected preinstall executable metadata')
+    script = system.file(INSTALLER)
+    require(script == (Path(__file__).resolve().parents[2] / 'rootfs/e900-preinstall.sh').read_bytes(),
+            'wrong preinstall script')
+    for image in (system, vendor):
+        for prefix in ('/app/', '/priv-app/'):
+            for name in ('SkyLive', 'WhiteFiles', 'HTV', 'Xiaobai'):
+                require(image.find(prefix + name) is None and image.find(prefix + name + '.apk') is None,
+                        'unexpected system app: ' + name)
+    apps = preloads(htv)
+    for name, (package, apk) in apps.items():
+        path = f'{PRELOAD}/{name}.apk'
+        require(vendor.metadata(vendor.find(path)) == (0o100644, 0, 0, b'u:object_r:vendor_configs_file:s0\0')
+                and vendor.file(path) == apk.read_bytes(), 'invalid preloaded APK: ' + name)
+        require(f'preload {name} {package}'.encode() in script.splitlines(), 'missing installer entry: ' + name)
+    return [package for package, _ in apps.values()]
+
+
+def verify(base, items, work, build, htv):
     tree = panel.target(gzip.decompress((work / 'dt.img').read_bytes()))[2]
     for name, size in SIZES.items():
         actual = int.from_bytes(tree.props['/partitions/' + name]['size'], 'big')
@@ -100,7 +135,8 @@ def verify(base, items, work, build):
     config = zlib.decompress(unpacked[unpacked.index(b'IKCFG_ST')+8:], 31)
     require(b'Linux version 4.9.113-' in unpacked and recovery.sha(config) ==
             '50c83b3fa2b22952939a266e5ae826ae560e52653761e168deeea6df64c7357c', 'unexpected kernel config')
-    init = recovery.cpio(gzip.decompress(initramfs))['init.rc'][1]
+    boot_files = recovery.cpio(gzip.decompress(initramfs))
+    init = boot_files['init.rc'][1]
     require(b'mkdir /cache/recovery 0770 system cache' in init, 'missing Recovery staging directory')
     ramdisk = recovery.cpio(gzip.decompress(recovery.parts((work / 'recovery.img').read_bytes())[1]))
     table = mount_table(ramdisk['etc/recovery.fstab'][1])
@@ -123,14 +159,7 @@ def verify(base, items, work, build):
         require(system.metadata(system.find(engine))[0] == 0o100755, 'question engine cannot execute')
         speaker = system.file('/priv-app/E900V22FSuite/lib/arm/libe900speech.so')
         require(b'Java_com_e900v22f_suite_Mandarin_render' in speaker, 'missing ARM speech renderer')
-        apps = [HTV]
-        require(vendor.file('/app/HTV.apk')[:4] == b'PK\x03\x04', 'missing HTV')
-        require(b'vendor_app_file' in system.file('/etc/selinux/plat_sepolicy.cil'), 'missing vendor APK policy')
-        for name in ('SkyLive', 'WhiteFiles'):
-            require(system.find('/app/' + name) is None, 'retired app still installed: ' + name)
-        if XIAOBAI_APK.is_file():
-            require(system.file('/app/Xiaobai/Xiaobai.apk') == XIAOBAI_APK.read_bytes(), 'wrong Xiaobai APK')
-            apps.append(XIAOBAI)
+        apps = verify_preloads(system, vendor, htv, boot_files)
         require(recovery.sha((work/'recovery.img').read_bytes()) == recovery.SOUTH_PARTITION, 'unexpected Recovery')
         voice = verify_voice(system, vendor)
         home = verify_home(system, vendor)
@@ -149,6 +178,6 @@ def verify(base, items, work, build):
                      b'(allow uncrypt app_data_file (file (ioctl read getattr lock map open)))'):
             require(rule in policy, 'missing OTA policy rule: ' + rule.decode())
     return {'default_home': home, 'remote_voice': voice, 'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
-            'system_apps': apps, 'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
+            'user_apps': apps, 'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
             'misc_mapping_checked': True, 'cache_bytes': 64 << 20, 'recovery_boot_tested': False,
             'readable_ota_identity': MARKER, 'identity_matches_build_prop': True}
