@@ -27,6 +27,21 @@ class TraceTests(unittest.TestCase):
                          'system_server', 'locked_boot', 'ir_tab1_nonzero', 'ir_tab2_zero', 'home_first_draw', 'home_first_key'})
         self.assertEqual(result['events']['home_first_draw'], {'first': 9, 'last': 11, 'count': 2})
 
+    def test_distinguish_update_readback_from_a_later_reset_prompt(self):
+        result = summarize(['--update_package=@/cache/recovery/block.map',
+                            'ui_print Writing and checking system',
+                            'Update verified. User data was not formatted.',
+                            'FATAL EXCEPTION IN SYSTEM PROCESS: SENSITIVE',
+                            '--prompt_and_wipe_data --reason=RescueParty'])
+        self.assertEqual(set(result['events']), {'ota_block_map', 'ota_write_system', 'ota_readback_complete',
+                                                 'system_server_crash', 'reset_prompt', 'rescue_party'})
+        self.assertNotIn('SENSITIVE', json.dumps(result))
+        self.assertEqual(result['events']['reset_prompt']['first'], 5)
+        self.assertEqual(set(summarize(['--wipe_data --reason=fs_mgr_mount_all'])['events']),
+                         {'wipe_requested', 'fs_mgr_recovery'})
+        self.assertEqual(set(summarize(['--prompt_and_wipe_data --reason=init_user0_failed'])['events']),
+                         {'reset_prompt', 'data_policy_error'})
+
     @unittest.skipUnless(shutil.which('bash'), 'requires a host shell')
     def test_loader_runs_all_three_tables_even_if_one_fails(self):
         original = '#!/vendor/bin/sh\n' + ''.join(

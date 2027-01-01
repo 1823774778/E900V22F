@@ -37,6 +37,16 @@ public final class TideReleaseTest {
         assertThrows(IOException.class, () -> ReleaseLink.startOffset(200, null, 38, 12, 50));
     }
 
+    @Test public void localChangesMatchInstalledBuildAndKeepFullText() throws Exception {
+        String raw = new JSONObject().put("build", 34).put("version", "1.17.0")
+                .put("notes", "- 功能一\n\n- 功能二\n- 功能三\n- 功能四").toString();
+        ReleaseNotes notes = ReleaseNotes.read(raw, 34);
+        assertEquals("1.17.0", notes.version);
+        assertArrayEquals(new String[]{"•  功能一", "•  功能二", "•  功能三"}, notes.preview());
+        assertTrue(notes.text.contains("功能四"));
+        assertThrows(IOException.class, () -> ReleaseNotes.read(raw, 35));
+    }
+
     @Test public void signedArtifactMatchesTideAndRejectsRollback() throws Exception {
         String path = System.getenv("E900_TEST_OTA");
         Assume.assumeNotNull(path);
@@ -51,6 +61,7 @@ public final class TideReleaseTest {
         TidePackage target = TidePackage.parse(envelope, build - 1, build, key);
         assertEquals(build, target.build);
         assertEquals(zip.length(), target.size);
+        assertFalse(target.notes.trim().isEmpty());
         target.inspect(zip);
         assertThrows(Exception.class, () -> TidePackage.parse(envelope, build, build, key));
         assertThrows(Exception.class, () -> TidePackage.parse(envelope, build - 1, build + 1, key));

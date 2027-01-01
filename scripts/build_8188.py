@@ -22,6 +22,17 @@ REMOVED = ['/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServic
            '/app/SoftDetector_V6.1.0_20220905_37284_x087_encrypt.apk']
 
 
+def changelog():
+    text = (ROOT / 'CHANGELOG.md').read_text(encoding='utf8')
+    section = text.split('\n## ', 2)
+    require(len(section) > 1, 'missing release notes')
+    title, _, body = section[1].strip().partition('\n')
+    version = title.partition(' ')[0]
+    require(re.fullmatch(r'\d+\.\d+\.\d+', version) and 0 < len(body.strip()) <= 1200, 'invalid current changelog')
+    require(version == VERSION, 'wrong changelog version')
+    return version, body.strip()
+
+
 def properties(data, updates):
     keys = {k.encode() for k in updates}
     lines = [line for line in data.splitlines(keepends=True) if line.partition(b'=')[0].strip() not in keys]
@@ -107,6 +118,9 @@ def system(work, halotv, tide, build, recovery_id):
         tx.write('/etc/init/e900-panel.rc', ROOT / 'rootfs/e900-panel.rc')
         tx.write('/etc/security/otacerts.zip', recovery.trust_store())
         tx.write(contract.MARKER, contract.ota_marker(build))
+        version, notes = changelog()
+        tx.write(contract.CHANGES, json.dumps(dict(build=build, version=version, notes=notes),
+                                              ensure_ascii=False).encode('utf8'))
         # The donor patch targets a different boot/recovery pair. Do not allow
         # boot-time writes to recovery. A matching USB image provisions it once.
         tx.remove('/recovery-from-boot.p')

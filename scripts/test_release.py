@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from fh8188 import contract, media, recovery, remote
 import release
+import tide_ota
 
 
 class UsbReleaseTest(unittest.TestCase):
@@ -57,6 +58,20 @@ class UsbReleaseTest(unittest.TestCase):
         notes = self.notes.read_text(encoding='utf8')
         self.assertIn('Xiaobai.apk', notes)
         self.assertIn(self.commit, notes)
+
+    def test_same_changes_in_both_release_pages_and_tide(self):
+        self.publish()
+        package = self.root / tide_ota.PACKAGE
+        package.write_bytes(b'fixture')
+        body = tide_ota.signed_body(34, package)
+        target = json.loads(body.split(b'\n', 1)[1])
+        for path in (self.notes, self.root / 'ota-notes.md'):
+            page = path.read_text(encoding='utf8')
+            changes = page.split('## 更新内容\n', 1)[1].split('\n## ', 1)[0].strip()
+            self.assertEqual(changes, target['notes'])
+            self.assertIn('设备与系统 → 系统更新', page)
+            self.assertEqual(page.count('## 更新内容'), 1)
+        self.assertNotIn(release.USB, (self.root / 'ota-notes.md').read_text(encoding='utf8'))
 
     def test_settings_and_preload_inventory(self):
         checks = self.report['image_checks']

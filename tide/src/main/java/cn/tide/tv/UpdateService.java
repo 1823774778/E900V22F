@@ -62,14 +62,14 @@ public final class UpdateService extends Service {
         super.onCreate();
         state = state(this);
         notices = getSystemService(NotificationManager.class);
-        notices.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "系统软件更新", NotificationManager.IMPORTANCE_LOW));
+        notices.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "系统更新", NotificationManager.IMPORTANCE_LOW));
     }
 
     private Notification notification(String text, int percent, boolean ongoing) {
         Intent open = new Intent(this, UpdatesActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent tap = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder note = new Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_upgrade).setContentTitle("潮汐软件更新").setContentText(text)
+                .setSmallIcon(R.drawable.ic_upgrade).setContentTitle("潮汐系统更新").setContentText(text)
                 .setOnlyAlertOnce(true).setOngoing(ongoing).setContentIntent(tap).setAutoCancel(!ongoing);
         if (ongoing) note.setProgress(100, Math.max(0, percent), percent < 0);
         if (ongoing && canPause()) {

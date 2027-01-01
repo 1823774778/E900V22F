@@ -22,6 +22,7 @@ STOCK_SETTINGS = {
     '/app/FHSettings/FHSettings.apk': '6e5990de34da384c68e657b5608c7e1e3b8b72d50e7905bb5b779ab1b814ca88',
 }
 MARKER = '/etc/e900v22f-ota.prop'
+CHANGES = '/etc/tide-changes.json'
 
 
 def ota_marker(build):
@@ -182,6 +183,8 @@ def verify(base, items, work, build):
         require(vendor.file(remote.CMCC_IDC) == remote.CMCC_MIC, 'missing CMCC microphone capability')
         home = verify_home(system, vendor)
         verify_identity(system, build)
+        require(system.metadata(system.find(CHANGES)) == (0o100644, 0, 0, b'u:object_r:system_file:s0\0'),
+                'firmware release notes must be readable by Tide')
         checks = kernel_requirements(config, system.file('/compatibility_matrix.xml'))
         require(checks == 188, 'unexpected ARM kernel requirement count')
         platform = ET.fromstring(system.file('/etc/permissions/platform.xml'))

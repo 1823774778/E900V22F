@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import zipfile
 
-from build_8188 import USB, VERSION
+from build_8188 import USB, VERSION, changelog
 from fh8188 import contract, media, recovery, remote
 from fh8188.panel import require
 
@@ -14,15 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = '1823774778/E900V22F'
 ASSETS = {USB, 'HaloTV.apk', 'Xiaobai.apk', 'boot-contract.json', 'CHANGELOG.md', 'HaloTV-Licenses.zip'}
 LICENSES = ('LICENSE', 'LICENSE-HaloTV.md', 'LICENSE-SCOPE.md', 'LICENSE-MIT.txt', 'NOTICE.md', 'FONT-LICENSE-OFL.txt')
-
-
-def changelog():
-    text = (ROOT/'CHANGELOG.md').read_text(encoding='utf8')
-    title, _, body = text.split('\n## ', 2)[1].strip().partition('\n')
-    version = title.split()[0]
-    require(re.fullmatch(r'\d+\.\d+\.\d+', version) and 0 < len(body.strip()) <= 1200, 'invalid current changelog')
-    require(version == VERSION, 'wrong changelog version')
-    return version, body.strip()
 
 
 def verify(dist, number, commit):
@@ -60,13 +51,28 @@ def publish(dist, number, commit, notes_path, halotv):
     sums = dist/'SHA256SUMS.txt'
     require({p.name for p in dist.iterdir() if p != sums} == ASSETS, 'unexpected release files')
     sums.write_bytes(''.join(f'{media.sha256(dist/name)}  {name}\n' for name in sorted(ASSETS)).encode('ascii'))
-    intro = f'''# E900V22F 8188 · {version} · 构建 {number}
+    summary = f'''# E900V22F 8188 · {version} · 构建 {number}
+
+## 更新内容
 
 {notes}
 
-### 安装说明
+## 系统更新与数据
 
-- 已安装潮汐设置的匹配固件可在「设备与系统 → 软件更新」检查升级。历史升级曾出现重启后反复进入 Recovery 的反馈，单槽设备请先备份数据。
+- 已安装潮汐设置的匹配固件可在「设备与系统 → 系统更新」检查新版本。
+- OTA 安装程序仅写入 `system` 和 `vendor`，按保留用户数据设计。单槽设备没有自动回滚，历史版本有升级后反复进入 Recovery 的反馈，实机保留数据启动仍待验证。升级前请先备份。[保留数据升级分析](https://github.com/{REPO}/blob/{commit}/OTA-DATA.md)
+'''
+    ota_notes = summary + f'''
+## 安装方式
+
+从潮汐设置发起下载，校验通过后确认重启。此页提供 OTA 整包、签名清单和校验值。[同版 USB 镜像与安装说明](https://github.com/{REPO}/releases/tag/suite-build-{number})
+
+源码提交 `{commit}`
+'''
+    notes_path.with_name('ota-notes.md').write_text(ota_notes, encoding='utf8')
+    intro = summary + f'''
+## 安装说明
+
 - 使用 `{USB}` 线刷。仅适用于匹配的 S905L3S / S905L3SB、GXLX3 AZ201 2G 板。线刷可能清空数据，请核对板号、备份并准备恢复方案。实体盒子启动与按键待验证。
 - `HaloTV.apk` 为 [HaloTV 5.4 标准版](https://github.com/Null9797/halo-tv/releases/tag/v5.4-halo)，仅供个人家庭非商业使用。`Xiaobai.apk` 为小白文件管理器 TV 版。单装这两个 APK 只会更新对应应用。
 - 使用 `SHA256SUMS.txt` 核对附件。[固件说明](https://github.com/{REPO}/blob/{commit}/README.md) · [完整日志](https://github.com/{REPO}/blob/{commit}/CHANGELOG.md)

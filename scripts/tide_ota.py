@@ -8,7 +8,8 @@ import tempfile
 
 import build_ota
 import release
-from fh8188 import media, recovery
+from fh8188 import contract, media, recovery
+from fh8188.filesystem import Reader
 from fh8188.panel import require
 
 PACKAGE = 'E900V22F-Suite-OTA.zip'
@@ -27,6 +28,10 @@ def prepare(build, work, updater, key, out):
     require(34 <= build <= 2100000000, 'bad Tide build number')
     out.mkdir(exist_ok=True, parents=True)
     package = out / PACKAGE
+    version, notes = release.changelog()
+    with Reader(work / 'system.raw') as system:
+        embedded = json.loads(system.file(contract.CHANGES))
+        require(embedded == dict(build=build, version=version, notes=notes), 'installed changes differ from release')
     build_ota.build(work, updater, build, key, package)
     body = signed_body(build, package)
     with tempfile.TemporaryDirectory() as tmp:

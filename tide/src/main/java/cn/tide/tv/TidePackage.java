@@ -45,7 +45,7 @@ final class TidePackage {
         notes = info.getString("notes");
         require(build == expected && build > installed && build >= 34 && build <= 2100000000);
         require(size > 0 && size <= 1073741824L && hash.matches("[0-9a-f]{64}"));
-        require(version.matches("[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}") && notes.length() <= 2400);
+        require(version.matches("[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}") && !notes.trim().isEmpty() && notes.length() <= 2400);
         require(DEVICE.equals(info.getString("device")) && CHANNEL.equals(info.getString("channel"))
                 && RECOVERY.equals(info.getString("recovery")) && NAME.equals(info.getString("file"))
                 && "full-keep-data".equals(info.getString("mode")));

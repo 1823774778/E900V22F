@@ -147,6 +147,7 @@ jobs:
           path: |
             dist/
             work/release-notes.md
+            work/ota-notes.md
             work/tide-ota/
           compression-level: 0
           retention-days: 3
@@ -182,12 +183,15 @@ jobs:
             test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
           }
           stage() {
-            local tag=$1 dir=$2 title=$3 endpoint
+            local tag=$1 dir=$2 title=$3 notes=$4 endpoint
             current
             if gh release view "$tag" --json isDraft,targetCommitish > status.json 2>/dev/null; then
               jq -e --arg sha "$GITHUB_SHA" '.targetCommitish == $sha' status.json
+              if jq -e '.isDraft' status.json >/dev/null; then
+                gh release edit "$tag" --title "$title" --notes-file "$notes"
+              fi
             else
-              gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes-file work/release-notes.md
+              gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes-file "$notes"
               echo '{"isDraft":true}' > status.json
             fi
             if jq -e '.isDraft' status.json >/dev/null; then
@@ -196,6 +200,8 @@ jobs:
                 sleep 10
               done
             fi
+            gh release view "$tag" --json body | jq -e --rawfile expected "$notes" \
+              'def normalized: gsub("\r\n"; "\n") | sub("\n+$"; ""); (.body | normalized) == ($expected | normalized)'
             endpoint=$(gh release view "$tag" --json apiUrl --jq .apiUrl)
             gh api "$endpoint/assets" --jq '.[] | [.name, .size, .state, .digest] | @tsv' | sort > uploaded
             for f in "$dir"/*; do
@@ -205,8 +211,8 @@ jobs:
           }
           tag="suite-build-$SUITE_BUILD"
           ota="tide-ota-$SUITE_BUILD"
-          stage "$tag" dist "E900V22F 8188 · 构建 $SUITE_BUILD"
-          stage "$ota" work/tide-ota "潮汐系统更新 · 构建 $SUITE_BUILD"
+          stage "$tag" dist "E900V22F 8188 · 构建 $SUITE_BUILD" work/release-notes.md
+          stage "$ota" work/tide-ota "潮汐系统更新 · 构建 $SUITE_BUILD" work/ota-notes.md
           current
           gh release edit "$ota" --draft=false --prerelease --latest=false
           curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/download/$ota/tide.json" -o work/public-ticket
