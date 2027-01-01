@@ -26,7 +26,7 @@ final class NetworkDebug {
     }
 
     static boolean usbSupported(Context c) {
-        return android.os.Process.myUid() < 100000 && (TidePackage.installed() > 0
+        return android.os.Process.myUid() < 100000 && (TidePackage.southBuild() > 0
                 || new File("/system/bin/adbd").exists() || new File("/sbin/adbd").exists()
                 || !property("init.svc.adbd").isEmpty())
                 && c.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED;

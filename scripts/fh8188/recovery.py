@@ -1,8 +1,5 @@
-"""Build the new fh8188-v1 ROM's Android 9 recovery image and release trust store.
-
-This is part of initial USB image assembly. It is never run on a device. No
-OTA contains recovery, dtb or boot. The kernel, executable code, fstab and
-second stage all come from the SHA-256 pinned 8188 input without changes.
+"""Use the pinned South image for USB builds. Keep the old fh8188-v1
+builder and trust store for compatibility with historical audits.
 """
 import gzip
 import hashlib
@@ -158,9 +155,13 @@ def build(base, items, target):
 
 # Keep historical constants intact for audits and old signed OTA fixtures.
 SOUTH_CHANNEL = 'fh8188-south-usb'
-SOUTH_BUILDS = (28, 29)
+SOUTH_FROM = 40
 SOUTH_INPUT = '0df78e947996e84736bb3e4f75b2947c2a56258b25c7a22ca6422940949e74d0'
 SOUTH_PARTITION = 'e94aca7059bb9b8db78cd37b555fa5583a124ad0127512d87b0b87928bceb847'
+
+
+def uses_south(build):
+    return build in (28, 29) or build >= SOUTH_FROM
 
 
 def south(target):

@@ -29,7 +29,7 @@ NETWORK_INIT = '/etc/init/e900-network.rc'
 
 def ota_marker(build):
     require(type(build) is int and 14 <= build <= 2100000000, 'invalid firmware build')
-    channel, digest = (recovery.SOUTH_CHANNEL, recovery.SOUTH_PARTITION) if build in recovery.SOUTH_BUILDS else (recovery.CHANNEL, recovery.RELEASE_SHA256)
+    channel, digest = (recovery.SOUTH_CHANNEL, recovery.SOUTH_PARTITION) if recovery.uses_south(build) else (recovery.CHANNEL, recovery.RELEASE_SHA256)
     return (f'ro.e900v22f.build={build}\nro.e900v22f.channel={channel}\n'
             f'ro.e900v22f.recovery={digest}\n').encode('ascii')
 
@@ -60,14 +60,14 @@ def verify_settings(system, vendor):
     grants = policy.findall('privapp-permissions')
     require(len(grants) == 1 and grants[0].get('package') == remote.SETTINGS
             and {p.get('name') for p in grants[0]} == {
-                'android.permission.WRITE_SECURE_SETTINGS', 'android.permission.RECOVERY',
+                'android.permission.WRITE_SECURE_SETTINGS',
                 'android.permission.CHANGE_COMPONENT_ENABLED_STATE',
                 'android.permission.SET_TIME',
                 'android.permission.SET_TIME_ZONE',
                 'android.permission.CHANGE_CONFIGURATION',
                 'android.permission.GET_APP_OPS_STATS',
                 'android.permission.BLUETOOTH_PRIVILEGED',
-                'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM'},
+                'android.permission.REBOOT'},
             'unexpected Tide permissions')
     for name in ('libvosk.so', 'libjnidispatch.so', 'libe900voice.so', 'libe900brain.so'):
         require(system.find(TIDE_ROOT + '/lib/arm/' + name) is not None, 'missing recognition library ' + name)
@@ -170,11 +170,9 @@ def verify(base, items, work, build):
     init = boot_files['init.rc'][1]
     require(b'mkdir /cache/recovery 0770 system cache' in init, 'missing Recovery staging directory')
     image = (work / 'recovery.img').read_bytes()
-    require(recovery.sha(image) == recovery.RELEASE_SHA256, 'unexpected OTA Recovery')
+    require(recovery.uses_south(build) and len(image) == recovery.SIZE
+            and recovery.sha(image) == recovery.SOUTH_PARTITION, 'unexpected South Recovery')
     ramdisk = recovery.cpio(gzip.decompress(recovery.parts(image)[1]))
-    require(recovery.sha(ramdisk['res/keys'][1]) == recovery.KEY_SHA256 and
-            b'ro.e900v22f.recovery=' + recovery.CHANNEL.encode() in ramdisk['prop.default'][1].splitlines(),
-            'wrong OTA verification key or Recovery channel')
     table = mount_table(ramdisk['etc/recovery.fstab'][1])
     for name in ('system', 'vendor', 'data', 'cache'):
         require(name in ramdisk and ('/dev/block/' + name, '/' + name, 'ext4') in table,
@@ -193,6 +191,9 @@ def verify(base, items, work, build):
         require(vendor.file(remote.CMCC_IDC) == remote.CMCC_MIC, 'missing CMCC microphone capability')
         home = verify_home(system, vendor)
         verify_identity(system, build)
+        expected_id = b'ro.expect.recovery_id=0x' + image[576:608].hex().encode()
+        require(expected_id in system.file('/build.prop').splitlines(), 'wrong South recovery ID')
+        require(system.find('/recovery-from-boot.p') is None, 'unexpected Recovery overwrite patch')
         debug = [line.strip() for line in system.file(DEBUG_INIT).splitlines()
                  if line.strip() and not line.lstrip().startswith(b'#')]
         require(debug == [b'on property:service.adb.tcp.port=5555 && property:ro.adb.secure=1',

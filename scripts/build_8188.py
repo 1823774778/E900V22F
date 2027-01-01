@@ -15,7 +15,7 @@ from fh8188.panel import require
 
 ROOT = Path(__file__).resolve().parents[1]
 USB = 'E900V22F-Suite-USB.img'
-VERSION = '1.19.0'
+VERSION = '1.19.1'
 XIAOBAI_CERT = '6e4cead8b3b709913b83a18563cfb9437903626a3acae4ffd092005a09610c0d'
 REMOVED = ['/priv-app/FHStartHome', '/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServiced.apk',
            '/app/SystemXiri_release-2.0.4',
@@ -135,9 +135,9 @@ def system(work, halotv, tide, build, recovery_id):
         require(tx.reader.find('/bin/uncrypt') is not None and b'service setup-bcb ' in tx.reader.file('/etc/init/uncrypt.rc'),
                 'missing RecoverySystem service')
         tx.edit('/build.prop', lambda data: properties(data, {**remote.HOME_PROPS, 'ro.e900v22f.build': str(build),
-                'ro.expect.recovery_id': recovery_id, 'ro.e900v22f.recovery': recovery.RELEASE_SHA256,
+                'ro.expect.recovery_id': recovery_id, 'ro.e900v22f.recovery': recovery.SOUTH_PARTITION,
                 'ro.e900v22f.suite': VERSION, 'ro.e900v22f.desktop': 'halotv',
-                'ro.e900v22f.settings': remote.SETTINGS, 'ro.e900v22f.channel': recovery.CHANNEL}))
+                'ro.e900v22f.settings': remote.SETTINGS, 'ro.e900v22f.channel': recovery.SOUTH_CHANNEL}))
 
 
 def vendor(work):
@@ -187,7 +187,7 @@ def main():
     parser.add_argument('--output', type=Path, default=ROOT / 'dist')
     parser.add_argument('--build', type=int, required=True)
     args = parser.parse_args()
-    require(34 <= args.build <= 2100000000, 'bad build number')
+    require(recovery.SOUTH_FROM <= args.build <= 2100000000, 'bad build number')
     work = args.work
     work.mkdir(exist_ok=True, parents=True)
     output = args.output
@@ -204,26 +204,26 @@ def assemble(args, work, output):
     parts[media.DT].write_bytes(panel.patch(original))
     print('AZ201 2G LED wiring updated, all other boards byte-identical')
     parts[media.RECOVERY] = work / 'recovery.img'
-    recovery_id, recovery_sha = recovery.build(args.base, items, parts[media.RECOVERY])
+    recovery_id, recovery_sha = recovery.south(parts[media.RECOVERY])
     system(work, args.halotv, args.tide, args.build, recovery_id)
     vendor(work)
     handoff = contract.verify(args.base, items, work, args.build)
     print('Verified Tide settings and HOME routes:', handoff['settings'], handoff['default_home'])
-    print('::notice::Verified fh8188-v1 Recovery and user preloads:', handoff['user_apps'])
+    print('::notice::Verified South USB Recovery and user preloads:', handoff['user_apps'])
     for i in (media.SYSTEM, media.VENDOR):
         media.encode(work / (items[i].sub + '.raw'), parts[i])
     candidate = work / (USB + '.building')
     media.pack(args.base, candidate, header, items, parts)
     report = media.verify(args.base, candidate, items, parts, work)
     panel.verify(original, parts[media.DT].read_bytes())
-    report.update(build=args.build, version=VERSION, channel=recovery.CHANNEL, recovery_sha256=recovery_sha,
+    report.update(build=args.build, version=VERSION, channel=recovery.SOUTH_CHANNEL, recovery_sha256=recovery_sha,
                   base_sha256=media.BASE_SHA256, halotv_sha256=media.sha256(args.halotv),
                   halotv_version=os.environ['HALO_VERSION'],
                   tide_sha256=media.sha256(args.tide),
                   xiaobai_sha256=media.sha256(contract.XIAOBAI_APK),
                   panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
-                  remote_layouts=remote.REMOTES, image_checks=handoff, online_ota=False, tide_ota=True, hardware_tested=False)
+                  remote_layouts=remote.REMOTES, image_checks=handoff, online_ota=False, tide_ota=False, hardware_tested=False)
     candidate.replace(output / USB)
     for src, dest in [(contract.XIAOBAI_APK, 'Xiaobai.apk'), (args.halotv, 'HaloTV.apk')]:
         if src.resolve() != (output / dest).resolve():

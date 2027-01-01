@@ -34,8 +34,9 @@ class UsbReleaseTest(unittest.TestCase):
         file_manager.start()
         self.addCleanup(file_manager.stop)
         self.commit = '1' * 40
-        self.report = dict(build=34, version=release.VERSION, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
-                           recovery_sha256=recovery.RELEASE_SHA256, online_ota=False, tide_ota=True, tide_sha256='a' * 64,
+        self.report = dict(build=40, version=release.VERSION, channel=recovery.SOUTH_CHANNEL, base_sha256=media.BASE_SHA256,
+                           recovery_sha256=recovery.SOUTH_PARTITION, partitions=dict(recovery=recovery.SOUTH_PARTITION),
+                           online_ota=False, tide_ota=False, tide_sha256='a' * 64,
                            image_checks=dict(readable_ota_identity=contract.MARKER, identity_matches_build_prop=True,
                                              default_home='app.halotv.launcher/app.orchard.tv.MainActivity',
                                              settings='cn.tide.tv/cn.tide.tv.HarborActivity',
@@ -46,7 +47,7 @@ class UsbReleaseTest(unittest.TestCase):
 
     def publish(self):
         (self.dist/'boot-contract.json').write_text(json.dumps(self.report), encoding='utf8')
-        release.publish(self.dist, 34, self.commit, self.notes, self.root)
+        release.publish(self.dist, 40, self.commit, self.notes, self.root)
 
     def test_only_usb_apks_and_documentation(self):
         self.publish()
@@ -61,19 +62,23 @@ class UsbReleaseTest(unittest.TestCase):
         self.assertIn('Xiaobai.apk', notes)
         self.assertIn(self.commit, notes)
 
-    def test_same_changes_in_both_release_pages_and_tide(self):
+    def test_south_usb_only(self):
         self.publish()
-        package = self.root / tide_ota.PACKAGE
-        package.write_bytes(b'fixture')
-        body = tide_ota.signed_body(34, package)
-        target = json.loads(body.split(b'\n', 1)[1])
-        for path in (self.notes, self.root / 'ota-notes.md'):
-            page = path.read_text(encoding='utf8')
-            changes = page.split('## 更新内容\n', 1)[1].split('\n## ', 1)[0].strip()
-            self.assertEqual(changes, target['notes'])
-            self.assertIn('设备与系统 → 系统更新', page)
-            self.assertEqual(page.count('## 更新内容'), 1)
-        self.assertNotIn(release.USB, (self.root / 'ota-notes.md').read_text(encoding='utf8'))
+        page = self.notes.read_text(encoding='utf8')
+        self.assertIn(release.changelog()[1], page)
+        self.assertIn('华南 Recovery', page)
+        self.assertFalse((self.root / 'ota-notes.md').exists())
+        with self.assertRaisesRegex(ValueError, 'USB-only'):
+            tide_ota.signed_body(40, self.root / tide_ota.PACKAGE)
+        target = self.root / 'recovery.img'
+        _, digest = recovery.south(target)
+        self.assertEqual(digest, recovery.SOUTH_PARTITION)
+        original = (release.ROOT/'lab/south/recovery.img').read_bytes()
+        self.assertEqual(target.read_bytes(), original.ljust(recovery.SIZE, bytes(1)))
+        for number in (28, 29, 40, 41):
+            self.assertIn(recovery.SOUTH_PARTITION.encode(), contract.ota_marker(number))
+        for number in (27, 30, 38, 39):
+            self.assertIn(recovery.RELEASE_SHA256.encode(), contract.ota_marker(number))
 
     def test_settings_and_preload_inventory(self):
         checks = self.report['image_checks']
@@ -91,9 +96,11 @@ class UsbReleaseTest(unittest.TestCase):
                 (self.dist/filename).unlink()
 
     def test_block_mismatched_or_ambiguous_image(self):
-        for fields in ({'tide_ota': False}, {'tide_sha256': ''}, {'online_ota': True}, {'online_ota': 0}, {'build': 19}, {'suite_sha256': '0'*64},
+        for fields in ({'tide_ota': True}, {'partitions': {}}, {'channel': recovery.CHANNEL},
+                       {'tide_sha256': ''}, {'online_ota': True}, {'online_ota': 0},
+                       {'build': 19}, {'suite_sha256': '0'*64},
                        {'htv_sha256': '1'*64}, {'xiaobai_sha256': '0'*64}, {'halotv_sha256': '0'*64},
-                       {'recovery_sha256': recovery.SOUTH_PARTITION}, {'sha256': '1'*64}, {'image_checks': {}}):
+                       {'recovery_sha256': recovery.RELEASE_SHA256}, {'sha256': '1'*64}, {'image_checks': {}}):
             with self.subTest(fields=fields), patch.dict(self.report, fields), self.assertRaises(ValueError):
                 self.publish()
         del self.report['online_ota']

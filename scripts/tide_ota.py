@@ -17,6 +17,7 @@ TICKET = 'tide.json'
 
 
 def signed_body(build, package):
+    require(not recovery.uses_south(build), 'South Recovery builds are USB-only')
     version, notes = release.changelog()
     fields = dict(device='p291_iptv', channel=recovery.CHANNEL, recovery=recovery.RELEASE_SHA256,
                   mode='full-keep-data', file=PACKAGE, build=build, version=version,
@@ -25,7 +26,7 @@ def signed_body(build, package):
 
 
 def prepare(build, work, updater, key, out):
-    require(34 <= build <= 2100000000, 'bad Tide build number')
+    require(34 <= build < recovery.SOUTH_FROM, 'bad Tide build number')
     out.mkdir(exist_ok=True, parents=True)
     package = out / PACKAGE
     version, notes = release.changelog()

@@ -23,7 +23,7 @@ final class ReleaseNotes {
             byte[] data = Files.readAllBytes(Paths.get("/system/etc/tide-changes.json"));
             return read(new String(data, StandardCharsets.UTF_8), number);
         } catch (IOException | JSONException | SecurityException unavailable) {
-            return new ReleaseNotes("", "本机没有随附版本说明，检查更新后可查看新版内容。");
+            return new ReleaseNotes("", "未找到与本机构建匹配的版本说明。");
         }
     }
 

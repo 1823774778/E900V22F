@@ -56,13 +56,26 @@ final class TidePackage {
     }
 
     static int installed() {
+        return installed(false);
+    }
+
+    static int southBuild() {
+        return installed(true);
+    }
+
+    private static int installed(boolean south) {
         Properties firmware = new Properties();
         try (InputStream stream = new FileInputStream("/system/etc/e900v22f-ota.prop")) {
             firmware.load(stream);
+            int number = Integer.parseInt(firmware.getProperty("ro.e900v22f.build"));
+            if (south) {
+                return number >= 40 && "fh8188-south-usb".equals(firmware.getProperty("ro.e900v22f.channel"))
+                        && "e94aca7059bb9b8db78cd37b555fa5583a124ad0127512d87b0b87928bceb847"
+                                .equals(firmware.getProperty("ro.e900v22f.recovery")) ? number : 0;
+            }
             if (!CHANNEL.equals(firmware.getProperty("ro.e900v22f.channel"))
                     || !RECOVERY.equals(firmware.getProperty("ro.e900v22f.recovery"))) return 0;
-            int number = Integer.parseInt(firmware.getProperty("ro.e900v22f.build"));
-            return number >= 25 && number != 28 && number != 29 ? number : 0;
+            return number >= 25 && number < 40 && number != 28 && number != 29 ? number : 0;
         } catch (IOException | IllegalArgumentException missing) {
             return 0;
         }
