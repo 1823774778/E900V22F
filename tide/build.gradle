@@ -1,5 +1,6 @@
 plugins {
     id 'com.android.application' version '8.5.2'
+    id 'org.jetbrains.kotlin.android' version '1.9.24'
 }
 
 android {
@@ -10,8 +11,8 @@ android {
         applicationId 'cn.tide.tv'
         minSdk 28
         targetSdk 33
-        versionCode providers.environmentVariable('SUITE_BUILD').orElse('38').get().toInteger()
-        versionName '1.18.2'
+        versionCode providers.environmentVariable('SUITE_BUILD').orElse('39').get().toInteger()
+        versionName '1.19.0'
     }
 
     buildTypes {
@@ -30,6 +31,7 @@ android {
     packaging {
         jniLibs.useLegacyPackaging = true
     }
+    kotlinOptions { jvmTarget = '1.8' }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8

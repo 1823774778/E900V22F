@@ -100,7 +100,11 @@ final class RadioPages {
     }
 
     private List<Entry> wiredEntries(List<Entry> result) {
-        result.add(new Entry(R.drawable.ic_lan, "有线网络", "IP 地址、网关与 DNS", this::ethernet));
+        if (host.getSystemService(ConnectivityManager.class) != null
+                && (host.getPackageManager().hasSystemFeature("android.hardware.ethernet")
+                || Device.hasTransport(host, NetworkCapabilities.TRANSPORT_ETHERNET)
+                || new java.io.File("/sys/class/net/eth0").exists()))
+            result.add(new Entry(R.drawable.ic_lan, "有线网络", "IP 地址、网关与 DNS", this::ethernet));
         android.location.LocationManager locations = host.getSystemService(android.location.LocationManager.class);
         if (locations != null && (Device.wifi(host) != null || Device.bluetooth(host) != null)) {
             boolean location = locations.isLocationEnabled();

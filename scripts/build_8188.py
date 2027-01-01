@@ -15,7 +15,7 @@ from fh8188.panel import require
 
 ROOT = Path(__file__).resolve().parents[1]
 USB = 'E900V22F-Suite-USB.img'
-VERSION = '1.18.2'
+VERSION = '1.19.0'
 XIAOBAI_CERT = '6e4cead8b3b709913b83a18563cfb9437903626a3acae4ffd092005a09610c0d'
 REMOVED = ['/priv-app/FHStartHome', '/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServiced.apk',
            '/app/SystemXiri_release-2.0.4',
@@ -78,6 +78,8 @@ def check_tide(path, tools, build):
             'unexpected Tide package or version')
     with zipfile.ZipFile(path) as apk:
         require(apk.testzip() is None, 'invalid Tide APK')
+        require(apk.read('assets/HaloTV-MIT.txt') == (ROOT / 'tide/src/main/assets/HaloTV-MIT.txt').read_bytes(),
+                'missing settings source notice')
         require(not any(name.startswith('assets/listen/') or name.lower().endswith(('.gguf', '.fst', '.mdl'))
                         for name in apk.namelist()), 'bundled model detected')
 
@@ -117,6 +119,7 @@ def system(work, halotv, tide, build, recovery_id):
                 allow += (name + ';\n').encode()
         tx.write('/opt/etc/delayWhiteApps.txt', allow)
         tx.write('/etc/init/e900-panel.rc', ROOT / 'rootfs/e900-panel.rc')
+        tx.write(contract.DEBUG_INIT, ROOT / 'rootfs/e900-adb.rc')
         tx.write(contract.NETWORK_INIT, ROOT / 'rootfs/e900-network.rc')
         tx.write('/etc/security/otacerts.zip', recovery.trust_store())
         tx.write(contract.MARKER, contract.ota_marker(build))

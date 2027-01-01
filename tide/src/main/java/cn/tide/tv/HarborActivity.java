@@ -1,28 +1,23 @@
 package cn.tide.tv;
 
 import android.content.Intent;
-import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.Date;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Supplier;
 
 public final class HarborActivity extends SeaActivity implements KeyRelay.Window {
     static final String ROUTE = "cn.tide.tv.page.";
-    private static final int PAGE_SIZE = 6;
+    private static final int VISIBLE = 8;
     private static final int[] SYMBOLS = {R.drawable.ic_lan, R.drawable.ic_media, R.drawable.ic_apps,
-            R.drawable.ic_pad, R.drawable.ic_voice, R.drawable.ic_system};
-    private static final String[] TITLES = {"网络连接", "画面与声音", "应用管理", "遥控与按键", "语音与模型", "设备与系统"};
+            R.drawable.ic_pad, R.drawable.ic_voice, R.drawable.ic_signal, R.drawable.ic_tune, R.drawable.ic_system};
+    private static final String[] TITLES = {"网络连接", "画面与声音", "应用管理", "遥控与按键", "语音与模型", "通知管理", "辅助功能", "设备与系统"};
 
     static final class Entry {
         final int symbol;
@@ -46,7 +41,10 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     private static final class Sheet {
         final String section, caption;
         final Supplier<List<Entry>> build;
-        int selected;
+        int selected, first, tab;
+        boolean onTabs;
+        int splitAt;
+        final List<String> labels = new ArrayList<>();
         Sheet(String section, String caption, Supplier<List<Entry>> build) {
             this.section = section;
             this.caption = caption;
@@ -58,6 +56,12 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     private final List<View> focusables = new ArrayList<>();
     private final Runnable update = this::redraw;
     private int tile, itemCount;
+    private boolean rail, changing;
+    private final List<Integer> categories = new ArrayList<>();
+    private final List<View> tabs = new ArrayList<>();
+    private final List<View> navigation = new ArrayList<>();
+    private TextView hint;
+    private List<Entry> items;
     private VolumeStrip volume;
 
     boolean updateVolume() {
@@ -98,22 +102,31 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     }
 
     private void route(Intent intent) {
-        path.clear();
-        tile = 0;
         clearCapture();
-        if ((ROUTE + Shortcuts.NETWORK).equals(intent.getAction())) menus.open(0);
-        if ((ROUTE + "models").equals(intent.getAction())) {
-            menus.open(4);
-            menus.models();
-        }
-        if ((ROUTE + Shortcuts.AUDIO).equals(intent.getAction())) menus.open(1);
+        categories.clear();
+        for (int i = 0; i < TITLES.length; i++) if (menus.supports(i)) categories.add(i);
+        String action = intent.getAction();
+        boolean models = (ROUTE + "models").equals(action);
+        boolean audio = (ROUTE + Shortcuts.AUDIO).equals(action);
+        select(models ? 4 : audio ? 1 : 0, !models && !audio && !(ROUTE + Shortcuts.NETWORK).equals(action));
+        if (models) { path.peek().tab = 1; menus.models(); }
+    }
+
+    private void select(int index, boolean sidebar) {
+        if (showing("蓝牙与配件")) radios.stopScan();
+        path.clear();
+        tile = index;
+        changing = true;
+        try { menus.open(index); } finally { changing = false; }
+        rail = sidebar;
+        path.peek().onTabs = sidebar;
+        redraw();
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         route(intent);
-        redraw();
     }
 
     @Override protected void onResume() {
@@ -147,24 +160,9 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
             }
             return true;
         }
-        if (event.getAction() == KeyEvent.ACTION_DOWN && !path.isEmpty()) {
-            Sheet sheet = path.peek();
-            int index = sheet.selected;
-            if (index == 0 && volume != null && (code == KeyEvent.KEYCODE_DPAD_LEFT
-                    || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-                changeVolume(code);
-                return true;
-            }
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN) index++;
-            else if (code == KeyEvent.KEYCODE_DPAD_UP) index--;
-            else if (code == KeyEvent.KEYCODE_DPAD_RIGHT && itemCount > PAGE_SIZE) index += PAGE_SIZE;
-            else if (code == KeyEvent.KEYCODE_DPAD_LEFT && itemCount > PAGE_SIZE) index -= PAGE_SIZE;
-            else return super.dispatchKeyEvent(event);
-            index = Math.max(0, Math.min(itemCount - 1, index));
-            if (sheet.selected / PAGE_SIZE != index / PAGE_SIZE) {
-                sheet.selected = index;
-                redraw();
-            } else if (!focusables.isEmpty()) focusables.get(index % PAGE_SIZE).requestFocus();
+        if (!scanMode && !path.isEmpty() && code >= KeyEvent.KEYCODE_DPAD_UP
+                && code <= KeyEvent.KEYCODE_DPAD_RIGHT) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) navigate(code);
             return true;
         }
         boolean result = super.dispatchKeyEvent(event);
@@ -176,12 +174,14 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     @Override public void onBackPressed() {
         if (showing("蓝牙与配件")) radios.stopScan();
         if (scanMode) clearCapture();
-        else if (!path.isEmpty()) path.pop();
+        else if (path.size() > 1) path.pop();
+        else if (!rail) rail = true;
         else { finish(); return; }
         redraw();
     }
 
     void menu(String section, String name, Supplier<List<Entry>> choices) {
+        rail = false;
         path.push(new Sheet(section, name, choices));
         redraw();
     }
@@ -201,101 +201,213 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     }
 
     void redraw() {
-        if (!started || scanMode || isFinishing()) return;
-        int selected = path.isEmpty() ? tile : path.peek().selected;
-        volume = null;
-        focusables.clear();
-        fresh(path.isEmpty() ? 0 : 0x94101424);
-        if (path.isEmpty()) dashboard();
-        else sheet(path.peek(), selected);
-        if (showing("本地模型") && SpeechFiles.downloading()) {
-            page.removeCallbacks(update);
-            page.postDelayed(update, 1200);
-        }
-        if (focusables.isEmpty()) return;
-        int desired = path.isEmpty() ? selected : Math.min(selected, itemCount - 1) % PAGE_SIZE;
-        View focus = focusables.get(Math.max(0, desired));
-        focus.requestFocus();
-        if (focus.isFocused()) focus.getOnFocusChangeListener().onFocusChange(focus, true);
-    }
-
-    private void track(FrameLayout item, int position) {
-        View.OnFocusChangeListener style = item.getOnFocusChangeListener();
-        item.setOnFocusChangeListener((v, active) -> {
-            style.onFocusChange(v, active);
-            if (!active) return;
-            if (path.isEmpty()) tile = position;
-            else path.peek().selected = position;
-        });
-        focusables.add(item);
-    }
-
-    private void dashboard() {
-        masthead("潮汐设置", R.drawable.ic_wave);
-        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        String greeting = hour < 6 ? "夜深了" : hour < 12 ? "早上好" : hour < 18 ? "下午好" : "晚上好";
-        String date = new SimpleDateFormat("M 月 d 日    EEEE", Locale.CHINA).format(new Date());
-        label(page, date, 26, MUTED, 94, 154, 600, 43, LEFT, false);
-        label(page, greeting, 78, WHITE, 89, 203, 770, 112, LEFT, true);
-        label(page, "试试说「打开小白文件管理器」", 25, WHITE, 320, 336, 685, 74, LEFT, false);
-        String[] notes = {Device.connection(this), Device.display(this) + "   ·   音量 " + Device.percent(this) + "%",
-                Device.apps(this).size() + " 个可打开的应用", radios.buttonSummary(),
-                AssistantPrefs.online(this) ? "本地识别   ·   联网问答" : "本地识别   ·   离线模式",
-                "Android " + Build.VERSION.RELEASE + "   ·   可用 " + Device.free(this)};
-        for (int i = 0; i < TITLES.length; i++) {
-            final int index = i;
-            FrameLayout card = button(90 + 480 * (i % 3), 466 + 160 * (i / 3), 460, 140, 32,
-                    TITLES[i] + "，" + notes[i], () -> menus.open(index));
-            int symbol = i == 0 && Device.wifi(this) != null ? R.drawable.ic_network : SYMBOLS[i];
-            badge(card, symbol, 27, 35, 70);
-            label(card, TITLES[i], 32, WHITE, 116, 24, 327, 49, LEFT, true).setTag(WHITE);
-            label(card, notes[i], 22, MUTED, 116, 75, 330, 41, LEFT, false).setTag(MUTED);
-            track(card, i);
-        }
-        FrameLayout assistant = pill(90, 336, 208, R.drawable.ic_voice, "小潮助手", () -> TalkActivity.open(this, true));
-        track(assistant, 6);
-        for (int i = 0; i < 3; i++) focusables.get(i).setNextFocusUpId(assistant.getId());
-        assistant.setNextFocusDownId(focusables.get(0).getId());
-        hints("方向键   选择       确定   进入       返回   退出", Build.MODEL);
-    }
-
-    private void sheet(Sheet sheet, int selected) {
-        List<Entry> items = sheet.build.get();
-        itemCount = items.size();
-        int current = Math.max(0, Math.min(itemCount - 1, selected));
-        sheet.selected = current;
-        int first = current / PAGE_SIZE * PAGE_SIZE;
-        masthead(sheet.section, R.drawable.ic_back);
-        label(page, sheet.caption, 54, WHITE, 90, 127, 1280, 86, LEFT, true);
-        if (itemCount > PAGE_SIZE) {
-            String position = (first / PAGE_SIZE + 1) + " / " + ((itemCount + PAGE_SIZE - 1) / PAGE_SIZE);
-            label(page, position, 26, MUTED, 1360, 145, 145, 60, RIGHT, false);
-        }
-        if (items.isEmpty()) centered("暂无可选项目，按返回键退出", 30, 410, 80, WHITE, false);
-        int visible = Math.min(PAGE_SIZE, items.size() - first);
-        if (visible > 0) {
-            put(page, new View(this), 90, 233, 1420, visible * 90)
-                    .setBackground(shape(0xbb323449, HAIRLINE, 31));
-        }
-        for (int i = first; i < first + visible; i++) {
-            Entry entry = items.get(i);
-            int y = 238 + (i - first) * 90;
-            if (i > first) put(page, new View(this), 186, y - 5, 1298, 1).setBackgroundColor(HAIRLINE);
-            FrameLayout line = button(98, y, 1404, 80, 23,
-                    entry.title + "，" + entry.note, entry.click);
-            badge(line, entry.symbol, 20, 15, 50);
-            label(line, entry.title, 29, WHITE, 89, 0, 670, 80, LEFT, true).setTag(WHITE);
-            if (i == 0 && sheet.caption.equals("画面与声音")) {
-                volume = put(line, new VolumeStrip(this, false), 679, 8, 686, 64);
-                track(line, i);
-                continue;
+        if (changing || !started || scanMode || isFinishing()) return;
+        if (path.isEmpty()) return;
+        Sheet sheet = path.peek();
+        items = sheet.build.get();
+        sheet.splitAt = 0;
+        sheet.labels.clear();
+        if (path.size() == 1) {
+            switch (tile) {
+                case 1: split(sheet, "声音与休眠", "画面与输出", "显示输出"); break;
+                case 2:
+                    if (items.size() > menus.appHeaderCount) {
+                        sheet.splitAt = menus.appHeaderCount;
+                        sheet.labels.add("应用与权限");
+                        sheet.labels.add("已安装应用");
+                    }
+                    break;
+                case 4: split(sheet, "助手与联网", "收音与模型", "收音设备"); break;
+                case 7: split(sheet, "系统与存储", "开发者选项", "网络调试（ADB）", "USB 调试（ADB）"); break;
             }
-            label(line, entry.note, 24, MUTED, 718, 0, entry.checked == null ? 616 : 568, 80, RIGHT, false).setTag(MUTED);
-            if (entry.checked == null) icon(line, R.drawable.ic_chevron, MUTED, 1349, 25, 30).setTag(MUTED);
-            else indicator(line, entry.checked);
-            track(line, i);
         }
-        hints(volume == null ? "上下键   选择       确定   操作       返回   上一级" : "选中媒体音量后，左右调节音量，确定切换静音", itemCount > PAGE_SIZE ? "左右键   翻页" : "");
+        if (sheet.splitAt == 0) { sheet.onTabs = false; sheet.tab = 0; }
+        else if (!sheet.labels.isEmpty()) {
+            sheet.tab = Math.min(sheet.tab, sheet.labels.size() - 1);
+            int end = sheet.tab == 0 ? sheet.splitAt : items.size();
+            items = items.subList(sheet.tab == 0 ? 0 : sheet.splitAt, end);
+        }
+        itemCount = items.size();
+        sheet.selected = Math.max(0, Math.min(sheet.selected, itemCount - 1));
+        renderRows(sheet);
+    }
+
+    private void renderRows(Sheet sheet) {
+        sheet.first = PanelWindow.start(sheet.first, sheet.selected, itemCount, visibleRows(sheet));
+        if (itemCount == 0 && path.size() == 1) rail = true;
+        volume = null;
+        navigation.clear();
+        tabs.clear();
+        focusables.clear();
+        fresh(0);
+        page.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        sidebar();
+        content(sheet);
+        page.setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        if (rail || items.isEmpty()) navigation.get(categories.indexOf(tile)).requestFocus();
+        else if (sheet.onTabs) tabs.get(sheet.tab).requestFocus();
+        else focusables.get(sheet.selected - sheet.first).requestFocus();
+        if ((showing("本地模型") && SpeechFiles.downloading()) || showing("网络调试")) {
+            page.removeCallbacks(update);
+            page.postDelayed(update, 1500);
+        }
+    }
+
+    private void split(Sheet sheet, String first, String second, String... markers) {
+        for (int i = 1; i < items.size(); i++) {
+            if (java.util.Arrays.asList(markers).contains(items.get(i).title)) {
+                sheet.labels.add(first);
+                sheet.labels.add(second);
+                sheet.splitAt = i;
+                return;
+            }
+        }
+    }
+
+    private void switchTab(Sheet sheet, int tab) {
+        if (tab < 0 || tab >= sheet.labels.size()) return;
+        sheet.tab = tab;
+        sheet.selected = sheet.first = 0;
+        sheet.onTabs = true;
+        rail = false;
+        redraw();
+    }
+
+    // Port of HaloTV Lite 329 Panels.kt: preview the category on focus.
+    // Up from the first option returns to its own category, never the last one.
+    private void navigate(int key) {
+        int delta = key == KeyEvent.KEYCODE_DPAD_UP ? -1 : key == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : 0;
+        if (rail) {
+            int at = categories.indexOf(tile) + delta;
+            if (delta != 0 && at >= 0 && at < categories.size()) select(categories.get(at), true);
+            else if (key == KeyEvent.KEYCODE_DPAD_RIGHT && itemCount > 0) {
+                rail = false;
+                redraw();
+            }
+            return;
+        }
+        Sheet sheet = path.peek();
+        if (sheet.onTabs) {
+            if (delta < 0 || (key == KeyEvent.KEYCODE_DPAD_LEFT && sheet.tab == 0)) onBackPressed();
+            else if (delta > 0) {
+                sheet.onTabs = false;
+                redraw();
+            } else switchTab(sheet, sheet.tab + (key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1));
+            return;
+        }
+        if (delta == 0 && sheet.selected == 0 && volume != null) {
+            changeVolume(key);
+            return;
+        }
+        int next = sheet.selected + delta;
+        if (next < 0 && !sheet.labels.isEmpty()) {
+            sheet.onTabs = true;
+            redraw();
+        } else if (key == KeyEvent.KEYCODE_DPAD_LEFT || next < 0) {
+            onBackPressed();
+        } else if (delta != 0 && next < itemCount) {
+            sheet.selected = next;
+            if (next < sheet.first || next >= sheet.first + focusables.size()) renderRows(sheet);
+            else focusables.get(next - sheet.first).requestFocus();
+        }
+    }
+
+    private void sidebar() {
+        put(page, new View(this), 64, 54, 430, 792).setBackground(MATERIAL.group(50, 1.667f, true));
+        put(page, new android.widget.ImageView(this), 98, 84, 58, 58).setImageResource(R.drawable.tide_mark);
+        label(page, "潮汐设置", 37, TEXT, 175, 76, 290, 72, LEFT, true);
+        for (int id : categories) {
+            FrameLayout row = button(80, 172 + navigation.size() * 81, 398, 76, 26,
+                    TITLES[id], () -> {
+                        if (tile == id && path.size() == 1) { rail = false; redraw(); }
+                        else select(id, false);
+                    });
+            navigation.add(row);
+            badge(row, id == 0 && Device.wifiConnected(this) ? R.drawable.ic_network : SYMBOLS[id], 18, 15, 46);
+            label(row, TITLES[id], 27, TEXT, 85, 0, 254, 76, LEFT, true).setTag(TEXT);
+            icon(row, R.drawable.ic_chevron, MUTED, 346, 24, 28).setTag(MUTED);
+            row.setBackground(id == tile ? shape(HaloSettingsMaterial.railCurrent, 0, 26) : null);
+            View.OnFocusChangeListener style = row.getOnFocusChangeListener();
+            row.setOnFocusChangeListener((v, focused) -> {
+                style.onFocusChange(v, focused);
+                if (!focused) v.setBackground(id == tile ? shape(HaloSettingsMaterial.railCurrent, 0, 26) : null);
+            });
+        }
+    }
+
+    private int visibleRows(Sheet sheet) { return sheet.labels.isEmpty() ? VISIBLE : VISIBLE - 1; }
+
+    private void content(Sheet sheet) {
+        String heading = path.size() > 1 ? sheet.section + "   ›   " + sheet.caption : sheet.caption;
+        label(page, heading, 40, TEXT, 548, 65, 802, 76, LEFT, true);
+        if (itemCount > visibleRows(sheet)) label(page, (sheet.first + 1) + "–" + Math.min(sheet.first + visibleRows(sheet), itemCount)
+                + " / " + itemCount, 22, MUTED, 1330, 70, 190, 68, RIGHT, false);
+        put(page, new View(this), 534, 763, 1000, 78).setBackground(shape(HaloSettingsMaterial.hintColor, 0, 25));
+        icon(page, R.drawable.ic_dot, ACCENT, 558, 785, 34);
+        hint = label(page, rail ? "上下切换分类，向右或按确定进入，返回退出" : "返回上一级",
+                23, MUTED, 606, 768, 905, 68, LEFT, false);
+        hint.setMaxLines(2);
+        if (!sheet.labels.isEmpty()) {
+            put(page, new View(this), 534, 145, 1000, 64).setBackground(shape(HaloSettingsMaterial.tabTrack, 0, 32));
+            for (int i = 0; i < sheet.labels.size(); i++) {
+                final int tab = i;
+                FrameLayout button = button(540 + i * 496, 151, 492, 52, 26, sheet.labels.get(i), () -> {
+                    if (tab != sheet.tab) switchTab(sheet, tab);
+                    else { rail = false; sheet.onTabs = false; redraw(); }
+                });
+                tabs.add(button);
+                label(button, sheet.labels.get(i), 24, TEXT, 0, 0, 492, 52, CENTER, true).setTag(TEXT);
+                button.setBackground(tab == sheet.tab ? shape(HaloSettingsMaterial.tabCurrent, 0, 26) : null);
+            }
+            if (sheet.onTabs && !rail) hint.setText("左右切换分组，按下或确定进入，上键返回分类");
+        }
+        if (items.isEmpty()) {
+            label(page, "暂无可用项目", 27, MUTED, 560, 200, 800, 68, LEFT, false);
+            return;
+        }
+        int visible = Math.min(visibleRows(sheet), itemCount - sheet.first);
+        HaloSettingsMaterial.OptionColumn group = put(page,
+                new HaloSettingsMaterial.OptionColumn(this, 1.667f), 534, sheet.labels.isEmpty() ? 163 : 221, 1000, 24 + visible * 70);
+        for (int i = sheet.first; i < sheet.first + visible; i++) {
+            final int index = i;
+            Entry entry = items.get(i);
+            FrameLayout row = new FrameLayout(this);
+            group.addView(row, new android.widget.LinearLayout.LayoutParams(-1, 70));
+            row.setFocusable(true);
+            row.setDefaultFocusHighlightEnabled(false);
+            row.setContentDescription(entry.title + "，" + entry.note);
+            row.setOnClickListener(v -> {
+                rail = false;
+                sheet.selected = index;
+                sheet.onTabs = false;
+                row.requestFocus();
+                entry.click.run();
+            });
+            focusables.add(row);
+            boolean slider = i == 0 && tile == 1 && path.size() == 1 && sheet.tab == 0 && entry.symbol == R.drawable.ic_audio;
+            TextView title = label(row, entry.title, 25, TEXT, 26, 0, slider ? 292 : 440, 70, LEFT, true);
+            TextView value = label(row, slider ? "" : entry.note, 23, MUTED, 475, 0,
+                    entry.checked == null ? 435 : 386, 70, RIGHT, false);
+            if (slider) volume = put(row, new VolumeStrip(this, false), 350, 6, 593, 58);
+            else if (entry.checked == null) icon(row, R.drawable.ic_chevron, MUTED, 922, 23, 24).setTag(MUTED);
+            else {
+                put(row, new View(this), 887, 16, 64, 38).setBackground(shape(entry.checked
+                        ? HaloSettingsMaterial.toggleOn : HaloSettingsMaterial.toggleOff, 0, 19));
+                put(row, new View(this), entry.checked ? 916 : 890, 19, 32, 32).setBackground(shape(0xffffffff, 0, 16));
+            }
+            row.setOnFocusChangeListener((v, focused) -> {
+                row.setBackground(focused ? MATERIAL.selection(27) : null);
+                title.setTextColor(focused ? 0xffffffff : TEXT);
+                value.setTextColor(focused ? 0xffffffff : MUTED);
+                if (row.getChildAt(2) instanceof android.widget.ImageView)
+                    ((android.widget.ImageView) row.getChildAt(2)).setColorFilter(focused ? 0xffffffff : MUTED);
+                group.invalidate();
+                if (!focused) return;
+                sheet.selected = index;
+                hint.setText(slider ? "左右调节媒体音量，确定切换静音，返回分类" :
+                        entry.title + (android.text.TextUtils.isEmpty(entry.note) ? "" : "  ·  " + entry.note));
+            });
+        }
     }
 
     void calibrate(String id) {
@@ -314,10 +426,10 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         pickAfterCapture = false;
         scanMode = true;
         detectOnly = diagnostics;
-        fresh(0xbd131326);
+        fresh(0);
         masthead("自定义按键", R.drawable.ic_back);
         icon(page, R.drawable.ic_pad, ACCENT, 733, 194, 134);
-        keyTitle = centered(diagnostics ? "按下要检测的按键" : "按一下要绑定的按键", 51, 372, 83, WHITE, true);
+        keyTitle = centered(diagnostics ? "按下要检测的按键" : "按一下要绑定的按键", 51, 372, 83, TEXT, true);
         keyDetail = centered("试试 TV 键、彩色键或遥控器上的其他专用键", 29, 472, 64, MUTED, false);
         keyHint = centered("方向、确认、电源、音量和返回等系统按键已保留", 25, 608, 53, ACCENT, false);
         hints("返回   结束" + (diagnostics ? "检测" : "学习"), KeyRelay.connected ? "全局按键服务已连接" : "仅检测当前页面");

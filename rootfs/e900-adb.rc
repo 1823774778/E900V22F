@@ -1,0 +1,3 @@
+# Apply a temporary ADB port only where the platform requires host authorization.
+on property:service.adb.tcp.port=5555 && property:ro.adb.secure=1
+    restart adbd

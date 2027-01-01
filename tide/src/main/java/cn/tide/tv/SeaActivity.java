@@ -26,14 +26,11 @@ import java.util.function.Consumer;
 
 /** A 16:9 canvas, fitted inside the display with an overscan-safe content area. */
 abstract class SeaActivity extends Activity {
-    static final int PAPER = 0xfffdfdff;
-    static final int ACCENT = 0xff91cbff;
-    static final int WHITE = 0xfff8f6ff;
-    static final int MUTED = 0xffc6c4d7;
-    static final int INK = 0xff101322;
-    static final int SUB_INK = 0xff51576a;
-    static final int GLASS = 0x8c545670;
-    static final int HAIRLINE = 0x35ffffff;
+    static final HaloSettingsMaterial MATERIAL = HaloSettingsMaterial.INSTANCE;
+    static final int ACCENT = HaloSettingsMaterial.railFocus;
+    static final int TEXT = HaloSettingsMaterial.ink;
+    static final int MUTED = HaloSettingsMaterial.muted;
+    static final int HAIRLINE = HaloSettingsMaterial.divider;
     static final int LEFT = Gravity.LEFT | Gravity.CENTER_VERTICAL;
     static final int RIGHT = Gravity.RIGHT | Gravity.CENTER_VERTICAL;
     static final int CENTER = Gravity.CENTER;
@@ -47,11 +44,11 @@ abstract class SeaActivity extends Activity {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
         FrameLayout host = new FrameLayout(this);
-        host.setBackgroundColor(0xff17192f);
+        host.setBackgroundColor(HaloSettingsMaterial.backdropStart);
         host.setClipChildren(false);
         FrameLayout stage = new FrameLayout(this);
         host.addView(stage, new FrameLayout.LayoutParams(1600, 900, CENTER));
-        stage.setBackgroundResource(R.drawable.dusk);
+        stage.setBackground(MATERIAL.background());
         shade = put(stage, new View(this), 0, 0, 1600, 900);
         page = put(stage, new FrameLayout(this), 0, 0, 1600, 900);
         page.setClipChildren(false);
@@ -139,29 +136,22 @@ abstract class SeaActivity extends Activity {
         icon(parent, symbol, 0xffffffff, x + inset, y + inset, size - 2 * inset);
     }
 
-    void indicator(FrameLayout line, boolean checked) {
-        put(line, new View(this), 1314, 21, 64, 38).setBackground(
-                shape(checked ? 0xff34c759 : 0xff9294a1, 0, 19));
-        put(line, new View(this), checked ? 1343 : 1317, 24, 32, 32)
-                .setBackground(shape(0xffffffff, 0, 16));
-    }
-
     void masthead(String title, int symbol) {
         if (symbol == R.drawable.ic_back) icon(page, symbol, ACCENT, 88, 47, 49);
         else badge(page, symbol, 88, 46, 50);
-        label(page, title, 32, symbol == R.drawable.ic_back ? ACCENT : WHITE, 151, 42, 890, 58, LEFT, true);
+        label(page, title, 32, symbol == R.drawable.ic_back ? ACCENT : TEXT, 151, 42, 890, 58, LEFT, true);
         boolean wifi = Device.wifiConnected(this);
         boolean bluetooth = Device.bluetoothOn(this);
         if (wifi || Device.hasTransport(this, android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) {
-            icon(page, wifi ? R.drawable.ic_network : R.drawable.ic_lan, WHITE, bluetooth ? 1260 : 1312, 54, 34);
+            icon(page, wifi ? R.drawable.ic_network : R.drawable.ic_lan, TEXT, bluetooth ? 1260 : 1312, 54, 34);
         }
-        if (bluetooth) icon(page, R.drawable.ic_bt, WHITE, 1312, 54, 34);
+        if (bluetooth) icon(page, R.drawable.ic_bt, TEXT, 1312, 54, 34);
         put(page, new View(this), 1370, 57, 2, 28).setBackgroundColor(0x55ffffff);
         TextClock clock = new TextClock(this);
         clock.setFormat12Hour("h:mm a");
         clock.setFormat24Hour("HH:mm");
         clock.setGravity(RIGHT);
-        clock.setTextColor(WHITE);
+        clock.setTextColor(TEXT);
         clock.setTextSize(TypedValue.COMPLEX_UNIT_PX, 31);
         put(page, clock, 1381, 42, 133, 58);
     }
@@ -181,14 +171,15 @@ abstract class SeaActivity extends Activity {
         FrameLayout item = put(parent, new FrameLayout(this), x, y, width, height);
         item.setId(View.generateViewId());
         boolean grouped = height == 80;
-        item.setBackground(grouped ? null : shape(GLASS, HAIRLINE, radius));
+        item.setBackground(grouped ? null : MATERIAL.group(radius, 1.667f, false));
         item.setContentDescription(description);
         item.setDescendantFocusability(FrameLayout.FOCUS_BLOCK_DESCENDANTS);
         item.setFocusable(true);
+        item.setDefaultFocusHighlightEnabled(false);
         item.setOnClickListener(v -> fire.run());
         item.setOnFocusChangeListener((v, focused) -> {
-            item.setBackground(focused ? shape(PAPER, 0xffffffff, radius)
-                    : grouped ? null : shape(GLASS, HAIRLINE, radius));
+            item.setBackground(focused ? MATERIAL.selection(radius)
+                    : grouped ? null : MATERIAL.group(radius, 1.667f, false));
             item.setElevation(focused ? 9f : 0f);
             float scale = focused ? 1.018f : 1f;
             v.animate().scaleX(scale).scaleY(scale).setDuration(125).start();
@@ -196,7 +187,7 @@ abstract class SeaActivity extends Activity {
                 View child = item.getChildAt(i);
                 if (!(child.getTag() instanceof Integer)) continue;
                 int base = (Integer) child.getTag();
-                int color = focused ? (base == MUTED ? SUB_INK : INK) : base;
+                int color = focused ? 0xffffffff : base;
                 if (child instanceof TextView) ((TextView) child).setTextColor(color);
                 if (child instanceof ImageView) ((ImageView) child).setColorFilter(color);
             }
@@ -207,7 +198,7 @@ abstract class SeaActivity extends Activity {
     FrameLayout pill(int x, int y, int width, int symbol, String title, Runnable fire) {
         FrameLayout item = button(x, y, width, 74, 37, title, fire);
         icon(item, symbol, ACCENT, 24, 18, 38).setTag(ACCENT);
-        label(item, title, 27, WHITE, 73, 0, width - 91, 74, CENTER, true).setTag(WHITE);
+        label(item, title, 27, TEXT, 73, 0, width - 91, 74, CENTER, true).setTag(TEXT);
         return item;
     }
 
@@ -221,11 +212,11 @@ abstract class SeaActivity extends Activity {
         TextView bubble = new TextView(app);
         bubble.setText(message);
         bubble.setGravity(CENTER);
-        bubble.setTextColor(WHITE);
+        bubble.setTextColor(TEXT);
         bubble.setTextSize(18);
         int inset = Math.round(density * 14);
         bubble.setPadding(inset * 2, inset, inset * 2, inset);
-        bubble.setBackground(shape(0xf3262736, HAIRLINE, inset * 2));
+        bubble.setBackground(MATERIAL.panel(inset * 2));
         lastToast = new Toast(app);
         lastToast.setView(bubble);
         lastToast.setDuration(Toast.LENGTH_SHORT);
@@ -252,9 +243,9 @@ abstract class SeaActivity extends Activity {
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         field.setText(initial);
         field.setSelection(field.length());
-        field.setTextColor(WHITE);
+        field.setTextColor(TEXT);
         field.setTextSize(TypedValue.COMPLEX_UNIT_PX, 29);
-        field.setBackground(shape(0x60000000, HAIRLINE, 20));
+        field.setBackground(shape(0xddffffff, HAIRLINE, 20));
         field.setPadding(26, 0, 26, 0);
         sheet(title, "", "确定", field, () -> {
             String value = field.getText().toString().trim();
@@ -271,7 +262,7 @@ abstract class SeaActivity extends Activity {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
         FrameLayout host = new FrameLayout(this);
         FrameLayout card = new FrameLayout(this);
-        card.setBackground(shape(0xf7282938, 0x55ffffff, 42));
+        card.setBackground(MATERIAL.panel(50));
         card.setClipToOutline(true);
         card.setElevation(24);
         int height = field != null ? 298 : body.length() <= 54 ? 350 : 438;
@@ -281,13 +272,13 @@ abstract class SeaActivity extends Activity {
             card.setScaleX(scale);
             card.setScaleY(scale);
         });
-        label(card, title, 36, WHITE, 32, 22, 760, 64, CENTER, true);
+        label(card, title, 36, TEXT, 32, 22, 760, 64, CENTER, true);
         if (field == null) {
             ScrollView scroll = put(card, new ScrollView(this), 46, 96, 732, height - 214);
             TextView content = new TextView(this);
             content.setText(body);
             content.setGravity(CENTER);
-            content.setTextColor(0xffe2e2ef);
+            content.setTextColor(MUTED);
             content.setTextSize(TypedValue.COMPLEX_UNIT_PX, 26);
             content.setLineSpacing(6, 1);
             scroll.addView(content);
@@ -320,8 +311,8 @@ abstract class SeaActivity extends Activity {
         item.setFocusable(true);
         item.setOnClickListener(v -> click.run());
         item.setOnFocusChangeListener((v, focused) -> {
-            item.setTextColor(focused ? WHITE : ACCENT);
-            item.setBackground(focused ? shape(0xff087bfa, 0xff64baff, 30) : null);
+            item.setTextColor(focused ? 0xffffffff : ACCENT);
+            item.setBackground(focused ? MATERIAL.selection(30) : null);
         });
         return item;
     }

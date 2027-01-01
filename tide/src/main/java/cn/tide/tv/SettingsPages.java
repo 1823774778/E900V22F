@@ -31,6 +31,12 @@ final class SettingsPages {
         this.bindings = bindings;
     }
 
+    boolean supports(int index) {
+        if (index == 5) return Alerts.available(host);
+        if (index == 6) return controls.accessible();
+        return true;
+    }
+
     void open(int index) {
         switch (index) {
             case 0: radios.network(); break;
@@ -38,7 +44,9 @@ final class SettingsPages {
             case 2: host.menu("潮汐设置", "应用管理", this::applications); break;
             case 3: host.menu("潮汐设置", "遥控与按键", this::remote); break;
             case 4: host.menu("潮汐设置", "语音与模型", this::assistant); break;
-            case 5: host.menu("潮汐设置", "设备与系统", this::system); break;
+            case 5: host.menu("潮汐设置", "通知管理", () -> Alerts.rows(host)); break;
+            case 6: host.menu("潮汐设置", "辅助功能", controls::accessibility); break;
+            case 7: host.menu("潮汐设置", "设备与系统", this::system); break;
             default: throw new IllegalArgumentException("Unknown settings category");
         }
     }
@@ -62,7 +70,7 @@ final class SettingsPages {
         result.add(new Entry(R.drawable.ic_media, "显示输出", Device.display(host) + "   ·   "
                 + Math.round(mode.getRefreshRate()) + " Hz", controls::display));
         result.add(new Entry(R.drawable.ic_tune, "音频输出", "音频设备与环绕声", controls::audio));
-        result.add(new Entry(R.drawable.ic_system, "屏幕保护", "选择屏保与启动条件", controls::dreams));
+        if (controls.dreamSupport()) result.add(new Entry(R.drawable.ic_system, "屏幕保护", "选择屏保与启动条件", controls::dreams));
         return result;
     }
 
@@ -80,11 +88,15 @@ final class SettingsPages {
         });
     }
 
+    int appHeaderCount;
+
     private List<Entry> applications() {
         List<Entry> list = new ArrayList<>();
         list.add(new Entry(R.drawable.ic_tune, "默认桌面", "主页键与桌面应用", controls::home));
         list.add(new Entry(R.drawable.ic_system, "HaloTV 权限", "桌面守护、通知和特殊权限", controls::halo));
         list.add(new Entry(R.drawable.ic_apps, "全部应用", "应用信息和权限", this::allApps));
+        list.add(new Entry(R.drawable.ic_tune, "隐私与权限", "按权限查看当前授权", controls::privacy));
+        appHeaderCount = list.size();
         for (Device.App app : Device.apps(host)) {
             list.add(new Entry(R.drawable.ic_apps, app.name, app.system ? "系统应用" : "用户应用", () -> appMenu(app)));
         }
@@ -130,7 +142,8 @@ final class SettingsPages {
         if (Device.bluetooth(host) != null) {
             list.add(new Entry(R.drawable.ic_bt, "蓝牙与配件", Device.bluetoothOn(host) ? "已开启" : "已关闭", radios::bluetooth));
         }
-        list.add(new Entry(R.drawable.ic_keyboard, "输入法", "选择键盘", controls::keyboard));
+        if (host.getSystemService(android.view.inputmethod.InputMethodManager.class) != null)
+            list.add(new Entry(R.drawable.ic_keyboard, "输入法", "选择键盘", controls::keyboard));
         return list;
     }
 
@@ -185,9 +198,9 @@ final class SettingsPages {
             list.add(SpeechFiles.QWEN.row(host, R.drawable.ic_voice));
             list.add(new Entry(R.drawable.ic_globe, "联网数据来源", "Open-Meteo 与维基百科", () ->
                     host.confirm("数据来源", "天气来自 Open-Meteo，城市数据来自 GeoNames。百科条目摘要来自维基百科贡献者，遵循 CC BY-SA 4.0。", "知道了", () -> {})));
-            list.add(new Entry(R.drawable.ic_dot, "开源许可", "Apache 2.0", () -> {
+            list.add(new Entry(R.drawable.ic_dot, "开源许可", "MIT 与 Apache 2.0", () -> {
                 try {
-                    String notice = SpeechFiles.text(host, "NOTICE.txt") + "\n\n" + SpeechFiles.text(host, "Apache-2.0.txt");
+                    String notice = "HaloTV 6.0 · 设置组件与导航适配\n" + SpeechFiles.text(host, "HaloTV-MIT.txt") + "\n\n" + SpeechFiles.text(host, "NOTICE.txt") + "\n\n" + SpeechFiles.text(host, "Apache-2.0.txt");
                     host.confirm("开源许可", notice, "知道了", () -> {});
                 } catch (java.io.IOException missing) { host.tip("许可文件缺失"); }
             }));
@@ -202,13 +215,16 @@ final class SettingsPages {
         result.add(new Entry(R.drawable.ic_system, "关于本机", Build.MODEL + "   ·   Android " + Build.VERSION.RELEASE,
                 () -> host.confirm("关于本机", "设备  " + Build.MODEL + "\n系统  Android " + Build.VERSION.RELEASE
                         + "\n固件标识  " + Build.DISPLAY + "\n潮汐设置  " + version(), "知道了", () -> {})));
-        result.add(new Entry(R.drawable.ic_time, "日期与时间", TimeZone.getDefault().getID(), this::clock));
+        if (host.getSystemService(android.app.AlarmManager.class) != null) result.add(new Entry(R.drawable.ic_time, "日期与时间", TimeZone.getDefault().getID(), this::clock));
         result.add(new Entry(R.drawable.ic_apps, "本机存储", "可用 " + Device.free(host) + " / "
                 + Formatter.formatFileSize(host, Environment.getDataDirectory().getTotalSpace()), controls::storage));
-        result.add(new Entry(R.drawable.ic_globe, "系统语言", Locale.getDefault().getDisplayName(), controls::languages));
+        if (host.checkSelfPermission("android.permission.CHANGE_CONFIGURATION") == 0) result.add(new Entry(R.drawable.ic_globe, "系统语言", Locale.getDefault().getDisplayName(), controls::languages));
+        if (NetworkDebug.available(host)) result.add(new Entry(R.drawable.ic_lan, "网络调试（ADB）",
+                NetworkDebug.summary(host), () -> NetworkDebug.show(host)));
         boolean debug = Settings.Global.getInt(host.getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 1;
-        result.add(new Entry(R.drawable.ic_tune, "USB 调试（ADB）", debug ? "已开启" : "已关闭", debug, () -> {
+        if (NetworkDebug.usbSupported(host)) result.add(new Entry(R.drawable.ic_tune, "USB 调试（ADB）", debug ? "已开启" : "已关闭", debug, () -> {
             Runnable change = () -> {
+                if (debug) NetworkDebug.cancel(host);
                 if (Device.write(host, Settings.Global.ADB_ENABLED, debug ? 0 : 1, true)) {
                     host.getSharedPreferences(Device.PREFS, 0).edit().putBoolean("usb-default-set", true).apply();
                     host.redraw();

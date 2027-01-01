@@ -37,11 +37,11 @@ public final class TalkActivity extends SeaActivity implements KeyRelay.Window, 
     }
 
     @Override public void display(String prompt, String text, String credit, String action) {
-        fresh(0xa013132b);
+        fresh(0);
         masthead("小潮助手", R.drawable.ic_voice);
         ripple = put(page, new Ripple(this), 370, 164, 860, 159);
         question = centered(prompt, 34, 336, 66, ACCENT, false);
-        answer = centered(text, text.length() > 35 ? 33 : 44, 413, 153, WHITE, true);
+        answer = centered(text, text.length() > 35 ? 33 : 44, 413, 153, TEXT, true);
         answer.setSingleLine(false);
         answer.setMaxLines(3);
         answer.setLineSpacing(6, 1);

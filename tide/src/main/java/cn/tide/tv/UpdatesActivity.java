@@ -41,35 +41,35 @@ public final class UpdatesActivity extends SeaActivity {
         shortcuts = new Shortcuts(this);
         installed = TidePackage.installed();
         local = ReleaseNotes.installed(installed);
-        fresh(0x98101424);
+        fresh(0);
         masthead("设备与系统", R.drawable.ic_back);
-        label(page, "系统更新", 54, WHITE, 90, 114, 850, 87, LEFT, true);
+        label(page, "系统更新", 54, TEXT, 90, 114, 850, 87, LEFT, true);
         label(page, installed > 0 ? "当前构建  " + installed : "未识别固件", 25, MUTED, 950, 138, 549, 54, RIGHT, false);
-        put(page, new View(this), 90, 206, 1420, 228).setBackground(shape(0xd22c3047, HAIRLINE, 34));
+        put(page, new View(this), 90, 206, 1420, 228).setBackground(MATERIAL.group(34, 1.667f, false));
         badge(page, R.drawable.ic_upgrade, 136, 258, 124);
-        title = label(page, "", 40, WHITE, 300, 226, 770, 64, LEFT, true);
+        title = label(page, "", 40, TEXT, 300, 226, 770, 64, LEFT, true);
         summary = label(page, "", 24, MUTED, 301, 292, 770, 42, LEFT, false);
-        status = label(page, "", 25, WHITE, 301, 335, 770, 42, LEFT, false);
+        status = label(page, "", 25, TEXT, 301, 335, 770, 42, LEFT, false);
         track = put(page, new FrameLayout(this), 301, 392, 742, 12);
-        track.setBackground(shape(0x40ffffff, 0, 6));
+        track.setBackground(shape(HaloSettingsMaterial.tabTrack, 0, 6));
         bar = put(track, new View(this), 0, 0, 1, 12);
         bar.setBackground(shape(0xff42a5ff, 0, 6));
         primary = button(1100, 253, 355, 78, 39, "检查更新", this::perform);
-        mainCaption = label(primary, "", 28, WHITE, 0, 0, 355, 78, CENTER, true);
-        mainCaption.setTag(WHITE);
+        mainCaption = label(primary, "", 28, TEXT, 0, 0, 355, 78, CENTER, true);
+        mainCaption.setTag(TEXT);
         speed = label(page, "", 22, MUTED, 1100, 343, 355, 47, CENTER, false);
 
         changesCard = button(90, 460, 868, 328, 31, "更新内容", this::showNotes);
-        label(changesCard, "更新内容", 33, WHITE, 36, 23, 260, 52, LEFT, true).setTag(WHITE);
+        label(changesCard, "更新内容", 33, TEXT, 36, 23, 260, 52, LEFT, true).setTag(TEXT);
         edition = label(changesCard, "", 22, MUTED, 320, 26, 510, 48, RIGHT, false);
         edition.setTag(MUTED);
         for (int i = 0; i < headlines.length; i++) {
-            headlines[i] = label(changesCard, "", 25, WHITE, 37, 91 + 50 * i, 794, 47, LEFT, false);
-            headlines[i].setTag(WHITE);
+            headlines[i] = label(changesCard, "", 25, TEXT, 37, 91 + 50 * i, 794, 47, LEFT, false);
+            headlines[i].setTag(TEXT);
         }
         label(changesCard, "查看全部", 24, ACCENT, 37, 258, 250, 46, LEFT, true).setTag(ACCENT);
         icon(changesCard, R.drawable.ic_chevron, ACCENT, 796, 266, 30).setTag(ACCENT);
-        put(page, new View(this), 984, 460, 526, 328).setBackground(shape(0xbb323449, HAIRLINE, 31));
+        put(page, new View(this), 984, 460, 526, 328).setBackground(MATERIAL.group(31, 1.667f, false));
         route = line(476, R.drawable.ic_globe, "GitHub 加速", this::expand);
         routeName = value(route, "");
         FrameLayout details = line(584, R.drawable.ic_dot, "升级与数据", this::details);
@@ -92,7 +92,7 @@ public final class UpdatesActivity extends SeaActivity {
         if (y > 476) put(page, new View(this), 1070, y - 14, 412, 1).setBackgroundColor(HAIRLINE);
         FrameLayout row = button(994, y, 506, 80, 22, name, click);
         badge(row, symbol, 18, 15, 50);
-        label(row, name, 27, WHITE, 89, 0, 358, 44, LEFT, true).setTag(WHITE);
+        label(row, name, 27, TEXT, 89, 0, 358, 44, LEFT, true).setTag(TEXT);
         icon(row, y == 476 ? R.drawable.ic_down : R.drawable.ic_chevron, MUTED, 457, 25, 30).setTag(MUTED);
         return row;
     }
@@ -181,8 +181,8 @@ public final class UpdatesActivity extends SeaActivity {
         reader.setBackgroundColor(0xdf101120);
         reader.setFocusable(true);
         reader.setOnClickListener(view -> onBackPressed());
-        put(reader, new View(this), 160, 95, 1280, 710).setBackground(shape(0xff292c41, HAIRLINE, 39));
-        label(reader, "更新内容", 42, WHITE, 218, 136, 470, 66, LEFT, true);
+        put(reader, new View(this), 160, 95, 1280, 710).setBackground(MATERIAL.panel(39));
+        label(reader, "更新内容", 42, TEXT, 218, 136, 470, 66, LEFT, true);
         label(reader, shownVersion, 26, ACCENT, 696, 142, 685, 58, RIGHT, false);
         put(reader, new View(this), 216, 226, 1168, 2).setBackgroundColor(HAIRLINE);
         scroll = put(reader, new ScrollView(this), 217, 250, 1170, 431);
@@ -190,7 +190,7 @@ public final class UpdatesActivity extends SeaActivity {
         scroll.setFocusable(false);
         TextView all = new TextView(this);
         all.setTextSize(TypedValue.COMPLEX_UNIT_PX, 29);
-        all.setTextColor(WHITE);
+        all.setTextColor(TEXT);
         all.setLineSpacing(12, 1);
         all.setGravity(Gravity.START);
         all.setPadding(0, 0, 32, 14);

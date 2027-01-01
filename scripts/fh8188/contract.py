@@ -23,6 +23,7 @@ STOCK_SETTINGS = {
 }
 MARKER = '/etc/e900v22f-ota.prop'
 CHANGES = '/etc/tide-changes.json'
+DEBUG_INIT = '/etc/init/e900-adb.rc'
 NETWORK_INIT = '/etc/init/e900-network.rc'
 
 
@@ -192,6 +193,10 @@ def verify(base, items, work, build):
         require(vendor.file(remote.CMCC_IDC) == remote.CMCC_MIC, 'missing CMCC microphone capability')
         home = verify_home(system, vendor)
         verify_identity(system, build)
+        debug = [line.strip() for line in system.file(DEBUG_INIT).splitlines()
+                 if line.strip() and not line.lstrip().startswith(b'#')]
+        require(debug == [b'on property:service.adb.tcp.port=5555 && property:ro.adb.secure=1',
+                          b'restart adbd'], 'unexpected network debugging trigger')
         commands = [line.strip() for line in system.file(NETWORK_INIT).splitlines()
                     if line.strip() and not line.lstrip().startswith(b'#')]
         require(commands == [b'on post-fs-data', b'setprop net.hostname E900V22F'],

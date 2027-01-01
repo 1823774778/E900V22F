@@ -171,6 +171,46 @@ apply_halo_access() {
         self.assertEqual((self.root/'cleared').read_text().splitlines(), [
             'delete global tide_halo_WRITE_SETTINGS', 'delete global tide_halo_notifications'])
 
+    def test_one_boot_adb_rechecks_auth_and_network(self):
+        script = (release.ROOT/'rootfs/e900-preinstall.sh').read_text(encoding='utf8')
+        body = script.split('apply_debug_once() {', 1)[1].split('\n}\n', 1)[0]
+        fixture = """
+settings() {
+    case "$*" in
+        'get global tide_adb_once') cat request ;;
+        'delete global tide_adb_once') echo null > request ;;
+        'get global adb_enabled') echo "$enabled" ;;
+    esac
+}
+getprop() {
+    case "$1" in
+        ro.adb.secure) echo "$secure" ;;
+        init.svc.adbd) echo running ;;
+        service.adb.tcp.port) if [ -f port ]; then cat port; fi ;;
+    esac
+}
+setprop() {
+    echo "$*" >> operations
+    echo "$2" > port
+}
+ip() { echo "2: eth0    inet 192.168.1.4/24 brd 192.168.1.255 scope global eth0"; }
+sleep() { :; }
+apply_debug_once() {
+""" + body + '\n}\napply_debug_once\napply_debug_once\n'
+        for secure, enabled, request, allowed in [
+                (0, 1, '192.168.1.4', False), (1, 0, '192.168.1.4', False),
+                (1, 1, '192.168.1.5', False), (1, 1, '192.168.1.4;exit', False),
+                (1, 1, '192.168.1.4', True)]:
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root/'request').write_text(request)
+                subprocess.run(['sh', '-s'], input=f'secure={secure}\nenabled={enabled}\n' + fixture,
+                               cwd=root, text=True, check=True)
+                self.assertEqual((root/'request').read_text().strip(), 'null')
+                ops = root/'operations'
+                self.assertEqual(ops.read_text().splitlines() if ops.exists() else [],
+                                 ['service.adb.tcp.port 5555'] if allowed else [])
+
     def test_only_file_manager_installs_once(self):
         # The shell fixture stands in for Android's package manager. Leave a
         # legacy APK beside the real payload to catch wildcard installation.

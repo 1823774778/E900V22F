@@ -213,7 +213,7 @@ final class MirrorPicker {
 
     private View control(String title, int x, int y, int width, int height, Runnable click) {
         FrameLayout item = host.button(layer, x, y, width, height, 22, title, click);
-        host.label(item, title, 23, WHITE, 0, 0, width, height, CENTER, true).setTag(WHITE);
+        host.label(item, title, 23, TEXT, 0, 0, width, height, CENTER, true).setTag(TEXT);
         return item;
     }
 
@@ -229,9 +229,9 @@ final class MirrorPicker {
         visible.clear();
         layer.removeAllViews();
         View body = put(layer, new View(host), 509, 93, 995, 699);
-        body.setBackground(shape(0xff292c41, 0x49ffffff, 40));
+        body.setBackground(MATERIAL.panel(40));
         body.setClickable(true);
-        host.label(layer, "下载线路", 37, WHITE, 560, 122, 345, 66, LEFT, true);
+        host.label(layer, "下载线路", 37, TEXT, 560, 122, 345, 66, LEFT, true);
         navigation.add(new View[]{
                 control("刷新列表", 919, 129, 163, 54, this::refresh),
                 control("本页测速", 1096, 129, 163, 54, () -> {
@@ -251,7 +251,7 @@ final class MirrorPicker {
                 host.icon(row, R.drawable.ic_check, 0xff44bf88, 16, 22, 36);
                 if (highlightSelection) focus = index - first + 1;
             }
-            host.label(row, MirrorDirectory.label(name), 25, WHITE, 64, 0, 395, 80, LEFT, true).setTag(WHITE);
+            host.label(row, MirrorDirectory.label(name), 25, TEXT, 64, 0, 395, 80, LEFT, true).setTag(TEXT);
             String text = resultText(name);
             TextView result = host.label(row, text, 21, MUTED, 465, 0, 275, 80, RIGHT, false);
             result.setTag(MUTED);

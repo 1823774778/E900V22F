@@ -112,6 +112,45 @@ apply_halo_access() {
     esac
 }
 
+# Consume a one-boot request before touching adbd. Never change RSA policy or persistent ports.
+apply_debug_once() {
+    requested=$(settings get global tide_adb_once)
+    case "$requested" in ''|null|0) return 0 ;; esac
+    settings delete global tide_adb_once || return 1
+    [ "$(settings get global tide_adb_once)" = null ] || return 1
+    settings put global tide_adb_result failed
+    [ "$(getprop ro.adb.secure)" = 1 ] || return 0
+    [ "$(settings get global adb_enabled)" = 1 ] || return 0
+    [ "$(getprop init.svc.adbd)" = running ] || return 0
+    case "$(getprop persist.adb.tcp.port)" in ''|0|-1) ;; *) return 0 ;; esac
+    case "$(getprop service.adb.tcp.port)" in ''|0|-1) ;; *) return 0 ;; esac
+    case "$requested" in
+        *[!0-9.]*) return 0 ;;
+        10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) ;;
+        *) return 0 ;;
+    esac
+    # DHCP may finish after bootanim. Never accept unrelated tunnel or cellular addresses.
+    tries=0
+    until ip -o -4 addr show scope global | grep -E '^[0-9]+: (eth|wlan)[0-9]+ +inet ' | tr -s ' ' | cut -d' ' -f4 |
+            cut -d/ -f1 | grep -Fxq "$requested"; do
+        [ "$tries" -lt 12 ] || return 0
+        sleep 1
+        tries=$((tries + 1))
+    done
+    [ "$(settings get global adb_enabled)" = 1 ] || return 0
+    [ "$(getprop init.svc.adbd)" = running ] || return 0
+    setprop service.adb.tcp.port 5555 || return 0
+    [ "$(getprop service.adb.tcp.port)" = 5555 ] && settings delete global tide_adb_result
+}
+
+if [ "$(am get-current-user)" = 0 ]; then
+    apply_debug_once
+    case "$(settings get global tide_notice_access)" in
+        allow) cmd notification allow_listener cn.tide.tv/cn.tide.tv.Alerts 0 && settings delete global tide_notice_access ;;
+        ignore) cmd notification disallow_listener cn.tide.tv/cn.tide.tv.Alerts 0 && settings delete global tide_notice_access ;;
+    esac
+fi
+
 if [ -d "$home_dir" ] && [ "$(am get-current-user)" = 0 ]; then
     apply_halo_access
 fi
