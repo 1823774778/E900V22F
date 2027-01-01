@@ -16,7 +16,7 @@ import javax.net.ssl.HttpsURLConnection;
 final class ReleaseLink {
     private static final String RELEASES = "https://github.com/1823774778/E900V22F/releases/";
     private static final String REPORT = "latest/download/boot-contract.json";
-    private static final String SAMPLE = "download/suite-build-33/Xiaobai.apk";
+    private static final String SAMPLE = "latest/download/Xiaobai.apk";
     private static final int PROBE_BYTES = 128 * 1024;
     private final String prefix;
     private volatile HttpsURLConnection active;
@@ -108,7 +108,7 @@ final class ReleaseLink {
         return prefix + RELEASES + "download/tide-ota-" + build + "/";
     }
 
-    // The public 33 file manager APK is a stable, fixed-length ZIP. Only read the prefix.
+    // The current release file manager APK is a stable, fixed-length ZIP. Only read the prefix.
     MirrorDirectory.Measurement probe() throws IOException {
         long start = System.nanoTime();
         try {

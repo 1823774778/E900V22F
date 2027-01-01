@@ -244,3 +244,36 @@ jobs:
             curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/download/suite-build-$SUITE_BUILD/$name" -o "work/$name"
             cmp "work/$name" "dist/$name"
           done
+
+  cleanup_history:
+    needs: [build, publish]
+    if: needs.build.outputs.build == '41' && github.event_name == 'push' && github.repository == '1823774778/E900V22F'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: write
+    timeout-minutes: 30
+    steps:
+      - name: One-time removal of superseded firmware releases and completed workflow runs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$repo/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "$repo/releases/latest" --jq .tag_name)" = suite-build-41
+          test "$(gh api "$repo/releases/tags/tide-ota-41" --jq .target_commitish)" = "$GITHUB_SHA"
+          gh api --paginate "$repo/releases?per_page=100" --jq '.[] | select(.tag_name | test("^(suite-build|ota-build|tide-ota)-[0-9]+$")) | select((.tag_name | split("-") | last | tonumber) < 41) | [.id,.tag_name] | @tsv' > releases
+          gh api --paginate "$repo/actions/runs?per_page=100" --jq '.workflow_runs[] | select(.status=="completed") | .id' > runs
+          wc -l releases runs
+          while read -r id tag; do
+            echo "Removing superseded release $tag"
+            gh api --method DELETE "$repo/releases/$id"
+          done < releases
+          while read -r id; do
+            if (( id < GITHUB_RUN_ID )); then
+              gh api --method DELETE "$repo/actions/runs/$id"
+            fi
+          done < runs
+          gh api --paginate "$repo/releases?per_page=100" --jq '.[].tag_name'
+          gh api "$repo/actions/runs?per_page=1" --jq '.total_count'
