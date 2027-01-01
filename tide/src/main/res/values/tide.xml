@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">潮汐设置</string>
+    <string name="binding_service">潮汐遥控快捷键</string>
+    <string name="binding_intro">在其他应用中响应你指定的遥控器按键。可在潮汐设置中随时关闭。</string>
+    <style name="TideTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">#17192F</item>
+        <item name="android:colorAccent">#91CBFF</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

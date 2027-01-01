@@ -2,8 +2,8 @@
 import re
 import xml.etree.ElementTree as ET
 
-SETTINGS = 'com.android.settings'
-SETTINGS_ACTIVITY = 'com.android.settings.fh.MainActivity'
+SETTINGS = 'cn.tide.tv'
+SETTINGS_ACTIVITY = 'cn.tide.tv.HarborActivity'
 FH_SETTINGS = 'com.fiberhome.settings'
 HALOTV = 'app.halotv.launcher'
 HALO_ACTIVITY = 'app.orchard.tv.MainActivity'
@@ -80,8 +80,13 @@ def layout(pair, old):
 
 
 def key_policy(data):
-    # Both the OTT and IPTV HOME entries launch the same desktop. Keep the
-    # manufacturer's settings activity and the other key conditions intact.
+    # Retain the vendor key timing and conditions. Use the original bridge for advanced settings only.
+    for field, old, target in [('packageName', 'com.android.settings', SETTINGS),
+                               ('className', 'com.android.settings.fh.MainActivity', SETTINGS_ACTIVITY)]:
+        token = f'<{field}>{old}</{field}>'.encode()
+        if data.count(token) != 1:
+            raise ValueError('unexpected settings entry: ' + field)
+        data = data.replace(token, f'<{field}>{target}</{field}>'.encode())
     for old, new in [(b'com.dangbei.launcher.ui.main.MainActivity', HALO_ACTIVITY),
                      (b'com.dangbei.tvlauncher', HALOTV)]:
         if data.count(old) != 2:

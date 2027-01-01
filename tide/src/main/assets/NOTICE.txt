@@ -1,0 +1,12 @@
+潮汐设置 · 本地语音识别
+
+Vosk API Android 0.3.75 和 vosk-model-small-cn-0.22
+Copyright Alpha Cephei Inc. and contributors. Apache License 2.0.
+https://github.com/alphacep/vosk-api
+https://alphacephei.com/vosk/models
+
+Java Native Access 5.18.1
+Copyright JNA contributors. Distributed under Apache License 2.0.
+https://github.com/java-native-access/jna
+
+完整许可见 Apache-2.0.txt。

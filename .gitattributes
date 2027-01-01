@@ -13,3 +13,6 @@ prebuilt/*.apk binary
 *.md text eol=lf
 *.yml text eol=lf
 *.mod text eol=lf
+*.gradle text eol=lf
+tide/src/main/assets/listen/** binary
+tide/src/main/res/drawable-nodpi/* binary

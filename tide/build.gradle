@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.application' version '8.5.2'
+}
+
+android {
+    namespace 'cn.tide.tv'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'cn.tide.tv'
+        minSdk 28
+        targetSdk 28
+        versionCode providers.environmentVariable('SUITE_BUILD').orElse('34').get().toInteger()
+        versionName '1.0.0'
+    }
+
+    buildTypes {
+        release {
+            ndk { abiFilters 'armeabi-v7a' }
+            minifyEnabled false
+        }
+        debug {
+            ndk { abiFilters 'x86', 'x86_64', 'armeabi-v7a', 'arm64-v8a' }
+        }
+    }
+    packaging {
+        jniLibs.useLegacyPackaging = true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

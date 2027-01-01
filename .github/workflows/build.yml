@@ -65,6 +65,31 @@ jobs:
           fi
           bash scripts/fetch_halotv.sh
 
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.7'
+      - name: Check and assemble Tide for the 32-bit box
+        run: |
+          set -euo pipefail
+          if [[ ! -f "$ANDROID_HOME/platforms/android-34/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-34'
+          fi
+          gradle --no-daemon -p tide testReleaseUnitTest assembleRelease
+      - name: Sign Tide for the system partition
+        env:
+          TIDE_SIGNING: ${{ secrets.E900_APK_PK8_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_file=$(mktemp)
+          trap 'rm -f "$signing_file"' EXIT
+          printf '%s' "$TIDE_SIGNING" | base64 -d > "$signing_file"
+          unset TIDE_SIGNING
+          unsigned=(tide/build/outputs/apk/release/*-unsigned.apk)
+          test "${#unsigned[@]}" -eq 1
+          "$TOOLS/apksigner" sign --key "$signing_file" --cert signing/suite.x509.pem \
+            --v4-signing-enabled false --out work/Tide.apk "${unsigned[0]}"
+
       - name: Fetch the pinned 8188 USB baseline
         run: |
           set -euo pipefail
@@ -72,7 +97,7 @@ jobs:
             https://github.com/1823774778/E900V22F/releases/download/base-fh8188/E900V22F-fh8188-base.img
           echo '83b5fbcb2cd1a3899912e0e8ee0f2f70bd4d7aed73bc36bdc1d235070008466d  work/base.img' | sha256sum -c -
 
-      - name: Assemble USB image and verify stock settings, HOME and preloads
+      - name: Assemble USB image and verify Tide settings, HOME and preloads
         run: |
           set -euo pipefail
           python -u scripts/build_8188.py --base work/base.img --halotv work/halotv/HaloTV.apk \

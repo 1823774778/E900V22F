@@ -15,7 +15,7 @@ from fh8188.panel import require
 
 ROOT = Path(__file__).resolve().parents[1]
 USB = 'E900V22F-Suite-USB.img'
-VERSION = '1.16.0'
+VERSION = '1.17.0'
 XIAOBAI_CERT = '6e4cead8b3b709913b83a18563cfb9437903626a3acae4ffd092005a09610c0d'
 REMOVED = ['/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServiced.apk',
            '/app/SystemXiri_release-2.0.4',
@@ -55,10 +55,27 @@ def check_apks(halotv, tools):
         print(f'{package} {path.stat().st_size} bytes, signature and ABI verified')
 
 
-def install_home(tx, apk):
-    prefix = '/app/HaloTV'
+def check_tide(path, tools, build):
+    result = subprocess.check_output([tools / 'apksigner', 'verify', '--min-sdk-version', '28', '--print-certs', path])
+    expected = b'590f48560b220da12bc0ae0be0c4ea029e5fc524375239be329bf41745832153'
+    require(expected in result and b'Signer #2' not in result, 'wrong Tide signing identity')
+    info = subprocess.check_output([tools / 'aapt', 'dump', 'badging', path])
+    require(f"package: name='{remote.SETTINGS}'".encode() in info and f"versionCode='{build}'".encode() in info
+            and remote.SETTINGS_ACTIVITY.encode() in info and b'application-debuggable' not in info,
+            'unexpected Tide package or version')
+    with zipfile.ZipFile(path) as apk:
+        require(apk.testzip() is None, 'invalid Tide APK')
+        sources = ROOT / 'tide/src/main/assets'
+        for file in (sources / 'listen').rglob('*'):
+            if file.is_file():
+                require(apk.read('assets/' + file.relative_to(sources).as_posix()) == file.read_bytes(),
+                        'speech model mismatch: ' + file.name)
+
+
+def install_app(tx, apk, destination):
+    prefix = destination.rsplit('/', 1)[0]
     tx.mkdir(prefix)
-    tx.write(prefix + '/HaloTV.apk', apk)
+    tx.write(destination, apk)
     with zipfile.ZipFile(apk) as z:
         libs = [key for key in z.namelist() if re.fullmatch(r'lib/armeabi-v7a/lib[\w.-]+\.so', key)]
         if any(k.startswith('lib/') and k.endswith('.so') for k in z.namelist()):
@@ -72,11 +89,13 @@ def install_home(tx, apk):
             tx.write(dest, data)
 
 
-def system(work, halotv, build, recovery_id):
+def system(work, halotv, tide, build, recovery_id):
     with Transaction(work / 'system.raw') as tx:
         for path in REMOVED:
             tx.remove(path)
-        install_home(tx, halotv)
+        install_app(tx, halotv, '/app/HaloTV/HaloTV.apk')
+        install_app(tx, tide, contract.TIDE_APK)
+        tx.write(contract.TIDE_POLICY, ROOT / 'rootfs/privapp-permissions-tide.xml')
         tx.write(contract.INSTALLER, ROOT / 'rootfs/e900-preinstall.sh')
         tx.edit('/opt/etc/starthome.xml', remote.start_home)
         tx.edit('/opt/etc/fhkeyfunction.xml', remote.key_policy)
@@ -142,6 +161,7 @@ def main():
     os.chdir(ROOT)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base', type=Path, default=Path('work/base/dangbei-8188-s905l3s-l3sb.img'))
+    parser.add_argument('--tide', type=Path, default=Path('work/Tide.apk'))
     parser.add_argument('--halotv', type=Path, default=Path('work/halotv/HaloTV.apk'))
     parser.add_argument('--tools', type=Path, default=Path('work/tools/android/android-14'))
     parser.add_argument('--work', type=Path, default=Path('work/firmware'))
@@ -154,6 +174,7 @@ def main():
     output = args.output
     output.mkdir(exist_ok=True)
     check_apks(args.halotv, args.tools)
+    check_tide(args.tide, args.tools, args.build)
     assemble(args, work, output)
 
 
@@ -165,10 +186,10 @@ def assemble(args, work, output):
     print('AZ201 2G LED wiring updated, all other boards byte-identical')
     parts[media.RECOVERY] = work / 'recovery.img'
     recovery_id, recovery_sha = recovery.build(args.base, items, parts[media.RECOVERY])
-    system(work, args.halotv, args.build, recovery_id)
+    system(work, args.halotv, args.tide, args.build, recovery_id)
     vendor(work)
     handoff = contract.verify(args.base, items, work, args.build)
-    print('Verified stock settings and HOME routes:', handoff['settings'], handoff['default_home'])
+    print('Verified Tide settings and HOME routes:', handoff['settings'], handoff['default_home'])
     print('::notice::Verified fh8188-v1 Recovery and user preloads:', handoff['user_apps'])
     for i in (media.SYSTEM, media.VENDOR):
         media.encode(work / (items[i].sub + '.raw'), parts[i])
@@ -178,6 +199,7 @@ def assemble(args, work, output):
     panel.verify(original, parts[media.DT].read_bytes())
     report.update(build=args.build, version=VERSION, channel=recovery.CHANNEL, recovery_sha256=recovery_sha,
                   base_sha256=media.BASE_SHA256, halotv_sha256=media.sha256(args.halotv),
+                  tide_sha256=media.sha256(args.tide),
                   xiaobai_sha256=media.sha256(contract.XIAOBAI_APK),
                   panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},

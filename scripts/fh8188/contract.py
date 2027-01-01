@@ -46,7 +46,21 @@ def verify_identity(system, build):
                 'OTA marker and Recovery source identity differ: ' + name.decode())
 
 
+TIDE_ROOT = '/priv-app/Tide'
+TIDE_APK = TIDE_ROOT + '/Tide.apk'
+TIDE_POLICY = '/etc/permissions/privapp-permissions-tide.xml'
+
+
 def verify_settings(system, vendor):
+    require(system.find(TIDE_APK) is not None, 'Tide settings missing')
+    policy = ET.fromstring(system.file(TIDE_POLICY))
+    grants = policy.findall('privapp-permissions')
+    require(len(grants) == 1 and grants[0].get('package') == remote.SETTINGS
+            and [p.get('name') for p in grants[0]] == ['android.permission.WRITE_SECURE_SETTINGS'],
+            'unexpected Tide permissions')
+    for name in ('libvosk.so', 'libjnidispatch.so'):
+        require(system.find(TIDE_ROOT + '/lib/arm/' + name) is not None, 'missing recognition library ' + name)
+
     for path, digest in STOCK_SETTINGS.items():
         require(recovery.sha(system.file(path)) == digest, 'wrong stock settings APK: ' + path)
     require(system.find('/etc/permissions/privapp-permissions-e900-suite.xml') is None,
@@ -60,7 +74,7 @@ def verify_settings(system, vendor):
         require(b'com.e900v22f.suite' not in config and b'com.htwmedia.htv' not in config,
                 'retired package referenced in boot or key configuration')
     require(b'ro.e900v22f.settings=' + remote.SETTINGS.encode() in system.file('/build.prop').splitlines(),
-            'incorrect stock settings property')
+            'incorrect Tide settings property')
     return remote.SETTINGS + '/' + remote.SETTINGS_ACTIVITY
 
 

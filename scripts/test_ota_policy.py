@@ -119,10 +119,11 @@ class FirmwareTest(unittest.TestCase):
         keys = remote.key_policy(b'<keyFunctions><keyType name="singlekey">' + settings + launcher * 2
                                  + b'</keyType></keyFunctions>')
         remote.verify_routes(home, keys)
-        self.assertIn(settings, keys)
+        self.assertIn(b'<packageName>cn.tide.tv</packageName>', keys)
+        self.assertIn(b'<className>cn.tide.tv.HarborActivity</className>', keys)
         self.assertNotIn(b'com.e900v22f.suite', home + keys)
         with self.assertRaises(ValueError):
-            remote.verify_routes(home, keys.replace(settings, b''))
+            remote.verify_routes(home, keys.replace(b'cn.tide.tv.HarborActivity', b'missing'))
         with self.assertRaises(ValueError):
             remote.verify_routes(home.replace(remote.HALOTV.encode(), b'other'), keys)
 

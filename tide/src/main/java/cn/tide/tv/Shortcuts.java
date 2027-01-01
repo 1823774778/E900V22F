@@ -1,0 +1,188 @@
+package cn.tide.tv;
+
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Only app launchers and a small set of internal screens may be stored as destinations. */
+final class Shortcuts {
+    static final String TV = "tv";
+    static final String MIC = "mic";
+    static final String TALK = "talk";
+    static final String APP = "app/";
+    static final String NETWORK = "network";
+    static final String AUDIO = "audio";
+    static final String PANEL = "settings";
+    private final Context context;
+    private final SharedPreferences prefs;
+
+    Shortcuts(Context context) {
+        this.context = context;
+        prefs = context.getSharedPreferences("tide-buttons", Context.MODE_PRIVATE);
+    }
+
+    static final class Stroke {
+        final String id, title, description;
+        final boolean bindable;
+
+        Stroke(KeyEvent event) {
+            InputDevice source = event.getDevice();
+            boolean physical = source != null && !source.isVirtual();
+            int code = event.getKeyCode();
+            int scan = event.getScanCode();
+            String name = source == null ? "系统转发" : source.getName();
+            boolean carrier = name.replaceAll("[ _-]", "").equalsIgnoreCase("CMCCVoiceRemote");
+            boolean remote = physical && (carrier || (source.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                    && !source.supportsSource(InputDevice.SOURCE_JOYSTICK)));
+            boolean television = code == KeyEvent.KEYCODE_TV || (remote && code == KeyEvent.KEYCODE_UNKNOWN
+                    && (scan == 377 || scan == 378));
+            boolean mic = code == KeyEvent.KEYCODE_VOICE_ASSIST || code == KeyEvent.KEYCODE_ASSIST
+                    || (carrier && physical && scan == 63 && (code == KeyEvent.KEYCODE_F5
+                    || code == KeyEvent.KEYCODE_F12 || code == KeyEvent.KEYCODE_UNKNOWN))
+                    || (remote && code == KeyEvent.KEYCODE_SEARCH);
+            if (television) {
+                id = TV;
+                title = "TV 键";
+            } else if (mic) {
+                id = MIC;
+                title = "语音键";
+            } else {
+                id = physical ? source.getDescriptor() + "/" + code + "/" + scan : "";
+                title = code == KeyEvent.KEYCODE_UNKNOWN ? "专用键 " + scan
+                        : KeyEvent.keyCodeToString(code).replace("KEYCODE_", "") + " 键";
+            }
+            bindable = television || mic || (remote && dedicated(code, scan));
+            description = "键值 " + code + "   ·   扫描码 " + scan + "   ·   " + name
+                    + (event.getAction() == KeyEvent.ACTION_UP ? "   ·   松开" : "   ·   按下");
+        }
+
+        private static boolean dedicated(int key, int scan) {
+            if (key == KeyEvent.KEYCODE_UNKNOWN) return scan > 0;
+            if (key >= KeyEvent.KEYCODE_PROG_RED && key <= KeyEvent.KEYCODE_PROG_BLUE) return true;
+            if (key >= KeyEvent.KEYCODE_F1 && key <= KeyEvent.KEYCODE_F12) return true;
+            switch (key) {
+                case KeyEvent.KEYCODE_GUIDE:
+                case KeyEvent.KEYCODE_DVR:
+                case KeyEvent.KEYCODE_BOOKMARK:
+                case KeyEvent.KEYCODE_INFO:
+                case KeyEvent.KEYCODE_CAPTIONS:
+                case KeyEvent.KEYCODE_MUSIC:
+                case KeyEvent.KEYCODE_EXPLORER:
+                case KeyEvent.KEYCODE_STEM_1:
+                case KeyEvent.KEYCODE_STEM_2:
+                case KeyEvent.KEYCODE_STEM_3:
+                case KeyEvent.KEYCODE_BUTTON_1:
+                case KeyEvent.KEYCODE_BUTTON_2:
+                case KeyEvent.KEYCODE_BUTTON_3:
+                case KeyEvent.KEYCODE_BUTTON_4:
+                    return true;
+                default:
+                    return scan >= 0x1d0 && scan <= 0x1ff && key > KeyEvent.getMaxKeyCode();
+            }
+        }
+    }
+
+    List<String> learned() {
+        List<String> result = new ArrayList<>();
+        for (String key : prefs.getAll().keySet()) {
+            if (!key.startsWith("dest:")) continue;
+            String id = key.substring(5);
+            if (!id.equals(TV) && !id.equals(MIC)) result.add(id);
+        }
+        Collections.sort(result);
+        return result;
+    }
+
+    String title(String id) {
+        if (TV.equals(id)) return "TV 键";
+        if (MIC.equals(id)) return "语音键";
+        return prefs.getString("name:" + id, "专用键");
+    }
+
+    String target(String id) {
+        return prefs.getString("dest:" + id, MIC.equals(id) ? TALK : "");
+    }
+
+    String describe(String target) {
+        switch (target) {
+            case TALK: return "小潮助手";
+            case NETWORK: return "网络连接";
+            case AUDIO: return "画面与声音";
+            case PANEL: return "潮汐设置";
+            default: return target.startsWith(APP) ? Device.appName(context, target.substring(APP.length())) : "未绑定";
+        }
+    }
+
+    void save(String id, String title, String target) {
+        SharedPreferences.Editor edit = prefs.edit();
+        if (target.isEmpty() && !MIC.equals(id)) {
+            edit.remove("dest:" + id).remove("name:" + id);
+        } else {
+            edit.putString("dest:" + id, target).putString("name:" + id, title);
+        }
+        edit.apply();
+    }
+
+    void perform(String target) {
+        if (!Device.unlocked(context)) return;
+        boolean ok;
+        if (TALK.equals(target)) {
+            ok = TalkActivity.open(context, true);
+        } else if (target.startsWith(APP)) {
+            ok = Device.open(context, target.substring(APP.length()));
+        } else if (PANEL.equals(target) || NETWORK.equals(target) || AUDIO.equals(target)) {
+            ok = Device.start(context, new Intent(context, HarborActivity.class)
+                    .setAction(HarborActivity.ROUTE + target)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        } else {
+            return;
+        }
+        if (!ok) Toast.makeText(context, "目标不可用，请重新选择按键功能", Toast.LENGTH_SHORT).show();
+    }
+
+    boolean enabled() {
+        String enabled = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (enabled == null) return false;
+        ComponentName own = new ComponentName(context, KeyRelay.class);
+        for (String component : enabled.split(":")) {
+            if (own.equals(ComponentName.unflattenFromString(component))) return true;
+        }
+        return false;
+    }
+
+    // Called only after the user confirms the toggle. Preserve other services and their order.
+    boolean configure(boolean on) {
+        String field = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES;
+        String before = Settings.Secure.getString(context.getContentResolver(), field);
+        ComponentName own = new ComponentName(context, KeyRelay.class);
+        List<String> active = new ArrayList<>();
+        if (before != null) {
+            for (String name : before.split(":")) {
+                if (!name.isEmpty() && !own.equals(ComponentName.unflattenFromString(name))) active.add(name);
+            }
+        }
+        if (on) active.add(own.flattenToString());
+        if (context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) return false;
+        try {
+            if (!Settings.Secure.putString(context.getContentResolver(), field, TextUtils.join(":", active))) return false;
+            if (on && !Settings.Secure.putInt(context.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 1)) {
+                Settings.Secure.putString(context.getContentResolver(), field, before);
+                return false;
+            }
+            return enabled() == on;
+        } catch (SecurityException denied) {
+            return false;
+        }
+    }
+}

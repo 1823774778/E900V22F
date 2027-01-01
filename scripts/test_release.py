@@ -35,7 +35,7 @@ class UsbReleaseTest(unittest.TestCase):
                            recovery_sha256=recovery.RELEASE_SHA256, online_ota=False,
                            image_checks=dict(readable_ota_identity=contract.MARKER, identity_matches_build_prop=True,
                                              default_home='app.halotv.launcher/app.orchard.tv.MainActivity',
-                                             settings='com.android.settings/com.android.settings.fh.MainActivity',
+                                             settings='cn.tide.tv/cn.tide.tv.HarborActivity',
                                              user_apps=['com.xiaobaifile.tv']),
                            sha256=media.sha256(self.dist/release.USB),
                            xiaobai_sha256=contract.XIAOBAI_SHA256, halotv_sha256=remote.HALO_SHA256)

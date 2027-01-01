@@ -1,0 +1,100 @@
+package cn.tide.tv;
+
+import android.provider.Settings;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import cn.tide.tv.HarborActivity.Entry;
+
+final class Bindings {
+    private final HarborActivity host;
+    private final Shortcuts store;
+
+    Bindings(HarborActivity activity, Shortcuts shortcuts) {
+        host = activity;
+        store = shortcuts;
+    }
+
+    String status() {
+        if (KeyRelay.connected) return "全局服务已连接";
+        return store.enabled() ? "等待按键服务连接" : "仅在潮汐设置中生效";
+    }
+
+    void show() {
+        host.menu("遥控与按键", "自定义按键", () -> {
+            List<Entry> entries = new ArrayList<>();
+            entries.add(shortcut(Shortcuts.TV, R.drawable.ic_media));
+            entries.add(shortcut(Shortcuts.MIC, R.drawable.ic_mic));
+            entries.add(new Entry(R.drawable.ic_plus, "学习新按键", "按一次遥控器专用键", () -> host.capture(false)));
+            entries.add(new Entry(R.drawable.ic_signal, "按键检测", "查看键值、扫描码和设备", () -> host.capture(true)));
+            entries.add(new Entry(R.drawable.ic_globe, "全局按键服务", status(), store.enabled(), this::toggle));
+            for (String id : store.learned()) entries.add(shortcut(id, R.drawable.ic_pad));
+            return entries;
+        });
+    }
+
+    private Entry shortcut(String id, int icon) {
+        String label = store.title(id);
+        return new Entry(icon, label, store.describe(store.target(id)), () -> options(id, label, "自定义按键"));
+    }
+
+    private void toggle() {
+        boolean next = !store.enabled();
+        String title = next ? "开启全局按键服务" : "关闭全局按键服务";
+        String body = next ? "允许潮汐在其他应用中响应绑定键。绑定小潮助手的按键会打开助手并启动一次收音。"
+                : "快捷键将仅在潮汐设置和助手内生效，已保存的绑定会保留。";
+        host.confirm(title, body, next ? "开启" : "关闭", () -> {
+            if (!store.configure(next)) Device.panel(host, Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            host.refreshSoon();
+        });
+    }
+
+    void options(String id, String title, String details) {
+        int origin = host.depth();
+        host.menu(details, title + "的功能", () -> {
+            List<Entry> entries = new ArrayList<>();
+            String assigned = store.target(id);
+            entries.add(new Entry(R.drawable.ic_apps, "打开应用", "选择已安装的应用", () -> {
+                List<Device.App> apps = Device.apps(host);
+                host.menu(title, "选择应用", () -> {
+                    List<Entry> list = new ArrayList<>();
+                    for (Device.App app : apps) {
+                        String target = Shortcuts.APP + app.packageName;
+                        list.add(new Entry(R.drawable.ic_apps, app.name,
+                                assigned.equals(target) ? "已绑定" : app.packageName,
+                                () -> commit(origin, id, title, target)));
+                    }
+                    return list;
+                });
+            }));
+            entries.add(new Entry(R.drawable.ic_voice, "唤醒小潮助手", "点按说话",
+                    () -> commit(origin, id, title, Shortcuts.TALK)));
+            entries.add(new Entry(R.drawable.ic_tune, "打开设置页", "网络、影音或设置首页", () ->
+                    host.menu(title, "选择设置页", () -> {
+                        List<Entry> list = new ArrayList<>();
+                        for (String target : new String[]{Shortcuts.PANEL, Shortcuts.NETWORK, Shortcuts.AUDIO}) {
+                            list.add(new Entry(R.drawable.ic_tune, store.describe(target), "绑定到" + title,
+                                    () -> commit(origin, id, title, target)));
+                        }
+                        return list;
+                    })));
+            if (!assigned.isEmpty()) {
+                entries.add(new Entry(R.drawable.ic_check, "测试当前绑定", store.describe(assigned),
+                        () -> store.perform(assigned)));
+                entries.add(new Entry(R.drawable.ic_remove, "解除绑定", store.describe(assigned),
+                        () -> commit(origin, id, title, "")));
+            }
+            return entries;
+        });
+    }
+
+    private void commit(int origin, String id, String title, String destination) {
+        String summary = title + "   →   " + store.describe(destination);
+        host.confirm(destination.isEmpty() ? "解除绑定" : "保存快捷键", summary, "确定", () -> {
+            store.save(id, title, destination);
+            host.returnTo(origin);
+            host.tip(!destination.isEmpty() && !KeyRelay.connected ? "已保存，开启全局按键服务后可跨应用使用" : "已保存");
+        });
+    }
+}

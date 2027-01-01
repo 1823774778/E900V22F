@@ -1,0 +1,7 @@
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/binding_intro"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRequestFilterKeyEvents="true" android:canRetrieveWindowContent="false"
+    android:accessibilityFlags="flagRequestFilterKeyEvents"
+    android:notificationTimeout="0" />

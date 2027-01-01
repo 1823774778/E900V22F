@@ -38,7 +38,7 @@ def verify(dist, number, commit):
     require('suite_sha256' not in report and 'htv_sha256' not in report, 'retired APK in image report')
     checks = report.get('image_checks', {})
     require(checks.get('user_apps') == [contract.XIAOBAI], 'unexpected preloaded applications')
-    require(checks.get('settings') == remote.SETTINGS + '/' + remote.SETTINGS_ACTIVITY, 'wrong stock settings')
+    require(checks.get('settings') == remote.SETTINGS + '/' + remote.SETTINGS_ACTIVITY, 'wrong Tide settings')
     require(checks.get('default_home') == remote.HALOTV + '/' + remote.HALO_ACTIVITY, 'unexpected default home')
     require(checks.get('readable_ota_identity') == contract.MARKER and checks.get('identity_matches_build_prop') is True,
             'invalid firmware identity')
