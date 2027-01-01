@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 from fh8188 import contract, media, recovery, remote
 import release
+import halo_release
+import xml.etree.ElementTree as ET
 import tide_ota
 
 
@@ -39,7 +41,7 @@ class UsbReleaseTest(unittest.TestCase):
                                              settings='cn.tide.tv/cn.tide.tv.HarborActivity',
                                              user_apps=['com.xiaobaifile.tv']),
                            sha256=media.sha256(self.dist/release.USB),
-                           xiaobai_sha256=contract.XIAOBAI_SHA256, halotv_sha256=remote.HALO_SHA256)
+                           xiaobai_sha256=contract.XIAOBAI_SHA256, halotv_version="5.4", halotv_sha256=remote.HALO_SHA256)
         self.notes = self.root/'notes.md'
 
     def publish(self):
@@ -97,6 +99,48 @@ class UsbReleaseTest(unittest.TestCase):
         del self.report['online_ota']
         with self.assertRaises(ValueError):
             self.publish()
+
+    def test_latest_assets_and_licenses(self):
+        release_info = dict(tag_name='v6.0-halo', draft=False, prerelease=False, assets=[
+            dict(name='HaloTV-6.0-' + suffix, digest='sha256:' + value * 64)
+            for suffix, value in [('standard.apk', 'a'), ('source.zip', 'b'), ('guard.apk', 'c')]])
+        self.assertEqual(halo_release.resolve(release_info),
+                         dict(HALO_SHA256='a' * 64, HALO_SOURCE='b' * 64, HALO_VERSION='6.0'))
+        release_info['assets'][0]['digest'] = None
+        with self.assertRaises(ValueError):
+            halo_release.resolve(release_info)
+        for prefix in ('', 'HaloTV-6.0-498-329/'):
+            with zipfile.ZipFile(self.root/'source.zip', 'w') as source:
+                for name in release.LICENSES:
+                    source.writestr(prefix + name, 'license')
+                source.writestr(prefix + 'app/src/main/java/app/orchard/tv/apps/LayoutStore.kt',
+                                'getSharedPreferences("layout" putString("order" putString("folders" "folder:"')
+            halo_release.extract_licenses(self.root)
+            self.assertEqual((self.root/'LICENSE').read_text(), 'license')
+
+    def test_first_home_layout(self):
+        script = (release.ROOT/'rootfs/e900-preinstall.sh').read_text(encoding='utf8')
+        function = script.split('seed_layout() {', 1)[1].split('\n}\n', 1)[0]
+        fixture = """
+home_dir=.
+stat() { echo 10001; }
+chown() { :; }
+restorecon() { :; }
+seed_layout() {
+""" + function + '\n}\nseed_layout\n'
+        layout = self.root/'shared_prefs/layout.xml'
+        for existing in (False, True):
+            if existing:
+                layout.write_text('<map>\n<string name="order">cn.tide.tv,example,com.xiaobaifile.tv</string>\n'
+                                  '<string name="folders">[]</string>\n</map>')
+            subprocess.run(['sh', '-s'], input=fixture, text=True, cwd=self.root, check=True)
+            fields = {entry.get('name'): entry.text for entry in ET.parse(layout).getroot()}
+            self.assertEqual(fields['order'], 'folder:tide-system' + (',example' if existing else ''))
+            self.assertEqual(json.loads(fields['folders'])[0]['apps'],
+                             [remote.SETTINGS, 'com.android.settings', contract.XIAOBAI])
+            before = layout.read_bytes()
+            subprocess.run(['sh', '-s'], input=fixture, text=True, cwd=self.root, check=True)
+            self.assertEqual(layout.read_bytes(), before)
 
     def test_only_file_manager_installs_once(self):
         # The shell fixture stands in for Android's package manager. Leave a

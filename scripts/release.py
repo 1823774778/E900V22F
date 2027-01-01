@@ -40,6 +40,8 @@ def verify(dist, number, commit):
 
 def publish(dist, number, commit, notes_path, halotv):
     version, notes = changelog()
+    desktop = json.loads((dist/'boot-contract.json').read_text(encoding='utf8'))['halotv_version']
+    require(re.fullmatch(r'\d+(?:\.\d+){1,3}', desktop), 'invalid HaloTV version')
     verify(dist, number, commit)
     (dist/'CHANGELOG.md').write_bytes((ROOT/'CHANGELOG.md').read_bytes())
     with zipfile.ZipFile(dist/'HaloTV-Licenses.zip', 'w') as docs, zipfile.ZipFile(dist/'HaloTV.apk') as apk:
@@ -74,7 +76,7 @@ def publish(dist, number, commit, notes_path, halotv):
 ## 安装说明
 
 - 使用 `{USB}` 线刷。仅适用于匹配的 S905L3S / S905L3SB、GXLX3 AZ201 2G 板。线刷可能清空数据，请核对板号、备份并准备恢复方案。实体盒子启动与按键待验证。
-- `HaloTV.apk` 为 [HaloTV 5.4 标准版](https://github.com/Null9797/halo-tv/releases/tag/v5.4-halo)，仅供个人家庭非商业使用。`Xiaobai.apk` 为小白文件管理器 TV 版。单装这两个 APK 只会更新对应应用。
+- `HaloTV.apk` 为 [HaloTV {desktop} 标准版](https://github.com/Null9797/halo-tv/releases/tag/v{desktop}-halo)，仅供个人家庭非商业使用。`Xiaobai.apk` 为小白文件管理器 TV 版。单装这两个 APK 只会更新对应应用。
 - 使用 `SHA256SUMS.txt` 核对附件。[固件说明](https://github.com/{REPO}/blob/{commit}/README.md) · [完整日志](https://github.com/{REPO}/blob/{commit}/CHANGELOG.md)
 
 源码提交 `{commit}`

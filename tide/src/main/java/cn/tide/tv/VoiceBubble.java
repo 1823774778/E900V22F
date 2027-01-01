@@ -18,7 +18,6 @@ import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.WindowManager;
-import android.widget.Toast;
 
 /** Owned by the bound accessibility service. The app underneath keeps its focus. */
 final class VoiceBubble implements AssistantSession.Surface {
@@ -49,6 +48,10 @@ final class VoiceBubble implements AssistantSession.Surface {
 
     void press() {
         if (!available()) { dismiss(); return; }
+        if (!SpeechFiles.SPEECH.ready(service)) {
+            if (orb != null || attach()) conversation.downloadPrompt();
+            return;
+        }
         if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermission();
             return;
@@ -71,13 +74,13 @@ final class VoiceBubble implements AssistantSession.Surface {
                         && service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                     press();
                 } else {
-                    Toast.makeText(service, "请允许潮汐设置使用麦克风后再试", Toast.LENGTH_SHORT).show();
+                    SeaActivity.notice(service, "请允许潮汐设置使用麦克风后再试");
                 }
             }
         };
         if (!VoiceGrantActivity.ask(service, waiting)) {
             waiting = null;
-            Toast.makeText(service, "请从潮汐设置打开小潮助手并授权麦克风", Toast.LENGTH_SHORT).show();
+            SeaActivity.notice(service, "请从潮汐设置打开小潮助手并授权麦克风");
         }
     }
 
@@ -107,7 +110,7 @@ final class VoiceBubble implements AssistantSession.Surface {
             return true;
         } catch (RuntimeException unavailable) {
             dismiss();
-            Toast.makeText(service, "浮窗无法启动，请重新开启全局按键服务", Toast.LENGTH_SHORT).show();
+            SeaActivity.notice(service, "浮窗无法启动，请重新开启全局按键服务");
             return false;
         }
     }

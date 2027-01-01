@@ -1,8 +1,10 @@
 package cn.tide.tv;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
+import android.app.Dialog;
+import android.view.Window;
+import android.graphics.drawable.ColorDrawable;
+import android.widget.ScrollView;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -37,9 +39,9 @@ abstract class SeaActivity extends Activity {
     static final int CENTER = Gravity.CENTER;
     FrameLayout page;
     private View shade;
-    private AlertDialog popup;
+    private Dialog popup;
     private Runnable afterGrant;
-    private Toast lastToast;
+    private static Toast lastToast;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -209,17 +211,29 @@ abstract class SeaActivity extends Activity {
         return item;
     }
 
-    void tip(String message) {
+    void tip(String message) { notice(this, message); }
+
+    @SuppressWarnings("deprecation")
+    static void notice(android.content.Context context, String message) {
         if (lastToast != null) lastToast.cancel();
-        lastToast = Toast.makeText(this, message, Toast.LENGTH_SHORT);
+        android.content.Context app = context.getApplicationContext();
+        float density = app.getResources().getDisplayMetrics().density;
+        TextView bubble = new TextView(app);
+        bubble.setText(message);
+        bubble.setGravity(CENTER);
+        bubble.setTextColor(WHITE);
+        bubble.setTextSize(18);
+        int inset = Math.round(density * 14);
+        bubble.setPadding(inset * 2, inset, inset * 2, inset);
+        bubble.setBackground(shape(0xf3262736, HAIRLINE, inset * 2));
+        lastToast = new Toast(app);
+        lastToast.setView(bubble);
+        lastToast.setDuration(Toast.LENGTH_SHORT);
         lastToast.show();
     }
 
     void confirm(String title, String body, String action, Runnable accepted) {
-        AlertDialog box = new AlertDialog.Builder(this).setTitle(title).setMessage(body)
-                .setNegativeButton("取消", null).setPositiveButton(action, (dialog, which) -> accepted.run()).create();
-        show(box);
-        box.getButton(DialogInterface.BUTTON_NEGATIVE).requestFocus();
+        sheet(title, body, action, null, accepted);
     }
 
     void textEntry(String title, String initial, Consumer<String> done) {
@@ -229,20 +243,78 @@ abstract class SeaActivity extends Activity {
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         field.setText(initial);
         field.setSelection(field.length());
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(field)
-                .setNegativeButton("取消", null).setPositiveButton("确定", (d, index) -> {
-                    String value = field.getText().toString();
-                    if (!value.trim().isEmpty()) done.accept(value.trim());
-                }).create();
-        show(dialog);
-        field.requestFocus();
+        field.setTextColor(WHITE);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_PX, 29);
+        field.setBackground(shape(0x60000000, HAIRLINE, 20));
+        field.setPadding(26, 0, 26, 0);
+        sheet(title, "", "确定", field, () -> {
+            String value = field.getText().toString().trim();
+            if (!value.isEmpty()) done.accept(value);
+        });
     }
 
-    private void show(AlertDialog dialog) {
+    private void sheet(String title, String body, String action, EditText field, Runnable accepted) {
         if (popup != null) popup.dismiss();
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
         popup = dialog;
+        Window window = dialog.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(0x88050718));
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
+        FrameLayout host = new FrameLayout(this);
+        FrameLayout card = new FrameLayout(this);
+        card.setBackground(shape(0xf7282938, 0x55ffffff, 42));
+        card.setClipToOutline(true);
+        card.setElevation(24);
+        int height = field != null ? 298 : body.length() <= 54 ? 350 : 438;
+        host.addView(card, new FrameLayout.LayoutParams(824, height, CENTER));
+        host.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            float scale = Math.min((r-l)/1600f, (b-t)/900f);
+            card.setScaleX(scale);
+            card.setScaleY(scale);
+        });
+        label(card, title, 36, WHITE, 32, 22, 760, 64, CENTER, true);
+        if (field == null) {
+            ScrollView scroll = put(card, new ScrollView(this), 46, 96, 732, height - 214);
+            TextView content = new TextView(this);
+            content.setText(body);
+            content.setGravity(CENTER);
+            content.setTextColor(0xffe2e2ef);
+            content.setTextSize(TypedValue.COMPLEX_UNIT_PX, 26);
+            content.setLineSpacing(6, 1);
+            scroll.addView(content);
+            scroll.setFillViewport(true);
+            dialog.setOnKeyListener((d, key, event) -> {
+                if (key != android.view.KeyEvent.KEYCODE_DPAD_DOWN && key != android.view.KeyEvent.KEYCODE_DPAD_UP)
+                    return false;
+                if (event.getAction() == 0) scroll.smoothScrollBy(0, key == android.view.KeyEvent.KEYCODE_DPAD_DOWN ? 105 : -105);
+                return true;
+            });
+        } else {
+            put(card, field, 44, 103, 736, 76);
+        }
+        put(card, new View(this), 0, height-94, 824, 1).setBackgroundColor(HAIRLINE);
+        put(card, new View(this), 412, height-94, 1, 94).setBackgroundColor(HAIRLINE);
+        View cancel = sheetButton(card, 12, height, "取消", dialog::dismiss);
+        sheetButton(card, 424, height, action, () -> {
+            dialog.dismiss();
+            accepted.run();
+        });
+        dialog.setContentView(host);
         dialog.setOnDismissListener(ignored -> { if (popup == dialog) popup = null; });
         dialog.show();
+        window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+        (field == null ? cancel : field).requestFocus();
+    }
+
+    private View sheetButton(FrameLayout card, int x, int height, String text, Runnable click) {
+        TextView item = label(card, text, 29, ACCENT, x, height-83, 388, 72, CENTER, true);
+        item.setFocusable(true);
+        item.setOnClickListener(v -> click.run());
+        item.setOnFocusChangeListener((v, focused) -> {
+            item.setTextColor(focused ? WHITE : ACCENT);
+            item.setBackground(focused ? shape(0xff087bfa, 0xff64baff, 30) : null);
+        });
+        return item;
     }
 
     void permission(String name, Runnable granted) {

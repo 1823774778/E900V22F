@@ -8,7 +8,6 @@ import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.InputDevice;
 import android.view.KeyEvent;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -16,6 +15,7 @@ import java.util.List;
 
 /** Only app launchers and a small set of internal screens may be stored as destinations. */
 final class Shortcuts {
+    static final String HOME = "home";
     static final String TV = "tv";
     static final String MIC = "mic";
     static final String TALK = "talk";
@@ -41,16 +41,20 @@ final class Shortcuts {
             int code = event.getKeyCode();
             int scan = event.getScanCode();
             String name = source == null ? "系统转发" : source.getName();
-            boolean carrier = name.replaceAll("[ _-]", "").equalsIgnoreCase("CMCCVoiceRemote");
+            boolean carrier = CmccMicrophone.cmcc(name);
             boolean remote = physical && (carrier || (source.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC
                     && !source.supportsSource(InputDevice.SOURCE_JOYSTICK)));
             boolean television = code == KeyEvent.KEYCODE_TV || (remote && code == KeyEvent.KEYCODE_UNKNOWN
                     && (scan == 377 || scan == 378));
             boolean mic = code == KeyEvent.KEYCODE_VOICE_ASSIST || code == KeyEvent.KEYCODE_ASSIST
                     || (carrier && physical && scan == 63 && (code == KeyEvent.KEYCODE_F5
-                    || code == KeyEvent.KEYCODE_F12 || code == KeyEvent.KEYCODE_UNKNOWN))
+                    || code == KeyEvent.KEYCODE_F12 || code == KeyEvent.KEYCODE_STEM_3 || code == KeyEvent.KEYCODE_UNKNOWN))
                     || (code == KeyEvent.KEYCODE_SEARCH && physical && (remote || vendorMic(source, scan)));
-            if (television) {
+            if (code == KeyEvent.KEYCODE_HOME || (remote && (scan == 102 || scan == 172)
+                    && (code == KeyEvent.KEYCODE_UNKNOWN || code == KeyEvent.KEYCODE_MOVE_HOME))) {
+                id = HOME;
+                title = "主页键";
+            } else if (television) {
                 id = TV;
                 title = "TV 键";
             } else if (mic) {
@@ -61,7 +65,7 @@ final class Shortcuts {
                 title = code == KeyEvent.KEYCODE_UNKNOWN ? "专用键 " + scan
                         : KeyEvent.keyCodeToString(code).replace("KEYCODE_", "") + " 键";
             }
-            bindable = television || mic || (remote && dedicated(code, scan));
+            bindable = !HOME.equals(id) && (television || mic || (remote && dedicated(code, scan)));
             description = "键值 " + code + "   ·   扫描码 " + scan + "   ·   " + name
                     + (event.getAction() == KeyEvent.ACTION_UP ? "   ·   松开" : "   ·   按下");
         }
@@ -118,7 +122,7 @@ final class Shortcuts {
         for (String key : prefs.getAll().keySet()) {
             if (!key.startsWith("dest:")) continue;
             String id = key.substring(5);
-            if (!id.equals(TV) && !id.equals(MIC)) result.add(id);
+            if (!id.equals(TV) && !id.equals(MIC) && resolve(id).equals(id)) result.add(id);
         }
         Collections.sort(result);
         return result;
@@ -130,12 +134,29 @@ final class Shortcuts {
         return prefs.getString("name:" + id, "专用键");
     }
 
+    String resolve(String id) {
+        if (id.isEmpty() || HOME.equals(id) || TV.equals(id) || MIC.equals(id)) return id;
+        if (id.equals(prefs.getString("alias.tv", ""))) return TV;
+        if (id.equals(prefs.getString("alias.home", ""))) return HOME;
+        return id;
+    }
+
+    void alias(String action, String id) {
+        if (!TV.equals(action) && !HOME.equals(action)) return;
+        SharedPreferences.Editor edit = prefs.edit();
+        String other = TV.equals(action) ? HOME : TV;
+        if (id.equals(prefs.getString("alias." + other, ""))) edit.remove("alias." + other);
+        edit.putString("alias." + action, id).apply();
+    }
+
     String target(String id) {
-        return prefs.getString("dest:" + id, MIC.equals(id) ? TALK : "");
+        if (HOME.equals(id)) return HOME;
+        return prefs.getString("dest:" + id, MIC.equals(id) ? TALK : TV.equals(id) ? HOME : "");
     }
 
     String describe(String target) {
         switch (target) {
+            case HOME: return "HaloTV 桌面";
             case TALK: return "小潮助手";
             case NETWORK: return "网络连接";
             case AUDIO: return "画面与声音";
@@ -146,7 +167,7 @@ final class Shortcuts {
 
     void save(String id, String title, String target) {
         SharedPreferences.Editor edit = prefs.edit();
-        if (target.isEmpty() && !MIC.equals(id)) {
+        if (target.isEmpty() && !MIC.equals(id) && !TV.equals(id)) {
             edit.remove("dest:" + id).remove("name:" + id);
         } else {
             edit.putString("dest:" + id, target).putString("name:" + id, title);
@@ -157,7 +178,13 @@ final class Shortcuts {
     void perform(String target) {
         if (!Device.unlocked(context)) return;
         boolean ok;
-        if (TALK.equals(target)) {
+        if (HOME.equals(target)) {
+            ok = Device.start(context, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .setClassName("app.halotv.launcher", "app.orchard.tv.MainActivity")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+            if (!ok) ok = Device.start(context, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } else if (TALK.equals(target)) {
             ok = TalkActivity.open(context, true);
         } else if (target.startsWith(APP)) {
             ok = Device.open(context, target.substring(APP.length()));
@@ -168,7 +195,7 @@ final class Shortcuts {
         } else {
             return;
         }
-        if (!ok) Toast.makeText(context, "目标不可用，请重新选择按键功能", Toast.LENGTH_SHORT).show();
+        if (!ok) SeaActivity.notice(context, "目标不可用，请重新选择按键功能");
     }
 
     boolean enabled() {
@@ -181,7 +208,12 @@ final class Shortcuts {
         return false;
     }
 
-    // Called only after the user confirms the toggle. Preserve other services and their order.
+    void provision() {
+        if (!prefs.getBoolean("initialized", false) && (enabled() || configure(true))) {
+            prefs.edit().putBoolean("initialized", true).apply();
+        }
+    }
+
     boolean configure(boolean on) {
         String field = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES;
         String before = Settings.Secure.getString(context.getContentResolver(), field);

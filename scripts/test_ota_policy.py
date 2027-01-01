@@ -106,6 +106,11 @@ class FirmwareTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             remote.layout('1d5a_c081', data + b'key 217 SEARCH\n')
 
+    def test_home_key_and_hid_consumer_home(self):
+        for pair in remote.REMOTES:
+            keys = remote.mappings(remote.layout(pair, b'key 102 MOVE_HOME\nkey 172 HOME\n'))
+            self.assertEqual([keys[102], keys[172], keys[('usage', 0x0c0223)]], ['HOME'] * 3)
+
     def test_mic_is_available_to_the_tide_key_filter(self):
         for pair, code, name in [('1d5a_c082', 217, 'ASSIST'), ('7545_0180', 217, 'ASSIST'),
                                  ('7045_1820', 194, 'VOICE_ASSIST')]:

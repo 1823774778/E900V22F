@@ -47,6 +47,7 @@ public final class KeyRelay extends AccessibilityService {
         commands = new Shortcuts(this);
         bubble = new VoiceBubble(this, commands);
         change(true);
+        Microphone.warm(this);
     }
 
     private void change(boolean state) {
@@ -110,16 +111,18 @@ public final class KeyRelay extends AccessibilityService {
             return true;
         }
         if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE
-                || key == KeyEvent.KEYCODE_POWER || key == KeyEvent.KEYCODE_HOME) return false;
+                || key == KeyEvent.KEYCODE_POWER) return false;
         Window window = current.get();
         boolean inspect = window != null && window.observing();
         if (!inspect && key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_CENTER) return false;
         if (!inspect && key >= KeyEvent.KEYCODE_A && key <= KeyEvent.KEYCODE_Z) return false;
         Shortcuts.Stroke stroke = new Shortcuts.Stroke(event);
-        if (released && !Shortcuts.TV.equals(stroke.id)) return false;
-        if (!inspect && !stroke.bindable) return false;
+        String id = stroke.bindable ? commands.resolve(stroke.id) : stroke.id;
+        boolean home = Shortcuts.HOME.equals(id);
+        if (released && !home && !Shortcuts.MIC.equals(id) && !Shortcuts.TV.equals(id)) return false;
+        if (!inspect && !home && !stroke.bindable) return false;
         if (!Device.unlocked(context)) return false;
-        String target = inspect ? "" : commands.target(stroke.id);
+        String target = inspect ? "" : commands.target(id);
         if (!inspect && target.isEmpty()) return false;
         if (!released) {
             if (presses.size() > 48) presses.clear();

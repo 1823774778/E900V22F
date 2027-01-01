@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.18)
+project(e900brain C CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_subdirectory(${LLAMA_SRC} llama EXCLUDE_FROM_ALL)
+add_executable(e900brain main.cpp)
+target_link_libraries(e900brain PRIVATE llama)
+target_link_options(e900brain PRIVATE -Wl,--gc-sections -Wl,-s)
+set_target_properties(e900brain PROPERTIES OUTPUT_NAME libe900brain.so)

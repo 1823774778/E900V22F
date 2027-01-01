@@ -1,4 +1,5 @@
 """Targeted key layouts for remotes identified in 8188 and Skyworth's 20240426 vendor image."""
+import os
 import re
 import xml.etree.ElementTree as ET
 
@@ -7,7 +8,7 @@ SETTINGS_ACTIVITY = 'cn.tide.tv.HarborActivity'
 FH_SETTINGS = 'com.fiberhome.settings'
 HALOTV = 'app.halotv.launcher'
 HALO_ACTIVITY = 'app.orchard.tv.MainActivity'
-HALO_SHA256 = 'e1baa73fef30c70a7551a0313d7edc3a6d59dc36efb864e8bfeaeb544aa2c4a8'
+HALO_SHA256 = os.environ.get('HALO_SHA256', '')
 HALO_CERT = 'ed28a19770dac5f926e7adf27224f05dd07d1a6dd54af89fc663bbcf102c41dd'
 HOME_PROPS = {
     'sys.deflauncher.pkg': HALOTV,
@@ -54,6 +55,12 @@ def layout(pair, old):
     # For a missing layout the input is a copy of Generic.kl. Give the remote
     # its navigation keys, leaving desktop keyboard mappings alone.
     changes = {k: v for k, v in DPAD.items() if pair in MISSING or k not in before}
+    # On keyboard-like remotes KEY_HOME may be mapped to the text cursor.
+    for code in (102, 172):
+        if before.get(code) == 'MOVE_HOME':
+            changes[code] = 'HOME'
+    if ('usage', 0x0c0223) not in before:
+        changes[('usage', 0x0c0223)] = 'HOME'
     # Android 9 consumes ASSIST and VOICE_ASSIST in the window policy before
     # applications can receive them. Expose just the remote mic as SEARCH.
     for code, action in before.items():

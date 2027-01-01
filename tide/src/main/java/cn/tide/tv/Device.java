@@ -21,7 +21,6 @@ import android.os.UserManager;
 import android.provider.Settings;
 import android.text.format.Formatter;
 import android.view.Display;
-import android.widget.Toast;
 
 import java.net.Inet4Address;
 import java.text.Collator;
@@ -134,7 +133,7 @@ final class Device {
             int level = Math.round(max * Math.max(0, Math.min(100, target)) / 100f);
             audio.setStreamVolume(stream, level, AudioManager.FLAG_SHOW_UI);
         } catch (SecurityException denied) {
-            Toast.makeText(c, "当前音频输出由外接设备控制", Toast.LENGTH_SHORT).show();
+            SeaActivity.notice(c, "当前音频输出由外接设备控制");
         }
         return percent(c);
     }

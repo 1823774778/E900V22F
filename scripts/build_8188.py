@@ -15,9 +15,9 @@ from fh8188.panel import require
 
 ROOT = Path(__file__).resolve().parents[1]
 USB = 'E900V22F-Suite-USB.img'
-VERSION = '1.17.0'
+VERSION = '1.18.0'
 XIAOBAI_CERT = '6e4cead8b3b709913b83a18563cfb9437903626a3acae4ffd092005a09610c0d'
-REMOVED = ['/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServiced.apk',
+REMOVED = ['/priv-app/FHStartHome', '/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServiced.apk',
            '/app/SystemXiri_release-2.0.4',
            '/app/SoftDetector_V6.1.0_20220905_37284_x087_encrypt.apk']
 
@@ -58,7 +58,9 @@ def check_apks(halotv, tools):
                     'missing ARM32 support: ' + package)
         if package == remote.HALOTV:
             tree = subprocess.check_output([tools / 'aapt', 'dump', 'xmltree', path, 'AndroidManifest.xml'])
-            require(b"versionCode='443'" in details and b"versionName='5.4'" in details
+            code = re.search(rb"versionCode='(\d+)'", details)
+            require(code and int(code[1]) >= 443
+                    and f"versionName='{os.environ['HALO_VERSION']}'".encode() in details
                     and remote.HALO_ACTIVITY.encode() in tree and b'android.intent.category.HOME"' in tree,
                     'HaloTV Standard HOME is missing')
         else:
@@ -76,11 +78,8 @@ def check_tide(path, tools, build):
             'unexpected Tide package or version')
     with zipfile.ZipFile(path) as apk:
         require(apk.testzip() is None, 'invalid Tide APK')
-        sources = ROOT / 'tide/src/main/assets'
-        for file in (sources / 'listen').rglob('*'):
-            if file.is_file():
-                require(apk.read('assets/' + file.relative_to(sources).as_posix()) == file.read_bytes(),
-                        'speech model mismatch: ' + file.name)
+        require(not any(name.startswith('assets/listen/') or name.lower().endswith(('.gguf', '.fst', '.mdl'))
+                        for name in apk.namelist()), 'bundled model detected')
 
 
 def install_app(tx, apk, destination):
@@ -98,6 +97,8 @@ def install_app(tx, apk, destination):
             require(data[:5] == b'\x7fELF\x01' and data[18:20] == b'(\0', 'not an ARM32 library')
             dest = prefix + '/lib/arm/' + Path(key).name
             tx.write(dest, data)
+            if dest == contract.TIDE_ROOT + '/lib/arm/libe900brain.so':
+                tx.attrs(dest, 0o100755, 0, 0, tx.new_context(dest))
 
 
 def system(work, halotv, tide, build, recovery_id):
@@ -214,6 +215,7 @@ def assemble(args, work, output):
     panel.verify(original, parts[media.DT].read_bytes())
     report.update(build=args.build, version=VERSION, channel=recovery.CHANNEL, recovery_sha256=recovery_sha,
                   base_sha256=media.BASE_SHA256, halotv_sha256=media.sha256(args.halotv),
+                  halotv_version=os.environ['HALO_VERSION'],
                   tide_sha256=media.sha256(args.tide),
                   xiaobai_sha256=media.sha256(contract.XIAOBAI_APK),
                   panel_board=panel.BOARD[:-1].decode(),

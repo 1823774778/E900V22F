@@ -16,7 +16,6 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.os.RecoverySystem;
 import android.os.SystemClock;
-import android.widget.Toast;
 
 import org.json.JSONObject;
 
@@ -52,7 +51,7 @@ public final class UpdateService extends Service {
         try {
             c.startForegroundService(command);
         } catch (RuntimeException blocked) {
-            Toast.makeText(c, "无法启动更新，请重新进入设置", Toast.LENGTH_SHORT).show();
+            SeaActivity.notice(c, "无法启动更新，请重新进入设置");
         }
     }
 

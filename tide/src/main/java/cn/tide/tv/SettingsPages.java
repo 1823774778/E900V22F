@@ -172,7 +172,7 @@ final class SettingsPages {
             host.redraw();
         }));
         result.add(new Entry(R.drawable.ic_mic, "收音设备", Microphone.label(host), this::inputs));
-        result.add(new Entry(R.drawable.ic_system, "本地模型", "中文识别与小潮语言模型", this::models));
+        result.add(new Entry(R.drawable.ic_system, "本地模型", "下载中文识别与 Qwen 0.5B", this::models));
         return result;
     }
 
@@ -193,13 +193,11 @@ final class SettingsPages {
         });
     }
 
-    private void models() {
+    void models() {
         host.menu("语音与模型", "本地模型", () -> {
             List<Entry> list = new ArrayList<>();
-            list.add(new Entry(R.drawable.ic_mic, "中文语音识别", "Vosk  ·  小型中文 0.22", () ->
-                    host.confirm("语音识别", "首次使用时释放模型到本机。音频仅用于本次识别，支持系统提供的录音输入。", "试用", () -> TalkActivity.open(host, true))));
-            list.add(new Entry(R.drawable.ic_voice, "小潮语言模型", "本机运行   ·   中文三元模型", () ->
-                    host.confirm("小潮语言模型", "使用内置中文语料学习连续字的条件概率，判断设备控制、时间、天气等问题，支持接着问明天的天气。", "试用", () -> TalkActivity.open(host, false))));
+            list.add(SpeechFiles.SPEECH.row(host, R.drawable.ic_mic));
+            list.add(SpeechFiles.QWEN.row(host, R.drawable.ic_voice));
             list.add(new Entry(R.drawable.ic_globe, "联网数据来源", "Open-Meteo 与维基百科", () ->
                     host.confirm("数据来源", "天气来自 Open-Meteo，城市数据来自 GeoNames。百科条目摘要来自维基百科贡献者，遵循 CC BY-SA 4.0。", "知道了", () -> {})));
             list.add(new Entry(R.drawable.ic_dot, "开源许可", "Apache 2.0", () -> {

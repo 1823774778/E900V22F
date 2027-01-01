@@ -65,6 +65,7 @@ public final class TalkActivity extends SeaActivity implements KeyRelay.Window, 
         super.onResume();
         foreground = true;
         KeyRelay.attach(this);
+        if (!autoStart && !SpeechFiles.SPEECH.ready(this)) session.downloadPrompt();
         if (autoStart) {
             autoStart = false;
             microphone();
@@ -96,6 +97,10 @@ public final class TalkActivity extends SeaActivity implements KeyRelay.Window, 
 
     @Override public boolean microphone() {
         if (!foreground || !Device.unlocked(this)) return true;
+        if (!SpeechFiles.SPEECH.ready(this)) {
+            session.downloadPrompt();
+            return true;
+        }
         permission(Manifest.permission.RECORD_AUDIO, () -> {
             if (!foreground) {
                 autoStart = true;

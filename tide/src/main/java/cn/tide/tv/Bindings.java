@@ -39,11 +39,30 @@ final class Bindings {
             entries.add(new Entry(R.drawable.ic_apps, "按键绑定应用", "选择按键和启动应用", this::appKeys));
             entries.add(shortcut(Shortcuts.TV, R.drawable.ic_media));
             entries.add(shortcut(Shortcuts.MIC, R.drawable.ic_mic));
+            entries.add(new Entry(R.drawable.ic_pad, "主页键", "返回 HaloTV · 点按测试", () -> store.perform(Shortcuts.HOME)));
             entries.add(new Entry(R.drawable.ic_plus, "学习新按键", "按一次遥控器专用键", () -> host.capture(false)));
             entries.add(new Entry(R.drawable.ic_signal, "按键检测", "查看键值、扫描码和设备", () -> host.capture(true)));
+            entries.add(new Entry(R.drawable.ic_tune, "校准 TV 和主页键", "专用键上报错误时使用", this::calibration));
             entries.add(new Entry(R.drawable.ic_globe, "全局按键服务", status(), store.enabled(), this::toggle));
             for (String id : store.learned()) entries.add(shortcut(id, R.drawable.ic_pad));
             return entries;
+        });
+    }
+
+    private void calibration() {
+        host.menu("自定义按键", "按键校准", () -> {
+            List<Entry> choices = new ArrayList<>();
+            choices.add(new Entry(R.drawable.ic_media, "校准 TV 键", "沿用 TV 键的应用绑定",
+                    () -> host.calibrate(Shortcuts.TV)));
+            choices.add(new Entry(R.drawable.ic_pad, "校准主页键", "返回 HaloTV",
+                    () -> host.calibrate(Shortcuts.HOME)));
+            choices.add(new Entry(R.drawable.ic_remove, "恢复默认键码", "保留已绑定的应用", () ->
+                    host.confirm("恢复默认键码", "清除 TV 和主页的附加键码？", "恢复", () -> {
+                        store.alias(Shortcuts.TV, "");
+                        store.alias(Shortcuts.HOME, "");
+                        host.tip("已恢复");
+                    })));
+            return choices;
         });
     }
 
@@ -105,6 +124,8 @@ final class Bindings {
             String assigned = store.target(id);
             entries.add(new Entry(R.drawable.ic_apps, "打开应用", "选择已安装的应用",
                     () -> pickApp(id, title, title)));
+            entries.add(new Entry(R.drawable.ic_pad, "返回 HaloTV 桌面", "主页功能",
+                    () -> commit(origin, id, title, Shortcuts.HOME)));
             entries.add(new Entry(R.drawable.ic_voice, "唤醒小潮助手", "点按展开语音浮窗",
                     () -> commit(origin, id, title, Shortcuts.TALK)));
             entries.add(new Entry(R.drawable.ic_tune, "打开设置页", "网络、影音或设置首页", () ->

@@ -29,6 +29,30 @@ final class Microphone {
 
     private static final int RATE = 16000;
     private static final ExecutorService AUDIO = Executors.newSingleThreadExecutor();
+    // All access, including eviction, is serialized with recognition.
+    private static Model cached;
+    private static final Handler timer = new Handler(Looper.getMainLooper());
+    private static final Runnable evict = () -> AUDIO.execute(() -> {
+        if (cached != null) cached.close();
+        cached = null;
+    });
+
+    private static Model model(Context app) throws Exception {
+        timer.removeCallbacks(evict);
+        if (cached == null) cached = new Model(SpeechFiles.SPEECH.file(app).getAbsolutePath());
+        return cached;
+    }
+
+    static void warm(Context context) {
+        Context app = context.getApplicationContext();
+        AUDIO.execute(() -> {
+            if (!SpeechFiles.SPEECH.ready(app)) return;
+            try { model(app); }
+            catch (Exception | LinkageError ignored) { return; }
+            timer.postDelayed(evict, 120000);
+        });
+    }
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Context app;
     private final Listener listener;
@@ -68,7 +92,7 @@ final class Microphone {
 
     static String label(Context context) {
         String value = context.getSharedPreferences(Device.PREFS, 0).getString("source", "");
-        if (value.isEmpty()) return "系统自动选择";
+        if (value.isEmpty()) return CmccMicrophone.cmccDevice() == null ? "系统自动选择" : "自动 · 优先移动遥控器";
         for (AudioDeviceInfo d : devices(context)) if (value.equals(name(d))) return value;
         return "所选设备已断开";
     }
@@ -86,17 +110,56 @@ final class Microphone {
 
     private void run() {
         if (cancelled) return;
-        try {
-            String path = SpeechFiles.unpack(app).getAbsolutePath();
+        try (Recognizer recognizer = new Recognizer(model(app), RATE)) {
             if (cancelled) return;
-            try (Model model = new Model(path); Recognizer recognizer = new Recognizer(model, RATE)) {
-                if (cancelled) return;
-                String words = record(recognizer);
-                if (words == null) return;
-                post(() -> listener.finished(words, words.isEmpty() ? "没有听清，请检查收音设备或使用文字输入" : ""));
+            String words = null;
+            if (app.getSharedPreferences(Device.PREFS, 0).getString("source", "").isEmpty()
+                    && CmccMicrophone.cmccDevice() != null && CmccMicrophone.supported(app)) {
+                words = remote(recognizer);
             }
+            if (words == null && !cancelled && !finish) words = record(recognizer);
+            else if (words == null && finish) words = "";
+            if (words == null) return;
+            String result = words;
+            post(() -> listener.finished(result, result.isEmpty() ? "没有听清，请检查收音设备或使用文字输入" : ""));
         } catch (Exception | LinkageError error) {
             post(() -> listener.finished("", "无法启动识别，请检查麦克风、权限和可用空间"));
+        } finally {
+            timer.postDelayed(evict, 120000);
+        }
+    }
+
+    private String remote(Recognizer recognizer) throws Exception {
+        try (CmccMicrophone mic = new CmccMicrophone(app, () -> cancelled || finish)) {
+            if (!mic.open()) return null;
+            post(() -> listener.listening(mic.label()));
+            short[] pcm = new short[320];
+            long start = SystemClock.elapsedRealtime();
+            long last = start;
+            long preview = 0;
+            boolean received = false;
+            while (!cancelled && !finish && SystemClock.elapsedRealtime() - start < 12000) {
+                int count = mic.read(pcm);
+                long now = SystemClock.elapsedRealtime();
+                if (count < 0 || now - last > 1800) break;
+                if (count == 0) continue;
+                received = true;
+                last = now;
+                if (recognizer.acceptWaveForm(pcm, count)) {
+                    String result = new JSONObject(recognizer.getResult()).optString("text").trim();
+                    if (!result.isEmpty()) return result;
+                }
+                if (now >= preview) {
+                    int peak = 0;
+                    for (int i = 0; i < count; i++) peak = Math.max(peak, Math.abs((int) pcm[i]));
+                    float level = Math.min(1f, peak / 8500f);
+                    String partial = new JSONObject(recognizer.getPartialResult()).optString("partial");
+                    post(() -> listener.partial(partial, level));
+                    preview = now + 80;
+                }
+            }
+            if (!received) return null;
+            return cancelled ? "" : new JSONObject(recognizer.getFinalResult()).optString("text").trim();
         }
     }
 
@@ -125,7 +188,7 @@ final class Microphone {
             post(() -> listener.listening(input));
             long until = SystemClock.elapsedRealtime() + 12000;
             long nextPreview = 0;
-            short[] samples = new short[1600];
+            short[] samples = new short[640];
             while (!cancelled && !finish && SystemClock.elapsedRealtime() < until) {
                 int count = mic.read(samples, 0, samples.length, AudioRecord.READ_NON_BLOCKING);
                 if (count < 0) throw new IllegalStateException("microphone unavailable");

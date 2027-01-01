@@ -10,3 +10,10 @@ Copyright JNA contributors. Distributed under Apache License 2.0.
 https://github.com/java-native-access/jna
 
 完整许可见 Apache-2.0.txt。
+
+
+语音与问答权重在用户选择后单独下载。
+Qwen2.5-0.5B-Instruct-GGUF，Apache 2.0
+https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF
+llama.cpp 许可见 licenses/llama.cpp.txt。
+G.722.1 解码器源代码、构建说明与 LGPL 许可见 licenses/remote-voice/。

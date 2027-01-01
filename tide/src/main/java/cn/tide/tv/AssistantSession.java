@@ -31,6 +31,7 @@ final class AssistantSession implements Microphone.Listener {
     private final ExecutorService requests = Executors.newSingleThreadExecutor();
     private Microphone mic;
     private Forecast task;
+    private LocalAnswer answer;
     private TextToSpeech speaker;
     private boolean voiceReady, speechChecked, preparing, closed;
     private String previousCity = "";
@@ -42,7 +43,7 @@ final class AssistantSession implements Microphone.Listener {
         this.buttons = buttons;
     }
 
-    boolean busy() { return preparing || mic != null || task != null; }
+    boolean busy() { return preparing || mic != null || task != null || answer != null; }
 
     void stopWork() {
         preparing = false;
@@ -50,6 +51,8 @@ final class AssistantSession implements Microphone.Listener {
         if (speaker != null) speaker.stop();
         if (mic != null) mic.cancel();
         if (task != null) task.stop();
+        if (answer != null) answer.cancel();
+        answer = null;
         mic = null;
         task = null;
     }
@@ -64,6 +67,15 @@ final class AssistantSession implements Microphone.Listener {
         speaker = null;
     }
 
+    void downloadPrompt() {
+        view.confirmAction("下载语音模型", "请到「语音与模型 → 本地模型」下载中文识别。Qwen 0.5B 可选。", "前往下载", () -> {
+            Device.start(context, new android.content.Intent(context, HarborActivity.class)
+                    .setAction(HarborActivity.ROUTE + "models")
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP));
+            view.depart();
+        });
+    }
+
     void toggle() {
         if (closed || !Device.unlocked(context)) return;
         if (mic != null) {
@@ -75,7 +87,7 @@ final class AssistantSession implements Microphone.Listener {
         }
         stopWork();
         preparing = true;
-        view.display("正在准备", "加载本地中文识别模型…", "首次使用需要释放模型文件", "结束收音");
+        view.display("正在准备", "加载本地中文识别模型…", "语音在本机处理", "结束收音");
         mic = new Microphone(context, this);
         mic.begin();
     }
@@ -161,14 +173,50 @@ final class AssistantSession implements Microphone.Listener {
                 else lookup(prompt, query, city);
                 break;
             case KNOWLEDGE:
-                lookup(prompt, query, "");
+                if (SpeechFiles.QWEN.ready(context)) localAnswer(prompt, query);
+                else lookup(prompt, query, "");
                 break;
             default:
                 reply(prompt, "我可以打开应用、调整音量、查天气和查百科。", LOCAL);
         }
     }
 
+    private void localAnswer(String prompt, String query) {
+        LocalAnswer request = new LocalAnswer();
+        answer = request;
+        view.display(prompt, "正在本机思考…", "Qwen2.5 0.5B", "重新提问");
+        requests.execute(() -> {
+            try {
+                String text = request.run(context, query);
+                main.post(() -> {
+                    if (answer != request || closed) return;
+                    answer = null;
+                    reply(prompt, text, "Qwen2.5 0.5B · 本机生成");
+                });
+            } catch (Exception failure) {
+                main.post(() -> {
+                    if (answer != request || closed) return;
+                    answer = null;
+                    if (AssistantPrefs.online(context)) lookup(prompt, query, "");
+                    else reply(prompt, "本地问答未完成，请检查可用内存或缩短问题。", LOCAL);
+                });
+            }
+        });
+    }
+
     private void openNamed(String prompt, String name) {
+        if (name.equals("桌面") || name.equals("主页") || name.equals("halotv")) {
+            buttons.perform(Shortcuts.HOME);
+            view.depart();
+            return;
+        }
+        if (name.equals("潮汐设置")) name = "设置";
+        if (name.equals("系统设置") || name.equals("原厂设置")) {
+            if (Device.start(context, new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                    .setClassName("com.android.settings", "com.android.settings.fh.MainActivity"))) view.depart();
+            else reply(prompt, "系统设置暂时不可用。", LOCAL);
+            return;
+        }
         if ("设置".equals(name) || "网络设置".equals(name) || "声音设置".equals(name)) {
             String route = "设置".equals(name) ? Shortcuts.PANEL
                     : "网络设置".equals(name) ? Shortcuts.NETWORK : Shortcuts.AUDIO;
@@ -176,7 +224,23 @@ final class AssistantSession implements Microphone.Listener {
             view.depart();
             return;
         }
-        for (Device.App app : Device.apps(context)) {
+        java.util.List<Device.App> installed = Device.apps(context);
+        if (name.length() >= 2) {
+            String found = null;
+            for (Device.App item : installed) {
+                String label = TideLanguage.clean(item.name);
+                if (label.equals(name)) { found = name; break; }
+                if (!label.contains(name)) continue;
+                if (found != null) found = "";
+                else found = label;
+            }
+            if ("".equals(found)) {
+                reply(prompt, "找到多个应用，请说完整名称。", LOCAL);
+                return;
+            }
+            if (found != null) name = found;
+        }
+        for (Device.App app : installed) {
             if (TideLanguage.clean(app.name).equals(name) || (app.packageName.equals(Device.FILES)
                     && ("小白".equals(name) || "文件管理器".equals(name)))) {
                 view.display(prompt, app.name, "等待确认", "继续提问");

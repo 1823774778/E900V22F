@@ -64,6 +64,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     private Shortcuts shortcuts;
     private boolean started;
     private boolean scanMode, detectOnly, pickAfterCapture;
+    private String calibration;
     private TextView keyTitle, keyDetail, keyHint;
     private final Runnable silence = () -> {
         if (!scanMode) return;
@@ -75,6 +76,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         shortcuts = new Shortcuts(this);
+        shortcuts.provision();
         bindings = new Bindings(this, shortcuts);
         radios = new RadioPages(this);
         menus = new SettingsPages(this, radios, bindings);
@@ -86,6 +88,10 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         tile = 0;
         clearCapture();
         if ((ROUTE + Shortcuts.NETWORK).equals(intent.getAction())) menus.open(0);
+        if ((ROUTE + "models").equals(intent.getAction())) {
+            menus.open(4);
+            menus.models();
+        }
         if ((ROUTE + Shortcuts.AUDIO).equals(intent.getAction())) menus.open(1);
     }
 
@@ -120,7 +126,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) onBackPressed();
             return true;
         }
-        if (scanMode && code != KeyEvent.KEYCODE_BACK && code != KeyEvent.KEYCODE_HOME
+        if (scanMode && code != KeyEvent.KEYCODE_BACK
                 && code != KeyEvent.KEYCODE_POWER) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && !event.isCanceled()) {
                 inspect(new Shortcuts.Stroke(event));
@@ -181,6 +187,10 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         fresh(path.isEmpty() ? 0 : 0x94101424);
         if (path.isEmpty()) dashboard();
         else sheet(path.peek(), selected);
+        if (showing("本地模型") && SpeechFiles.downloading()) {
+            page.removeCallbacks(update);
+            page.postDelayed(update, 1200);
+        }
         if (focusables.isEmpty()) return;
         int desired = path.isEmpty() ? selected : Math.min(selected, itemCount - 1) % PAGE_SIZE;
         View focus = focusables.get(Math.max(0, desired));
@@ -262,6 +272,13 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         hints("上下键   选择       确定   操作       返回   上一级", itemCount > PAGE_SIZE ? "左右键   翻页" : "");
     }
 
+    void calibrate(String id) {
+        capture(false);
+        calibration = id;
+        keyTitle.setText(Shortcuts.TV.equals(id) ? "按一下 TV 键" : "按一下主页键");
+        keyDetail.setText("把遥控器上报的专用键对应到这个功能，返回取消");
+    }
+
     void captureAppKey() {
         capture(false);
         pickAfterCapture = true;
@@ -283,6 +300,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
 
     private void clearCapture() {
         scanMode = false;
+        calibration = null;
         page.removeCallbacks(silence);
         keyTitle = keyDetail = keyHint = null;
     }
@@ -296,12 +314,42 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         page.removeCallbacks(silence);
         keyTitle.setText(stroke.title);
         keyDetail.setText(stroke.description);
+        if (calibration != null) {
+            String action = calibration;
+            String title = Shortcuts.TV.equals(action) ? "TV 键" : "主页键";
+            if (action.equals(stroke.id)) {
+                keyHint.setText("已识别为" + title + "，按返回结束");
+                return;
+            }
+            if (!stroke.bindable || Shortcuts.MIC.equals(stroke.id) || Shortcuts.TV.equals(stroke.id)) {
+                keyHint.setText("此键已保留，请尝试其他专用键");
+                return;
+            }
+            clearCapture();
+            redraw();
+            confirm("校准" + title, stroke.description + "\n此键将优先执行" + title + "的功能。", "保存", () -> {
+                shortcuts.alias(action, stroke.id);
+                tip("已保存" + title);
+            });
+            return;
+        }
+        if (Shortcuts.HOME.equals(stroke.id)) {
+            keyHint.setText("主页键已识别 · 退出检测后按此键返回 HaloTV");
+            return;
+        }
         if (detectOnly || !stroke.bindable) {
             keyHint.setText(stroke.bindable ? "可绑定，按其他键继续检测" : "系统保留键，请尝试其他专用按键");
             return;
         }
         clearCapture();
-        if (pickAfterCapture) bindings.pickApp(stroke.id, stroke.title, stroke.description);
-        else bindings.options(stroke.id, stroke.title, stroke.description);
+        String logical = shortcuts.resolve(stroke.id);
+        if (Shortcuts.HOME.equals(logical)) {
+            redraw();
+            tip("该键已校准为主页键，请先恢复默认键码");
+            return;
+        }
+        String title = Shortcuts.TV.equals(logical) ? "TV 键" : stroke.title;
+        if (pickAfterCapture) bindings.pickApp(logical, title, stroke.description);
+        else bindings.options(logical, title, stroke.description);
     }
 }

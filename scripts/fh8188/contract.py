@@ -60,11 +60,14 @@ def verify_settings(system, vendor):
     require(len(grants) == 1 and grants[0].get('package') == remote.SETTINGS
             and {p.get('name') for p in grants[0]} == {
                 'android.permission.WRITE_SECURE_SETTINGS', 'android.permission.RECOVERY',
+                'android.permission.BLUETOOTH_PRIVILEGED',
                 'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM'},
             'unexpected Tide permissions')
-    for name in ('libvosk.so', 'libjnidispatch.so'):
+    for name in ('libvosk.so', 'libjnidispatch.so', 'libe900voice.so', 'libe900brain.so'):
         require(system.find(TIDE_ROOT + '/lib/arm/' + name) is not None, 'missing recognition library ' + name)
 
+    require(system.metadata(system.find(TIDE_ROOT + '/lib/arm/libe900brain.so'))[0] == 0o100755,
+            'Qwen engine mode')
     for path, digest in STOCK_SETTINGS.items():
         require(recovery.sha(system.file(path)) == digest, 'wrong stock settings APK: ' + path)
     require(system.find('/etc/permissions/privapp-permissions-e900-suite.xml') is None,
@@ -85,7 +88,7 @@ def verify_settings(system, vendor):
 def verify_home(system, vendor):
     require(recovery.sha(system.file('/app/HaloTV/HaloTV.apk')) == remote.HALO_SHA256,
             'unexpected HaloTV image content')
-    require(all(system.find(path) is None for path in ('/priv-app/HaloTV', '/priv-app/GenTV', '/app/GenTV',
+    require(all(system.find(path) is None for path in ('/priv-app/FHStartHome', '/priv-app/HaloTV', '/priv-app/GenTV', '/app/GenTV',
             '/app/GenTV.apk', '/priv-app/GenTV.apk', '/preinstall',
             '/etc/permissions/privapp-permissions-gentv.xml')), 'unexpected privileged launcher')
     for path, image in [('/build.prop', system)] + [('/' + name, vendor) for name in remote.STB_PROPS]:

@@ -57,6 +57,17 @@ jobs:
           sh -n rootfs/e900-preinstall.sh
           command -v e2fsck debugfs openssl
 
+      - name: Resolve latest stable HaloTV release
+        id: halo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Null9797/halo-tv/releases/latest > work/halo-release.json
+          python scripts/halo_release.py
+      - uses: actions/cache@v4
+        with:
+          path: work/halotv
+          key: desktop-standard-${{ steps.halo.outputs.key }}
       - name: Fetch and check HaloTV Standard
         run: |
           set -euo pipefail
@@ -74,6 +85,8 @@ jobs:
           if [[ ! -f "$ANDROID_HOME/platforms/android-34/android.jar" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-34'
           fi
+          bash scripts/build_remote_voice.sh arm
+          bash scripts/build_brain.sh arm
           gradle --no-daemon -p tide testReleaseUnitTest assembleRelease
       - name: Sign Tide for the system partition
         env:

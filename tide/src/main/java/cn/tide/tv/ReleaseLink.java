@@ -150,15 +150,23 @@ final class ReleaseLink {
     }
 
     void download(TidePackage ticket, File file, Progress listener) throws IOException {
+        downloadFile(base(ticket.build) + TidePackage.NAME, ticket.size, file, listener);
+    }
+
+    void weights(String path, long size, File file, Progress listener) throws IOException {
+        downloadFile(prefix + path, size, file, listener);
+    }
+
+    private void downloadFile(String address, long size, File file, Progress listener) throws IOException {
         long offset = file.length();
-        if (offset == ticket.size) return;
-        if (offset > ticket.size) offset = 0;
+        if (offset == size) return;
+        if (offset > size) offset = 0;
         try {
-            HttpsURLConnection call = connect(base(ticket.build) + TidePackage.NAME,
+            HttpsURLConnection call = connect(address,
                     offset == 0 ? "" : "bytes=" + offset + "-", 18000);
             long begin = startOffset(call.getResponseCode(), call.getHeaderField("Content-Range"),
-                    call.getContentLengthLong(), offset, ticket.size);
-            if (file.getParentFile().getUsableSpace() < ticket.size - begin + 64L * 1024 * 1024)
+                    call.getContentLengthLong(), offset, size);
+            if (file.getParentFile().getUsableSpace() < size - begin + 64L * 1024 * 1024)
                 throw new IOException("存储空间不足，请先清理应用");
             try (InputStream in = call.getInputStream(); RandomAccessFile saved = new RandomAccessFile(file, "rw")) {
                 check();
@@ -167,9 +175,9 @@ final class ReleaseLink {
                 byte[] buffer = new byte[65536];
                 long count = begin;
                 listener.bytes(begin);
-                while (count < ticket.size) {
+                while (count < size) {
                     check();
-                    int n = in.read(buffer, 0, (int) Math.min(buffer.length, ticket.size - count));
+                    int n = in.read(buffer, 0, (int) Math.min(buffer.length, size - count));
                     if (n == -1) throw new EOFException("连接中断，可继续下载");
                     saved.write(buffer, 0, n);
                     count += n;
