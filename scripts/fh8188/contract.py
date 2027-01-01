@@ -56,7 +56,9 @@ def verify_settings(system, vendor):
     policy = ET.fromstring(system.file(TIDE_POLICY))
     grants = policy.findall('privapp-permissions')
     require(len(grants) == 1 and grants[0].get('package') == remote.SETTINGS
-            and [p.get('name') for p in grants[0]] == ['android.permission.WRITE_SECURE_SETTINGS'],
+            and {p.get('name') for p in grants[0]} == {
+                'android.permission.WRITE_SECURE_SETTINGS', 'android.permission.RECOVERY',
+                'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM'},
             'unexpected Tide permissions')
     for name in ('libvosk.so', 'libjnidispatch.so'):
         require(system.find(TIDE_ROOT + '/lib/arm/' + name) is not None, 'missing recognition library ' + name)

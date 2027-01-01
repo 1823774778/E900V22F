@@ -168,7 +168,7 @@ def main():
     parser.add_argument('--output', type=Path, default=ROOT / 'dist')
     parser.add_argument('--build', type=int, required=True)
     args = parser.parse_args()
-    require(33 <= args.build <= 2100000000, 'bad build number')
+    require(34 <= args.build <= 2100000000, 'bad build number')
     work = args.work
     work.mkdir(exist_ok=True, parents=True)
     output = args.output
@@ -203,7 +203,7 @@ def assemble(args, work, output):
                   xiaobai_sha256=media.sha256(contract.XIAOBAI_APK),
                   panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
-                  remote_layouts=remote.REMOTES, image_checks=handoff, online_ota=False, hardware_tested=False)
+                  remote_layouts=remote.REMOTES, image_checks=handoff, online_ota=False, tide_ota=True, hardware_tested=False)
     candidate.replace(output / USB)
     for src, dest in [(contract.XIAOBAI_APK, 'Xiaobai.apk'), (args.halotv, 'HaloTV.apk')]:
         if src.resolve() != (output / dest).resolve():

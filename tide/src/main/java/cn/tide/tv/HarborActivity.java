@@ -63,7 +63,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     private Bindings bindings;
     private Shortcuts shortcuts;
     private boolean started;
-    private boolean scanMode, detectOnly;
+    private boolean scanMode, detectOnly, pickAfterCapture;
     private TextView keyTitle, keyDetail, keyHint;
     private final Runnable silence = () -> {
         if (!scanMode) return;
@@ -259,7 +259,13 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         hints("上下键   选择       确定   操作       返回   上一级", itemCount > PAGE_SIZE ? "左右键   翻页" : "");
     }
 
+    void captureAppKey() {
+        capture(false);
+        pickAfterCapture = true;
+    }
+
     void capture(boolean diagnostics) {
+        pickAfterCapture = false;
         scanMode = true;
         detectOnly = diagnostics;
         fresh(0xbd131326);
@@ -292,6 +298,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
             return;
         }
         clearCapture();
-        bindings.options(stroke.id, stroke.title, stroke.description);
+        if (pickAfterCapture) bindings.pickApp(stroke.id, stroke.title, stroke.description);
+        else bindings.options(stroke.id, stroke.title, stroke.description);
     }
 }

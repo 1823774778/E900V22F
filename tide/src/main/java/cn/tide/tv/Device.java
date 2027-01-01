@@ -184,11 +184,12 @@ final class Device {
     }
 
     static String appName(Context context, String id) {
-        if (id.equals(HOME)) return "HaloTV";
-        if (id.equals(FILES)) return "小白文件管理器";
         try {
             PackageManager pm = context.getPackageManager();
-            return pm.getApplicationLabel(pm.getApplicationInfo(id, 0)).toString();
+            ApplicationInfo info = pm.getApplicationInfo(id, 0);
+            if (id.equals(HOME)) return "HaloTV";
+            if (id.equals(FILES)) return "小白文件管理器";
+            return pm.getApplicationLabel(info).toString();
         } catch (PackageManager.NameNotFoundException missing) {
             return "应用已移除";
         }

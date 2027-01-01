@@ -170,7 +170,12 @@ abstract class SeaActivity extends Activity {
 
     /** Standard Android focus and click handling also supports USB keyboards and pointers. */
     FrameLayout button(int x, int y, int width, int height, int radius, String description, Runnable fire) {
-        FrameLayout item = put(page, new FrameLayout(this), x, y, width, height);
+        return button(page, x, y, width, height, radius, description, fire);
+    }
+
+    FrameLayout button(FrameLayout parent, int x, int y, int width, int height, int radius,
+                       String description, Runnable fire) {
+        FrameLayout item = put(parent, new FrameLayout(this), x, y, width, height);
         item.setId(View.generateViewId());
         boolean grouped = height == 80;
         item.setBackground(grouped ? null : shape(GLASS, HAIRLINE, radius));

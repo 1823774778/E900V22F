@@ -31,8 +31,8 @@ class UsbReleaseTest(unittest.TestCase):
         file_manager.start()
         self.addCleanup(file_manager.stop)
         self.commit = '1' * 40
-        self.report = dict(build=33, version=release.VERSION, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
-                           recovery_sha256=recovery.RELEASE_SHA256, online_ota=False,
+        self.report = dict(build=34, version=release.VERSION, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
+                           recovery_sha256=recovery.RELEASE_SHA256, online_ota=False, tide_ota=True, tide_sha256='a' * 64,
                            image_checks=dict(readable_ota_identity=contract.MARKER, identity_matches_build_prop=True,
                                              default_home='app.halotv.launcher/app.orchard.tv.MainActivity',
                                              settings='cn.tide.tv/cn.tide.tv.HarborActivity',
@@ -43,7 +43,7 @@ class UsbReleaseTest(unittest.TestCase):
 
     def publish(self):
         (self.dist/'boot-contract.json').write_text(json.dumps(self.report), encoding='utf8')
-        release.publish(self.dist, 33, self.commit, self.notes, self.root)
+        release.publish(self.dist, 34, self.commit, self.notes, self.root)
 
     def test_only_usb_apks_and_documentation(self):
         self.publish()
@@ -66,7 +66,7 @@ class UsbReleaseTest(unittest.TestCase):
                 self.publish()
 
     def test_block_old_feed_or_installation_package_in_staging(self):
-        for filename in ('latest.json', 'latest.json.sig', 'E900V22F-Suite-OTA.zip', 'HTV.apk', 'E900V22FSuite.apk'):
+        for filename in ('latest.json', 'latest.json.sig', 'tide.json', 'E900V22F-Suite-OTA.zip', 'HTV.apk', 'E900V22FSuite.apk'):
             with self.subTest(name=filename):
                 (self.dist/filename).write_bytes(b'old')
                 with self.assertRaisesRegex(ValueError, 'unexpected release files'):
@@ -74,7 +74,7 @@ class UsbReleaseTest(unittest.TestCase):
                 (self.dist/filename).unlink()
 
     def test_block_mismatched_or_ambiguous_image(self):
-        for fields in ({'online_ota': True}, {'online_ota': 0}, {'build': 19}, {'suite_sha256': '0'*64},
+        for fields in ({'tide_ota': False}, {'tide_sha256': ''}, {'online_ota': True}, {'online_ota': 0}, {'build': 19}, {'suite_sha256': '0'*64},
                        {'htv_sha256': '1'*64}, {'xiaobai_sha256': '0'*64}, {'halotv_sha256': '0'*64},
                        {'recovery_sha256': recovery.SOUTH_PARTITION}, {'sha256': '1'*64}, {'image_checks': {}}):
             with self.subTest(fields=fields), patch.dict(self.report, fields), self.assertRaises(ValueError):

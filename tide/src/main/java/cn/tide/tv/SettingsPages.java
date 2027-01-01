@@ -211,6 +211,8 @@ final class SettingsPages {
 
     private List<Entry> system() {
         List<Entry> result = new ArrayList<>();
+        result.add(new Entry(R.drawable.ic_upgrade, "软件更新", "检查更新与后台下载",
+                () -> Device.start(host, new Intent(host, UpdatesActivity.class))));
         result.add(new Entry(R.drawable.ic_system, "关于本机", Build.MODEL + "   ·   Android " + Build.VERSION.RELEASE,
                 () -> host.confirm("关于本机", "设备  " + Build.MODEL + "\n系统  Android " + Build.VERSION.RELEASE
                         + "\n固件标识  " + Build.DISPLAY + "\n潮汐设置  " + version(), "知道了", () -> {})));

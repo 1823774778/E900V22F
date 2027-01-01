@@ -16,3 +16,4 @@ prebuilt/*.apk binary
 *.gradle text eol=lf
 tide/src/main/assets/listen/** binary
 tide/src/main/res/drawable-nodpi/* binary
+tide/src/main/assets/*.txt text eol=lf

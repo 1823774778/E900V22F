@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare the USB-only release after the final partition read-back."""
+"""Prepare the seven public USB artifacts after the final partition read-back."""
 import argparse
 import json
 from pathlib import Path
@@ -26,7 +26,7 @@ def changelog():
 
 
 def verify(dist, number, commit):
-    require(33 <= number <= 2100000000 and re.fullmatch('[a-f0-9]{40}', commit), 'invalid build or commit')
+    require(34 <= number <= 2100000000 and re.fullmatch('[a-f0-9]{40}', commit), 'invalid build or commit')
     report = json.loads((dist/'boot-contract.json').read_text(encoding='utf8'))
     expected = dict(build=number, version=VERSION, channel=recovery.CHANNEL, base_sha256=media.BASE_SHA256,
                     recovery_sha256=recovery.RELEASE_SHA256, sha256=media.sha256(dist/USB),
@@ -34,7 +34,10 @@ def verify(dist, number, commit):
     require(expected['halotv_sha256'] == remote.HALO_SHA256, 'unexpected launcher hash')
     require(expected['xiaobai_sha256'] == contract.XIAOBAI_SHA256, 'unexpected file manager hash')
     require(all(report.get(k) == v for k, v in expected.items()), 'mismatched USB, apps or report')
-    require(report.get('online_ota') is False, 'expected a USB-only release')
+    # Old clients check online_ota and expect their original manifest format.
+    require(report.get('online_ota') is False and report.get('tide_ota') is True,
+            'unexpected client update protocol')
+    require(re.fullmatch('[a-f0-9]{64}', report.get('tide_sha256', '')), 'missing Tide APK hash')
     require('suite_sha256' not in report and 'htv_sha256' not in report, 'retired APK in image report')
     checks = report.get('image_checks', {})
     require(checks.get('user_apps') == [contract.XIAOBAI], 'unexpected preloaded applications')
@@ -63,6 +66,7 @@ def publish(dist, number, commit, notes_path, halotv):
 
 ### 安装说明
 
+- 已安装潮汐设置的匹配固件可在「设备与系统 → 软件更新」检查升级。历史升级曾出现重启后反复进入 Recovery 的反馈，单槽设备请先备份数据。
 - 使用 `{USB}` 线刷。仅适用于匹配的 S905L3S / S905L3SB、GXLX3 AZ201 2G 板。线刷可能清空数据，请核对板号、备份并准备恢复方案。实体盒子启动与按键待验证。
 - `HaloTV.apk` 为 [HaloTV 5.4 标准版](https://github.com/Null9797/halo-tv/releases/tag/v5.4-halo)，仅供个人家庭非商业使用。`Xiaobai.apk` 为小白文件管理器 TV 版。单装这两个 APK 只会更新对应应用。
 - 使用 `SHA256SUMS.txt` 核对附件。[固件说明](https://github.com/{REPO}/blob/{commit}/README.md) · [完整日志](https://github.com/{REPO}/blob/{commit}/CHANGELOG.md)

@@ -67,7 +67,12 @@ final class Shortcuts {
         }
 
         private static boolean dedicated(int key, int scan) {
-            if (key == KeyEvent.KEYCODE_UNKNOWN) return scan > 0;
+            if (key == KeyEvent.KEYCODE_UNKNOWN) {
+                // Preserve navigation, power and volume even on an incomplete .kl file.
+                if (scan <= 0 || (scan >= 1 && scan <= 11) || (scan >= 103 && scan <= 116)) return false;
+                return scan != 28 && scan != 102 && scan != 139 && scan != 158 && scan != 172
+                        && scan != 176 && scan != 353;
+            }
             if (key >= KeyEvent.KEYCODE_PROG_RED && key <= KeyEvent.KEYCODE_PROG_BLUE) return true;
             if (key >= KeyEvent.KEYCODE_F1 && key <= KeyEvent.KEYCODE_F12) return true;
             switch (key) {

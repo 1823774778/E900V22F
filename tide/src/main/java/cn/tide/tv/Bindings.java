@@ -24,6 +24,7 @@ final class Bindings {
     void show() {
         host.menu("遥控与按键", "自定义按键", () -> {
             List<Entry> entries = new ArrayList<>();
+            entries.add(new Entry(R.drawable.ic_apps, "按键绑定应用", "选择按键和启动应用", this::appKeys));
             entries.add(shortcut(Shortcuts.TV, R.drawable.ic_media));
             entries.add(shortcut(Shortcuts.MIC, R.drawable.ic_mic));
             entries.add(new Entry(R.drawable.ic_plus, "学习新按键", "按一次遥控器专用键", () -> host.capture(false)));
@@ -31,6 +32,41 @@ final class Bindings {
             entries.add(new Entry(R.drawable.ic_globe, "全局按键服务", status(), store.enabled(), this::toggle));
             for (String id : store.learned()) entries.add(shortcut(id, R.drawable.ic_pad));
             return entries;
+        });
+    }
+
+    private void appKeys() {
+        host.menu("自定义按键", "按键绑定应用", () -> {
+            List<Entry> keys = new ArrayList<>();
+            keys.add(appKey(Shortcuts.TV, R.drawable.ic_media));
+            keys.add(appKey(Shortcuts.MIC, R.drawable.ic_mic));
+            keys.add(new Entry(R.drawable.ic_plus, "按下其他专用键", "学习后直接选择应用", host::captureAppKey));
+            keys.add(new Entry(R.drawable.ic_globe, "全局按键服务", status(), store.enabled(), this::toggle));
+            for (String key : store.learned()) keys.add(appKey(key, R.drawable.ic_pad));
+            return keys;
+        });
+    }
+
+    private Entry appKey(String id, int icon) {
+        String title = store.title(id);
+        return new Entry(icon, title, store.describe(store.target(id)), () -> pickApp(id, title, title));
+    }
+
+    void pickApp(String id, String title, String caption) {
+        int origin = host.depth();
+        host.menu(caption, "选择应用", () -> {
+            List<Entry> list = new ArrayList<>();
+            String assigned = store.target(id);
+            if (assigned.startsWith(Shortcuts.APP)) {
+                list.add(new Entry(R.drawable.ic_check, "测试启动", store.describe(assigned), () -> store.perform(assigned)));
+                list.add(new Entry(R.drawable.ic_remove, "解除绑定", title, () -> commit(origin, id, title, "")));
+            }
+            for (Device.App app : Device.apps(host)) {
+                String target = Shortcuts.APP + app.packageName;
+                list.add(new Entry(R.drawable.ic_apps, app.name, assigned.equals(target) ? "已绑定" : app.packageName,
+                        () -> commit(origin, id, title, target)));
+            }
+            return list;
         });
     }
 
@@ -55,19 +91,8 @@ final class Bindings {
         host.menu(details, title + "的功能", () -> {
             List<Entry> entries = new ArrayList<>();
             String assigned = store.target(id);
-            entries.add(new Entry(R.drawable.ic_apps, "打开应用", "选择已安装的应用", () -> {
-                List<Device.App> apps = Device.apps(host);
-                host.menu(title, "选择应用", () -> {
-                    List<Entry> list = new ArrayList<>();
-                    for (Device.App app : apps) {
-                        String target = Shortcuts.APP + app.packageName;
-                        list.add(new Entry(R.drawable.ic_apps, app.name,
-                                assigned.equals(target) ? "已绑定" : app.packageName,
-                                () -> commit(origin, id, title, target)));
-                    }
-                    return list;
-                });
-            }));
+            entries.add(new Entry(R.drawable.ic_apps, "打开应用", "选择已安装的应用",
+                    () -> pickApp(id, title, title)));
             entries.add(new Entry(R.drawable.ic_voice, "唤醒小潮助手", "点按说话",
                     () -> commit(origin, id, title, Shortcuts.TALK)));
             entries.add(new Entry(R.drawable.ic_tune, "打开设置页", "网络、影音或设置首页", () ->
@@ -94,7 +119,8 @@ final class Bindings {
         host.confirm(destination.isEmpty() ? "解除绑定" : "保存快捷键", summary, "确定", () -> {
             store.save(id, title, destination);
             host.returnTo(origin);
-            host.tip(!destination.isEmpty() && !KeyRelay.connected ? "已保存，开启全局按键服务后可跨应用使用" : "已保存");
+            if (destination.startsWith(Shortcuts.APP) && !store.enabled()) toggle();
+            else host.tip("已保存");
         });
     }
 }
