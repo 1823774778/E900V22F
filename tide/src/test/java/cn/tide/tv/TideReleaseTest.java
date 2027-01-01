@@ -16,17 +16,31 @@ import java.util.Arrays;
 import static org.junit.Assert.*;
 
 public final class TideReleaseTest {
-    @Test public void directoryIncludesOnlyHttpsNodeRows() {
-        String html = "<a href=\"https://example.com/\">outside</a>"
-                + "<span class=\"font-mono text-sm\">https://gh-proxy.net/</span>"
-                + "<span class=\"font-mono\">https://127.0.0.1/</span>"
-                + "<span class=\"font-mono\">https://token@bad.test/</span>"
-                + "<span class=\"font-mono\">http://example.org/</span>"
-                + "<span class=\"font-mono\">https://gh-proxy.net/</span>"
-                + "<span class=\"font-mono\">https://ghfast.top/</span>";
-        assertEquals(Arrays.asList("gh-proxy.net", "ghfast.top"), MirrorDirectory.fromPage(html));
+    @Test public void akamsDirectoryAcceptsOnlyUniqueNodeHosts() {
+        String source = "export const PROXY_NODES: Partial<DomainNode>[] = [\n"
+                + "  { label: \"contribute\", value: \"GH-PROXY.net\" },\n"
+                + "  { label: \"contribute\", value: \"127.0.0.1\" },\n"
+                + "  { label: \"contribute\", value: \"token@bad.test\" },\n"
+                + "  { label: \"contribute\", value: \"bad.test/path\" },\n"
+                + "  { label: \"contribute\", value: \"gh-proxy.net\" },\n"
+                + "  { label: \"search\", value: \"ghfast.top\" },\n];";
+        assertEquals(Arrays.asList("gh-proxy.net", "ghfast.top"), MirrorDirectory.fromSource(source));
+        assertTrue(MirrorDirectory.fromSource("<html>error</html>").isEmpty());
         assertThrows(IllegalArgumentException.class, () -> new ReleaseLink("a.example/path"));
         assertEquals("", MirrorDirectory.normalize("example.local"));
+    }
+
+    @Test public void fullTestRanksAcrossPagesBySpeedThenLatency() {
+        java.util.List<String> routes = Arrays.asList("", "down", "slow", "timeout", "low", "high", "fast");
+        java.util.Map<String, MirrorDirectory.Measurement> samples = new java.util.HashMap<>();
+        samples.put("", new MirrorDirectory.Measurement(100, 2.5));
+        samples.put("low", new MirrorDirectory.Measurement(110, 10.0));
+        samples.put("high", new MirrorDirectory.Measurement(50, 10.0));
+        samples.put("fast", new MirrorDirectory.Measurement(250, 10.004));
+        samples.put("slow", new MirrorDirectory.Measurement(10, 0.25));
+        samples.put("down", null);
+        MirrorDirectory.fastestFirst(routes, samples);
+        assertEquals(Arrays.asList("fast", "high", "low", "", "slow", "down", "timeout"), routes);
     }
 
     @Test public void resumeRequiresTheExactOffsetAndTotal() throws Exception {

@@ -10,7 +10,6 @@ import java.io.RandomAccessFile;
 import java.net.InetAddress;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 import javax.net.ssl.HttpsURLConnection;
 
 /** One transfer per instance. Mirrors never supply a repository, file name or install command. */
@@ -45,7 +44,7 @@ final class ReleaseLink {
             String host = url.getHost();
             if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null || url.getPort() != -1
                     || !(host.equals("github.com") || host.endsWith(".githubusercontent.com")
-                    || host.equals("www.moretools.app") || prefix.equals("https://" + host + "/"))) {
+                    || prefix.equals("https://" + host + "/"))) {
                 throw new IOException("线路重定向无效");
             }
             for (InetAddress ip : InetAddress.getAllByName(host)) {
@@ -101,7 +100,7 @@ final class ReleaseLink {
         }
     }
 
-    String directory() throws IOException { return text(MirrorDirectory.PAGE, 1024 * 1024); }
+    String directory() throws IOException { return text(MirrorDirectory.SOURCE, 128 * 1024); }
     String report() throws IOException { return text(prefix + RELEASES + REPORT, 32768); }
     String ticket(int build) throws IOException { return text(base(build) + "tide.json", 16384); }
 
@@ -110,7 +109,7 @@ final class ReleaseLink {
     }
 
     // The public 33 file manager APK is a stable, fixed-length ZIP. Only read the prefix.
-    String probe() throws IOException {
+    MirrorDirectory.Measurement probe() throws IOException {
         long start = System.nanoTime();
         try {
             HttpsURLConnection call = connect(prefix + RELEASES + SAMPLE, "bytes=0-" + (PROBE_BYTES - 1), 5000);
@@ -132,7 +131,7 @@ final class ReleaseLink {
                     left -= n;
                 }
                 double seconds = Math.max(.001, (System.nanoTime() - start) / 1e9);
-                return String.format(Locale.ROOT, "%d ms  ·  %.2f MiB/s",
+                return new MirrorDirectory.Measurement(
                         (first - start) / 1000000, PROBE_BYTES / 1048576.0 / seconds);
             }
         } finally {

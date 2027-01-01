@@ -41,7 +41,23 @@ public final class UpdateService extends Service {
     private long previousBytes;
     private static volatile String active = "";
 
-    static SharedPreferences state(Context c) { return c.getSharedPreferences("tide-os", MODE_PRIVATE); }
+    static synchronized SharedPreferences state(Context c) {
+        SharedPreferences prefs = c.getSharedPreferences("tide-os", MODE_PRIVATE);
+        if (!prefs.getBoolean("akams.initialized", false)) {
+            SharedPreferences.Editor edit = prefs.edit().remove("directory").remove("syncTime");
+            String prior = prefs.getString("mirror", "");
+            if (!prior.isEmpty()) {
+                try {
+                    String snapshot = SpeechFiles.text(c, "akams-hosts.txt");
+                    if (!MirrorDirectory.fromCache(snapshot).contains(prior)) edit.remove("mirror");
+                } catch (java.io.IOException unavailable) {
+                    edit.remove("mirror");
+                }
+            }
+            edit.putBoolean("akams.initialized", true).apply();
+        }
+        return prefs;
+    }
     static boolean busy() { return !active.isEmpty(); }
     static boolean canPause() { return FETCH.equals(active); }
 

@@ -15,7 +15,7 @@ from fh8188.panel import require
 
 ROOT = Path(__file__).resolve().parents[1]
 USB = 'E900V22F-Suite-USB.img'
-VERSION = '1.18.0'
+VERSION = '1.18.1'
 XIAOBAI_CERT = '6e4cead8b3b709913b83a18563cfb9437903626a3acae4ffd092005a09610c0d'
 REMOVED = ['/priv-app/FHStartHome', '/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServiced.apk',
            '/app/SystemXiri_release-2.0.4',
