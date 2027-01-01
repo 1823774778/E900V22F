@@ -9,7 +9,7 @@ android {
     defaultConfig {
         applicationId 'cn.tide.tv'
         minSdk 28
-        targetSdk 28
+        targetSdk 33
         versionCode providers.environmentVariable('SUITE_BUILD').orElse('34').get().toInteger()
         versionName '1.0.0'
     }
