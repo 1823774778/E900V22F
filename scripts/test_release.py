@@ -137,10 +137,39 @@ seed_layout() {
             fields = {entry.get('name'): entry.text for entry in ET.parse(layout).getroot()}
             self.assertEqual(fields['order'], 'folder:tide-system' + (',example' if existing else ''))
             self.assertEqual(json.loads(fields['folders'])[0]['apps'],
-                             [remote.SETTINGS, 'com.android.settings', contract.XIAOBAI])
+                             [remote.SETTINGS, contract.XIAOBAI])
             before = layout.read_bytes()
             subprocess.run(['sh', '-s'], input=fixture, text=True, cwd=self.root, check=True)
             self.assertEqual(layout.read_bytes(), before)
+
+    def test_halo_choices_only_apply_fixed_operations(self):
+        script = (release.ROOT/'rootfs/e900-preinstall.sh').read_text(encoding='utf8')
+        function = script.split('apply_halo_access() {', 1)[1].split('\n}\n', 1)[0]
+        mock = """
+halo=app.halotv.launcher
+settings() {
+    case "$*" in
+        'get global tide_halo_WRITE_SETTINGS') echo allow ;;
+        'get global tide_halo_SYSTEM_ALERT_WINDOW') echo invalid ;;
+        'get global tide_halo_notifications') echo ignore ;;
+        'delete global '*) echo "$*" >> cleared ;;
+    esac
+}
+cmd() {
+    echo "$*" >> calls
+    case "$*" in
+        'appops get '*) echo 'WRITE_SETTINGS: allow' ;;
+    esac
+}
+apply_halo_access() {
+""" + function + '\n}\napply_halo_access\n'
+        subprocess.run(['sh', '-s'], input=mock, text=True, cwd=self.root, check=True)
+        self.assertEqual((self.root/'calls').read_text().splitlines(), [
+            'appops set --user 0 app.halotv.launcher WRITE_SETTINGS allow',
+            'appops get --user 0 app.halotv.launcher WRITE_SETTINGS',
+            'notification disallow_listener app.halotv.launcher/app.orchard.tv.guard.RevivalListener 0'])
+        self.assertEqual((self.root/'cleared').read_text().splitlines(), [
+            'delete global tide_halo_WRITE_SETTINGS', 'delete global tide_halo_notifications'])
 
     def test_only_file_manager_installs_once(self):
         # The shell fixture stands in for Android's package manager. Leave a

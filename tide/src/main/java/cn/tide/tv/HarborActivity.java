@@ -58,6 +58,19 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     private final List<View> focusables = new ArrayList<>();
     private final Runnable update = this::redraw;
     private int tile, itemCount;
+    private VolumeStrip volume;
+
+    boolean updateVolume() {
+        if (volume == null || !hasWindowFocus() || scanMode) return false;
+        volume.invalidate();
+        volume.postInvalidateDelayed(90);
+        return true;
+    }
+
+    void changeVolume(int key) {
+        if (!VolumeStrip.adjust(this, key)) tip("当前音量由外接设备控制");
+        updateVolume();
+    }
     private SettingsPages menus;
     private RadioPages radios;
     private Bindings bindings;
@@ -77,6 +90,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         super.onCreate(saved);
         shortcuts = new Shortcuts(this);
         shortcuts.provision();
+        FirstBoot.initialize(this);
         bindings = new Bindings(this, shortcuts);
         radios = new RadioPages(this);
         menus = new SettingsPages(this, radios, bindings);
@@ -136,6 +150,11 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         if (event.getAction() == KeyEvent.ACTION_DOWN && !path.isEmpty()) {
             Sheet sheet = path.peek();
             int index = sheet.selected;
+            if (index == 0 && volume != null && (code == KeyEvent.KEYCODE_DPAD_LEFT
+                    || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                changeVolume(code);
+                return true;
+            }
             if (code == KeyEvent.KEYCODE_DPAD_DOWN) index++;
             else if (code == KeyEvent.KEYCODE_DPAD_UP) index--;
             else if (code == KeyEvent.KEYCODE_DPAD_RIGHT && itemCount > PAGE_SIZE) index += PAGE_SIZE;
@@ -155,6 +174,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     }
 
     @Override public void onBackPressed() {
+        if (showing("蓝牙与配件")) radios.stopScan();
         if (scanMode) clearCapture();
         else if (!path.isEmpty()) path.pop();
         else { finish(); return; }
@@ -183,6 +203,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     void redraw() {
         if (!started || scanMode || isFinishing()) return;
         int selected = path.isEmpty() ? tile : path.peek().selected;
+        volume = null;
         focusables.clear();
         fresh(path.isEmpty() ? 0 : 0x94101424);
         if (path.isEmpty()) dashboard();
@@ -264,12 +285,17 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
                     entry.title + "，" + entry.note, entry.click);
             badge(line, entry.symbol, 20, 15, 50);
             label(line, entry.title, 29, WHITE, 89, 0, 670, 80, LEFT, true).setTag(WHITE);
+            if (i == 0 && sheet.caption.equals("画面与声音")) {
+                volume = put(line, new VolumeStrip(this, false), 679, 8, 686, 64);
+                track(line, i);
+                continue;
+            }
             label(line, entry.note, 24, MUTED, 718, 0, entry.checked == null ? 616 : 568, 80, RIGHT, false).setTag(MUTED);
             if (entry.checked == null) icon(line, R.drawable.ic_chevron, MUTED, 1349, 25, 30).setTag(MUTED);
             else indicator(line, entry.checked);
             track(line, i);
         }
-        hints("上下键   选择       确定   操作       返回   上一级", itemCount > PAGE_SIZE ? "左右键   翻页" : "");
+        hints(volume == null ? "上下键   选择       确定   操作       返回   上一级" : "选中媒体音量后，左右调节音量，确定切换静音", itemCount > PAGE_SIZE ? "左右键   翻页" : "");
     }
 
     void calibrate(String id) {
@@ -334,7 +360,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
             return;
         }
         if (Shortcuts.HOME.equals(stroke.id)) {
-            keyHint.setText("主页键已识别 · 退出检测后按此键返回 HaloTV");
+            keyHint.setText("主页键已识别 · 退出检测后按此键返回默认桌面");
             return;
         }
         if (detectOnly || !stroke.bindable) {

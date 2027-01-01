@@ -22,9 +22,11 @@ final class SettingsPages {
     private final HarborActivity host;
     private final RadioPages radios;
     private final Bindings bindings;
+    private final SystemPages controls;
 
     SettingsPages(HarborActivity host, RadioPages radios, Bindings bindings) {
         this.host = host;
+        controls = new SystemPages(host);
         this.radios = radios;
         this.bindings = bindings;
     }
@@ -41,14 +43,10 @@ final class SettingsPages {
         }
     }
 
-    private Entry nativePanel(int icon, String label, String value, String route) {
-        return new Entry(icon, label, value, () -> Device.panel(host, route));
-    }
-
     private List<Entry> media() {
         List<Entry> result = new ArrayList<>();
         Display.Mode mode = host.getWindowManager().getDefaultDisplay().getMode();
-        result.add(new Entry(R.drawable.ic_audio, "媒体音量", Device.percent(host) + "%", this::volume));
+        result.add(new Entry(R.drawable.ic_audio, "媒体音量", Device.percent(host) + "%", () -> host.changeVolume(android.view.KeyEvent.KEYCODE_VOLUME_MUTE)));
         boolean clicks = Settings.System.getInt(host.getContentResolver(), Settings.System.SOUND_EFFECTS_ENABLED, 1) == 1;
         result.add(new Entry(R.drawable.ic_signal, "按键提示音", clicks ? "开启" : "关闭", clicks, () -> {
             if (Device.write(host, Settings.System.SOUND_EFFECTS_ENABLED, clicks ? 0 : 1, false)) {
@@ -61,40 +59,11 @@ final class SettingsPages {
         int timeout = Settings.System.getInt(host.getContentResolver(), Settings.System.SCREEN_OFF_TIMEOUT, 0);
         String duration = timeout >= 60_000 && timeout < Integer.MAX_VALUE ? (timeout / 60_000) + " 分钟" : "系统默认";
         result.add(new Entry(R.drawable.ic_time, "无操作休眠", duration, this::sleep));
-        result.add(nativePanel(R.drawable.ic_media, "显示输出", Device.display(host) + "   ·   "
-                + Math.round(mode.getRefreshRate()) + " Hz", Settings.ACTION_DISPLAY_SETTINGS));
-        result.add(nativePanel(R.drawable.ic_tune, "音频输出", "扬声器和外接设备", Settings.ACTION_SOUND_SETTINGS));
-        result.add(nativePanel(R.drawable.ic_system, "屏幕保护", "原厂设置", Settings.ACTION_DREAM_SETTINGS));
+        result.add(new Entry(R.drawable.ic_media, "显示输出", Device.display(host) + "   ·   "
+                + Math.round(mode.getRefreshRate()) + " Hz", controls::display));
+        result.add(new Entry(R.drawable.ic_tune, "音频输出", "音频设备与环绕声", controls::audio));
+        result.add(new Entry(R.drawable.ic_system, "屏幕保护", "选择屏保与启动条件", controls::dreams));
         return result;
-    }
-
-    private void volume() {
-        AudioManager sound = host.getSystemService(AudioManager.class);
-        if (sound.isVolumeFixed()) {
-            host.tip("当前音量由外接设备控制");
-            return;
-        }
-        host.menu("画面与声音", "媒体音量", () -> {
-            List<Entry> choices = new ArrayList<>();
-            int current = Device.percent(host);
-            for (int direction : new int[]{AudioManager.ADJUST_RAISE, AudioManager.ADJUST_LOWER}) {
-                choices.add(new Entry(R.drawable.ic_audio, direction > 0 ? "调高一级" : "调低一级", current + "%", () -> {
-                    try {
-                        sound.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI);
-                    } catch (SecurityException denied) {
-                        host.tip("请使用音频设备调节音量");
-                    }
-                    host.redraw();
-                }));
-            }
-            for (int percent : new int[]{0, 25, 50, 75}) {
-                choices.add(new Entry(R.drawable.ic_signal, percent == 0 ? "静音" : "设为 " + percent + "%", "媒体音量", () -> {
-                    Device.volume(host, percent);
-                    host.redraw();
-                }));
-            }
-            return choices;
-        });
     }
 
     private void sleep() {
@@ -113,12 +82,28 @@ final class SettingsPages {
 
     private List<Entry> applications() {
         List<Entry> list = new ArrayList<>();
-        list.add(nativePanel(R.drawable.ic_tune, "默认桌面", "选择主屏幕应用", Settings.ACTION_HOME_SETTINGS));
-        list.add(nativePanel(R.drawable.ic_apps, "全部应用", "应用信息和权限", Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS));
+        list.add(new Entry(R.drawable.ic_tune, "默认桌面", "主页键与桌面应用", controls::home));
+        list.add(new Entry(R.drawable.ic_system, "HaloTV 权限", "桌面守护、通知和特殊权限", controls::halo));
+        list.add(new Entry(R.drawable.ic_apps, "全部应用", "应用信息和权限", this::allApps));
         for (Device.App app : Device.apps(host)) {
             list.add(new Entry(R.drawable.ic_apps, app.name, app.system ? "系统应用" : "用户应用", () -> appMenu(app)));
         }
         return list;
+    }
+
+    private void allApps() {
+        host.menu("应用管理", "全部应用", () -> {
+            List<Entry> entries = new ArrayList<>();
+            android.content.pm.PackageManager pm = host.getPackageManager();
+            for (android.content.pm.ApplicationInfo info : pm.getInstalledApplications(0)) {
+                if (Device.stock(info.packageName)) continue;
+                String name = info.loadLabel(pm).toString();
+                entries.add(new Entry(R.drawable.ic_apps, name, info.packageName,
+                        () -> controls.details(info.packageName, name)));
+            }
+            entries.sort((a, b) -> a.title.compareToIgnoreCase(b.title));
+            return entries;
+        });
     }
 
     private void appMenu(Device.App app) {
@@ -128,11 +113,11 @@ final class SettingsPages {
                 if (!Device.open(host, app.packageName)) host.tip("应用不可用，请检查安装状态");
             }));
             Uri uri = Uri.fromParts("package", app.packageName, null);
-            list.add(new Entry(R.drawable.ic_dot, "应用信息", "权限和存储", () -> Device.panel(host,
-                    new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))));
+            list.add(new Entry(R.drawable.ic_dot, "应用信息", "版本和权限",
+                    () -> controls.details(app.packageName, app.name)));
             if (!app.system) list.add(new Entry(R.drawable.ic_remove, "卸载应用", "进入系统确认页", () -> {
                 if (Device.start(host, new Intent(Intent.ACTION_DELETE, uri))) host.onBackPressed();
-                else host.tip("请在系统应用管理中卸载");
+                else host.tip("此设备无法卸载该应用");
             }));
             return list;
         });
@@ -145,7 +130,7 @@ final class SettingsPages {
         if (Device.bluetooth(host) != null) {
             list.add(new Entry(R.drawable.ic_bt, "蓝牙与配件", Device.bluetoothOn(host) ? "已开启" : "已关闭", radios::bluetooth));
         }
-        list.add(nativePanel(R.drawable.ic_keyboard, "输入法", "语言与输入", Settings.ACTION_INPUT_METHOD_SETTINGS));
+        list.add(new Entry(R.drawable.ic_keyboard, "输入法", "选择键盘", controls::keyboard));
         return list;
     }
 
@@ -218,10 +203,20 @@ final class SettingsPages {
                 () -> host.confirm("关于本机", "设备  " + Build.MODEL + "\n系统  Android " + Build.VERSION.RELEASE
                         + "\n固件标识  " + Build.DISPLAY + "\n潮汐设置  " + version(), "知道了", () -> {})));
         result.add(new Entry(R.drawable.ic_time, "日期与时间", TimeZone.getDefault().getID(), this::clock));
-        result.add(nativePanel(R.drawable.ic_apps, "本机存储", "可用 " + Device.free(host) + " / "
-                + Formatter.formatFileSize(host, Environment.getDataDirectory().getTotalSpace()), Settings.ACTION_INTERNAL_STORAGE_SETTINGS));
-        result.add(nativePanel(R.drawable.ic_globe, "系统语言", Locale.getDefault().getDisplayName(), Settings.ACTION_LOCALE_SETTINGS));
-        result.add(new Entry(R.drawable.ic_tune, "原厂高级设置", "打开设备内置面板", () -> Device.original(host)));
+        result.add(new Entry(R.drawable.ic_apps, "本机存储", "可用 " + Device.free(host) + " / "
+                + Formatter.formatFileSize(host, Environment.getDataDirectory().getTotalSpace()), controls::storage));
+        result.add(new Entry(R.drawable.ic_globe, "系统语言", Locale.getDefault().getDisplayName(), controls::languages));
+        boolean debug = Settings.Global.getInt(host.getContentResolver(), Settings.Global.ADB_ENABLED, 0) == 1;
+        result.add(new Entry(R.drawable.ic_tune, "USB 调试（ADB）", debug ? "已开启" : "已关闭", debug, () -> {
+            Runnable change = () -> {
+                if (Device.write(host, Settings.Global.ADB_ENABLED, debug ? 0 : 1, true)) {
+                    host.getSharedPreferences(Device.PREFS, 0).edit().putBoolean("usb-default-set", true).apply();
+                    host.redraw();
+                }
+            };
+            if (debug) change.run();
+            else host.confirm("开启 USB 调试", "允许经你授权的电脑通过 USB 调试这台设备。", "开启", change);
+        }));
         return result;
     }
 
@@ -244,7 +239,8 @@ final class SettingsPages {
             result.add(new Entry(R.drawable.ic_time, "24 小时制", use24 ? "已开启" : "已关闭", use24, () -> {
                 if (Device.write(host, Settings.System.TIME_12_24, use24 ? 12 : 24, false)) host.redraw();
             }));
-            result.add(nativePanel(R.drawable.ic_tune, "时区和时间", TimeZone.getDefault().getID(), Settings.ACTION_DATE_SETTINGS));
+            result.add(new Entry(R.drawable.ic_tune, "时区", TimeZone.getDefault().getID(), controls::zones));
+            if (!automatic) result.add(new Entry(R.drawable.ic_edit, "设置日期与时间", "年-月-日 时:分", controls::time));
             return result;
         });
     }

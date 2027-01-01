@@ -60,6 +60,11 @@ def verify_settings(system, vendor):
     require(len(grants) == 1 and grants[0].get('package') == remote.SETTINGS
             and {p.get('name') for p in grants[0]} == {
                 'android.permission.WRITE_SECURE_SETTINGS', 'android.permission.RECOVERY',
+                'android.permission.CHANGE_COMPONENT_ENABLED_STATE',
+                'android.permission.SET_TIME',
+                'android.permission.SET_TIME_ZONE',
+                'android.permission.CHANGE_CONFIGURATION',
+                'android.permission.GET_APP_OPS_STATS',
                 'android.permission.BLUETOOTH_PRIVILEGED',
                 'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM'},
             'unexpected Tide permissions')

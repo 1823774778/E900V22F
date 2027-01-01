@@ -6,5 +6,10 @@
         <permission name="android.permission.REBOOT" />
         <permission name="android.permission.ACCESS_CACHE_FILESYSTEM" />
         <permission name="android.permission.BLUETOOTH_PRIVILEGED" />
+        <permission name="android.permission.CHANGE_COMPONENT_ENABLED_STATE" />
+        <permission name="android.permission.SET_TIME" />
+        <permission name="android.permission.SET_TIME_ZONE" />
+        <permission name="android.permission.CHANGE_CONFIGURATION" />
+        <permission name="android.permission.GET_APP_OPS_STATS" />
     </privapp-permissions>
 </permissions>

@@ -26,10 +26,12 @@ public final class KeyRelay extends AccessibilityService {
     static boolean connected;
     private Shortcuts commands;
     private VoiceBubble bubble;
+    private VolumeStrip volume;
     private String foregroundPackage = "";
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             if (bubble != null) bubble.dismiss();
+            volume.dismiss();
         }
     };
 
@@ -38,6 +40,7 @@ public final class KeyRelay extends AccessibilityService {
 
     @Override public void onCreate() {
         super.onCreate();
+        volume = new VolumeStrip(this, true);
         registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
     }
 
@@ -56,6 +59,7 @@ public final class KeyRelay extends AccessibilityService {
             bubble = null;
             commands = null;
         }
+        if (!state) volume.dismiss();
         connected = state;
         presses.clear();
         Window screen = current.get();
@@ -89,6 +93,7 @@ public final class KeyRelay extends AccessibilityService {
     }
 
     @Override public void onInterrupt() {
+        volume.dismiss();
         presses.clear();
         if (bubble != null) bubble.dismiss();
     }
@@ -103,6 +108,18 @@ public final class KeyRelay extends AccessibilityService {
         boolean released = event.getAction() == KeyEvent.ACTION_UP;
         if (released && presses.remove(token)) return true;
         if (event.isCanceled()) return false;
+        Window window = current.get();
+        boolean inspect = window != null && window.observing();
+        if (!inspect && VolumeStrip.key(key) && event.getAction() == KeyEvent.ACTION_DOWN
+                && Device.unlocked(context)) {
+            if (event.getRepeatCount() > 0 && key == KeyEvent.KEYCODE_VOLUME_MUTE) return presses.contains(token);
+            if (!VolumeStrip.adjust(context, key)) return false;
+            presses.add(token);
+            boolean inline = window instanceof HarborActivity && ((HarborActivity) window).updateVolume();
+            if (!inline && context instanceof KeyRelay) ((KeyRelay) context).volume.present();
+            else if (!inline) SeaActivity.notice(context, "音量 " + Device.percent(context) + "%");
+            return true;
+        }
         if (event.getRepeatCount() != 0) return presses.contains(token);
         if (!released && event.getAction() != KeyEvent.ACTION_DOWN) return false;
         VoiceBubble overlay = context instanceof KeyRelay ? ((KeyRelay) context).bubble : null;
@@ -112,8 +129,6 @@ public final class KeyRelay extends AccessibilityService {
         }
         if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE
                 || key == KeyEvent.KEYCODE_POWER) return false;
-        Window window = current.get();
-        boolean inspect = window != null && window.observing();
         if (!inspect && key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_CENTER) return false;
         if (!inspect && key >= KeyEvent.KEYCODE_A && key <= KeyEvent.KEYCODE_Z) return false;
         Shortcuts.Stroke stroke = new Shortcuts.Stroke(event);

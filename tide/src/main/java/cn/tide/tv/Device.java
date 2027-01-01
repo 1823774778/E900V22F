@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
-import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -14,7 +13,6 @@ import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.NetworkCapabilities;
-import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Environment;
 import android.os.UserManager;
@@ -36,7 +34,9 @@ final class Device {
     static final String PREFS = "tide";
     static final String FILES = "com.xiaobaifile.tv";
     static final String HOME = "app.halotv.launcher";
-    static final String ADVANCED = "com.android.settings/com.android.settings.fh.MainActivity";
+    static boolean stock(String id) {
+        return id.equals("com.android.settings") || id.equals("com.fiberhome.settings");
+    }
 
     static boolean unlocked(Context context) {
         UserManager users = context.getSystemService(UserManager.class);
@@ -131,7 +131,7 @@ final class Device {
         if (audio.isVolumeFixed()) return percent(c);
         try {
             int level = Math.round(max * Math.max(0, Math.min(100, target)) / 100f);
-            audio.setStreamVolume(stream, level, AudioManager.FLAG_SHOW_UI);
+            audio.setStreamVolume(stream, level, 0);
         } catch (SecurityException denied) {
             SeaActivity.notice(c, "当前音频输出由外接设备控制");
         }
@@ -149,36 +149,15 @@ final class Device {
         }
     }
 
-    static void original(SeaActivity activity) {
-        Intent bridge = new Intent(Intent.ACTION_MAIN).setComponent(ComponentName.unflattenFromString(ADVANCED));
-        Intent fh = new Intent(Settings.ACTION_SETTINGS).setPackage("com.fiberhome.settings");
-        if (!start(activity, bridge) && !start(activity, fh)) activity.tip("本机缺少原厂设置组件");
-    }
-
-    static void panel(SeaActivity activity, String route) {
-        panel(activity, new Intent(route));
-    }
-
-    static void panel(SeaActivity activity, Intent intent) {
-        if (start(activity, intent)) return;
-        activity.tip("请在原厂设置中继续");
-        original(activity);
-    }
-
     static boolean write(SeaActivity host, String setting, int value, boolean global) {
         try {
-            if (!global && !Settings.System.canWrite(host)) {
-                panel(host, new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                        Uri.fromParts("package", host.getPackageName(), null)));
-                return false;
-            }
             boolean ok = global ? Settings.Global.putInt(host.getContentResolver(), setting, value)
                     : Settings.System.putInt(host.getContentResolver(), setting, value);
             if (ok) return true;
         } catch (SecurityException ignored) {
             // A standalone installation may rely on the native control instead.
         }
-        host.tip("请在原厂设置中修改此选项");
+        host.tip("设备拒绝了此项修改");
         return false;
     }
 
@@ -200,11 +179,10 @@ final class Device {
         for (String category : new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER}) {
             for (ResolveInfo info : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(category), 0)) {
                 String id = info.activityInfo.packageName;
-                if (id.equals(context.getPackageName()) || !info.activityInfo.exported || packages.containsKey(id)) continue;
+                if (stock(id) || id.equals(context.getPackageName()) || !info.activityInfo.exported || packages.containsKey(id)) continue;
                 String title = info.loadLabel(pm).toString();
                 if (id.equals(FILES)) title = "小白文件管理器";
                 if (id.equals(HOME)) title = "HaloTV";
-                if (id.equals("com.android.settings")) title = "原厂设置";
                 packages.put(id, new App(title, id,
                         (info.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0));
             }
@@ -216,6 +194,7 @@ final class Device {
     }
 
     static String appName(Context context, String id) {
+        if (stock(id)) return "潮汐设置";
         try {
             PackageManager pm = context.getPackageManager();
             ApplicationInfo info = pm.getApplicationInfo(id, 0);
@@ -228,6 +207,7 @@ final class Device {
     }
 
     static boolean open(Context c, String id) {
+        if (stock(id)) return start(c, new Intent(c, HarborActivity.class));
         if (id.isEmpty() || id.equals(c.getPackageName())) return false;
         PackageManager pm = c.getPackageManager();
         Intent main = pm.getLeanbackLaunchIntentForPackage(id);

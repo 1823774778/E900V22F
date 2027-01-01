@@ -156,7 +156,7 @@ final class Shortcuts {
 
     String describe(String target) {
         switch (target) {
-            case HOME: return "HaloTV 桌面";
+            case HOME: return Device.appName(context, home(context).getComponent().getPackageName());
             case TALK: return "小潮助手";
             case NETWORK: return "网络连接";
             case AUDIO: return "画面与声音";
@@ -175,13 +175,25 @@ final class Shortcuts {
         edit.apply();
     }
 
+    static Intent home(Context context) {
+        Intent intent = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        String preferred = context.getSharedPreferences(Device.PREFS, 0).getString("home", "");
+        ComponentName chosen = ComponentName.unflattenFromString(preferred);
+        if (chosen != null) {
+            for (android.content.pm.ResolveInfo item : context.getPackageManager().queryIntentActivities(intent, 0)) {
+                if (item.activityInfo.exported && chosen.getPackageName().equals(item.activityInfo.packageName)
+                        && chosen.getClassName().equals(item.activityInfo.name)) return intent.setComponent(chosen);
+            }
+        }
+        return intent.setClassName(Device.HOME, "app.orchard.tv.MainActivity");
+    }
+
     void perform(String target) {
         if (!Device.unlocked(context)) return;
         boolean ok;
         if (HOME.equals(target)) {
-            ok = Device.start(context, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-                    .setClassName("app.halotv.launcher", "app.orchard.tv.MainActivity")
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+            ok = Device.start(context, home(context));
             if (!ok) ok = Device.start(context, new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } else if (TALK.equals(target)) {

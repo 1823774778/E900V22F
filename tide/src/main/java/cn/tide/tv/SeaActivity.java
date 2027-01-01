@@ -237,9 +237,18 @@ abstract class SeaActivity extends Activity {
     }
 
     void textEntry(String title, String initial, Consumer<String> done) {
+        input(title, initial, false, done);
+    }
+
+    void password(String title, Consumer<String> done) {
+        input(title, "", true, done);
+    }
+
+    private void input(String title, String initial, boolean secret, Consumer<String> done) {
         EditText field = new EditText(this);
         field.setSingleLine();
-        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                | (secret ? InputType.TYPE_TEXT_VARIATION_PASSWORD : 0));
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         field.setText(initial);
         field.setSelection(field.length());
@@ -334,7 +343,7 @@ abstract class SeaActivity extends Activity {
         if (results.length == 1 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             if (action != null && !isFinishing()) action.run();
         } else {
-            tip("权限未开启，可在原厂设置的应用管理中授权");
+            tip("权限未开启，请在潮汐设置的应用管理中查看");
         }
     }
 

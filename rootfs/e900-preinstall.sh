@@ -64,7 +64,7 @@ seed_layout() {
             esac
         done
     fi
-    folders='[{"id":"tide-system","name":"系统文件","apps":["cn.tide.tv","com.android.settings","com.xiaobaifile.tv"]}]'
+    folders='[{"id":"tide-system","name":"系统文件","apps":["cn.tide.tv","com.xiaobaifile.tv"]}]'
     temp=$(mktemp "$prefs/layout.XXXXXX") || return 1
     if [ -f "$layout" ]; then
         sed -e "s|<string name=\"order\">[^<]*</string>|<string name=\"order\">$order</string>|" \
@@ -86,6 +86,35 @@ EOF
         chmod 600 "$temp" && chown "$owner:$owner" "$temp" && restorecon "$temp" &&
         mv "$temp" "$layout"
 }
+
+# Only process explicit owner choices for the bundled launcher. No executable,
+# package, permission or component is taken from a setting.
+apply_halo_access() {
+    for op in WRITE_SETTINGS SYSTEM_ALERT_WINDOW GET_USAGE_STATS REQUEST_INSTALL_PACKAGES; do
+        key=tide_halo_$op
+        choice=$(settings get global "$key")
+        case "$choice" in
+            allow|ignore)
+                if cmd appops set --user 0 "$halo" "$op" "$choice" &&
+                        cmd appops get --user 0 "$halo" "$op" | grep -q ": $choice"; then
+                    settings delete global "$key"
+                fi ;;
+        esac
+    done
+    case "$(settings get global tide_halo_battery)" in
+        allow) dumpsys deviceidle whitelist "+$halo" && settings delete global tide_halo_battery ;;
+        ignore) dumpsys deviceidle whitelist "-$halo" && settings delete global tide_halo_battery ;;
+    esac
+    listener=$halo/app.orchard.tv.guard.RevivalListener
+    case "$(settings get global tide_halo_notifications)" in
+        allow) cmd notification allow_listener "$listener" 0 && settings delete global tide_halo_notifications ;;
+        ignore) cmd notification disallow_listener "$listener" 0 && settings delete global tide_halo_notifications ;;
+    esac
+}
+
+if [ -d "$home_dir" ] && [ "$(am get-current-user)" = 0 ]; then
+    apply_halo_access
+fi
 
 if [ -d "$home_dir" ] && [ ! -f "$state/tide-halo-default" ]; then
     if pm set-home-activity --user 0 "$component"; then

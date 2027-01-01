@@ -211,12 +211,7 @@ final class AssistantSession implements Microphone.Listener {
             return;
         }
         if (name.equals("潮汐设置")) name = "设置";
-        if (name.equals("系统设置") || name.equals("原厂设置")) {
-            if (Device.start(context, new android.content.Intent(android.content.Intent.ACTION_MAIN)
-                    .setClassName("com.android.settings", "com.android.settings.fh.MainActivity"))) view.depart();
-            else reply(prompt, "系统设置暂时不可用。", LOCAL);
-            return;
-        }
+        if (name.equals("系统设置") || name.equals("原厂设置")) name = "设置";
         if ("设置".equals(name) || "网络设置".equals(name) || "声音设置".equals(name)) {
             String route = "设置".equals(name) ? Shortcuts.PANEL
                     : "网络设置".equals(name) ? Shortcuts.NETWORK : Shortcuts.AUDIO;
