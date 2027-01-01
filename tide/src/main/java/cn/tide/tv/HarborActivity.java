@@ -87,7 +87,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         if (!scanMode) return;
         keyTitle.setText("还没有收到按键");
         keyDetail.setText("请按方向键对照。如果只有 TV 键无响应，请检查连接方式或换一个专用键。");
-        keyHint.setText("若遥控器只向电视发送红外信号，盒子无法学习这个键。");
+        keyHint.setText("请对准盒子重试。若仅 TV 无信号，可在按键校准中用 M 键代替。");
     };
 
     @Override protected void onCreate(Bundle saved) {

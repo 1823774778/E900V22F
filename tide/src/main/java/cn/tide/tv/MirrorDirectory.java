@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 /** Read the node data published by github.akams.cn without executing its scripts. */
 final class MirrorDirectory {
+    static final String DEFAULT = "ghproxy.felicity.land";
     static final String SOURCE = "https://raw.githubusercontent.com/hubporg/ghproxy-next/main/components/nodes.ts";
     private static final Pattern NODE = Pattern.compile(
             "(?m)^[ \\t]*\\{\\s*label:\\s*\"(?:contribute|search)\",\\s*value:\\s*\"([^\"\\s]{1,253})\"\\s*\\},?\\s*$");
@@ -70,7 +71,8 @@ final class MirrorDirectory {
         names.sort((left, right) -> {
             Measurement a = results.get(left);
             Measurement b = results.get(right);
-            if (a == null) return b == null ? 0 : 1;
+            if (a == null && b == null) return Boolean.compare(results.containsKey(left), results.containsKey(right));
+            if (a == null) return 1;
             if (b == null) return -1;
             int speed = Double.compare(b.mibPerSecond, a.mibPerSecond);
             return speed != 0 ? speed : Long.compare(a.latencyMs, b.latencyMs);

@@ -1,4 +1,4 @@
-"""Use the pinned South image for USB builds. Keep the old fh8188-v1
+"""Use the pinned South recovery with the release verifier key. Keep the old fh8188-v1
 builder and trust store for compatibility with historical audits.
 """
 import gzip
@@ -71,7 +71,7 @@ def cpio(data):
     raise ValueError('missing newc trailer')
 
 
-def ramdisk(data):
+def ramdisk(data, channel=CHANNEL):
     entries = cpio(data)
     public = (ROOT / 'signing/ota.keys').read_bytes().replace(b'\r\n', b'\n')
     require(public.startswith(b'v4 {64,') and sha(public) == KEY_SHA256, 'expected AOSP dumpkey v4')
@@ -79,7 +79,7 @@ def ramdisk(data):
             'recovery lacks the expected Android verifier')
     props = entries['prop.default'][1]
     require(b'ro.product.device=p291_iptv\n' in props and b'ro.e900v22f.' not in props, 'wrong recovery device')
-    overrides = {'res/keys': public, 'prop.default': props.rstrip() + b'\nro.e900v22f.recovery=' + CHANNEL.encode() + b'\n'}
+    overrides = {'res/keys': public, 'prop.default': props.rstrip() + b'\nro.e900v22f.recovery=' + channel.encode() + b'\n'}
     output = bytearray()
     for name, (head, payload) in entries.items():
         if name in overrides:
@@ -161,7 +161,7 @@ SOUTH_PARTITION = 'e94aca7059bb9b8db78cd37b555fa5583a124ad0127512d87b0b87928bceb
 
 
 def uses_south(build):
-    return build in (28, 29) or build >= SOUTH_FROM
+    return build in (28, 29, 40)
 
 
 def south(target):
@@ -174,3 +174,45 @@ def south(target):
     require(sha(payload) == SOUTH_PARTITION, 'wrong partition payload')
     target.write_bytes(payload)
     return '0x'+image[576:608].hex(), SOUTH_PARTITION
+
+SOUTH_OTA = 'fh8188-south-v1'
+
+
+def south_ota_image():
+    original = (ROOT / 'lab/south/recovery.img').read_bytes()
+    require(sha(original) == SOUTH_INPUT, 'wrong South image')
+    kernel, packed, second = parts(original)
+    require(struct.unpack_from('<I', original, 1632)[0] == 0, 'unexpected DTBO')
+    entries = cpio(gzip.decompress(packed))
+    require(all(marker in entries['sbin/recovery'][1] for marker in
+                (b'update_package', b'META-INF/com/google/android/update-binary', b'/tmp/update-binary')),
+            'South Recovery lacks the expected installer interface')
+    data = ramdisk(gzip.decompress(packed), SOUTH_OTA)
+    # Stable across zlib releases. Keep both clients on the same partition digest.
+    compressed = stored_gzip(data)
+    header = bytearray(original[:PAGE])
+    struct.pack_into('<I', header, 16, len(compressed))
+    identifier = hashlib.sha1()
+    body = bytearray()
+    for part in (kernel, compressed, second, b''):
+        identifier.update(part)
+        identifier.update(struct.pack('<I', len(part)))
+        body.extend(part + bytes(-len(part) % PAGE))
+    header[576:608] = identifier.digest().ljust(32, bytes(1))
+    require(len(header) + len(body) <= SIZE, 'South recovery too large')
+    result = bytes(header + body).ljust(SIZE, bytes(1))
+    k, r, s = parts(result)
+    require(k == kernel and s == second and gzip.decompress(r) == data, 'South readback mismatch')
+    return result
+
+
+def south_ota_hash():
+    import os
+    digest = os.environ.get('SOUTH_HASH', '')
+    require(len(digest) == 64 and all(c in '0123456789abcdef' for c in digest), 'missing South OTA digest')
+    return digest
+
+
+if __name__ == '__main__':
+    image = south_ota_image()
+    print('SOUTH_HASH=' + sha(image))

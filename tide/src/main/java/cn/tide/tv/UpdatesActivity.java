@@ -12,7 +12,7 @@ import android.widget.TextView;
 
 import java.util.Locale;
 
-/** USB-only South Recovery. Never use a cached OTA offer as the installed version. */
+/** The service keeps the transfer alive when this page leaves the screen. */
 public final class UpdatesActivity extends SeaActivity {
     private SharedPreferences state;
     private Shortcuts shortcuts;
@@ -21,38 +21,50 @@ public final class UpdatesActivity extends SeaActivity {
     private ScrollView scroll;
     private TextView edition;
     private final TextView[] headlines = new TextView[3];
-    private ReleaseNotes shown;
-    private String shownVersion;
-    private TextView routeName, cache;
+    private ReleaseNotes local, shown;
+    private String shownVersion, shownHash;
+    private TextView title, summary, status, speed, mainCaption, routeName, cache;
+    private View bar;
+    private FrameLayout track;
+    private int installed;
+    private String action;
+    private final Runnable update = new Runnable() {
+        @Override public void run() {
+            refresh();
+            page.postDelayed(this, 500);
+        }
+    };
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         state = UpdateService.state(this);
         shortcuts = new Shortcuts(this);
-        int installed = TidePackage.southBuild();
-        shown = ReleaseNotes.installed(installed);
-        shownVersion = shown.version.isEmpty() ? "本机版本" : "本机版本  ·  " + shown.version;
+        installed = TidePackage.installed();
+        local = ReleaseNotes.installed(installed);
         fresh(0);
         masthead("设备与系统", R.drawable.ic_back);
         label(page, "系统更新", 54, TEXT, 90, 114, 850, 87, LEFT, true);
         label(page, installed > 0 ? "当前构建  " + installed : "未识别固件", 25, MUTED, 950, 138, 549, 54, RIGHT, false);
         put(page, new View(this), 90, 206, 1420, 228).setBackground(MATERIAL.group(34, 1.667f, false));
         badge(page, R.drawable.ic_upgrade, 136, 258, 124);
-        label(page, shown.version.isEmpty() ? "潮汐系统" : "潮汐系统 " + shown.version,
-                40, TEXT, 300, 226, 770, 64, LEFT, true);
-        label(page, installed > 0 ? "华南 Recovery  ·  USB 线刷版" : "固件标识未匹配",
-                24, MUTED, 301, 292, 770, 42, LEFT, false);
-        label(page, "本版不支持在线升级，请勿安装旧版 OTA 包。", 25, TEXT, 301, 348, 770, 42, LEFT, false);
-        primary = button(1100, 278, 355, 78, 39, "查看更新内容", this::showNotes);
-        label(primary, "查看更新内容", 28, TEXT, 0, 0, 355, 78, CENTER, true).setTag(TEXT);
+        title = label(page, "", 40, TEXT, 300, 226, 770, 64, LEFT, true);
+        summary = label(page, "", 24, MUTED, 301, 292, 770, 42, LEFT, false);
+        status = label(page, "", 25, TEXT, 301, 335, 770, 42, LEFT, false);
+        track = put(page, new FrameLayout(this), 301, 392, 742, 12);
+        track.setBackground(shape(HaloSettingsMaterial.tabTrack, 0, 6));
+        bar = put(track, new View(this), 0, 0, 1, 12);
+        bar.setBackground(shape(0xff42a5ff, 0, 6));
+        primary = button(1100, 253, 355, 78, 39, "检查更新", this::perform);
+        mainCaption = label(primary, "", 28, TEXT, 0, 0, 355, 78, CENTER, true);
+        mainCaption.setTag(TEXT);
+        speed = label(page, "", 22, MUTED, 1100, 343, 355, 47, CENTER, false);
 
         changesCard = button(90, 460, 868, 328, 31, "更新内容", this::showNotes);
         label(changesCard, "更新内容", 33, TEXT, 36, 23, 260, 52, LEFT, true).setTag(TEXT);
-        edition = label(changesCard, shownVersion, 22, MUTED, 320, 26, 510, 48, RIGHT, false);
+        edition = label(changesCard, "", 22, MUTED, 320, 26, 510, 48, RIGHT, false);
         edition.setTag(MUTED);
-        String[] preview = shown.preview();
         for (int i = 0; i < headlines.length; i++) {
-            headlines[i] = label(changesCard, preview[i], 25, TEXT, 37, 91 + 50 * i, 794, 47, LEFT, false);
+            headlines[i] = label(changesCard, "", 25, TEXT, 37, 91 + 50 * i, 794, 47, LEFT, false);
             headlines[i].setTag(TEXT);
         }
         label(changesCard, "查看全部", 24, ACCENT, 37, 258, 250, 46, LEFT, true).setTag(ACCENT);
@@ -61,14 +73,14 @@ public final class UpdatesActivity extends SeaActivity {
         route = line(476, R.drawable.ic_globe, "GitHub 加速", this::expand);
         routeName = value(route, "");
         FrameLayout details = line(584, R.drawable.ic_dot, "升级与数据", this::details);
-        value(details, "USB 线刷与数据备份");
+        value(details, "数据保留说明与重新检查");
         FrameLayout clean = line(692, R.drawable.ic_remove, "清理升级缓存", this::clear);
         cache = value(clean, "");
         primary.setNextFocusDownId(changesCard.getId());
         changesCard.setNextFocusUpId(primary.getId());
         changesCard.setNextFocusRightId(route.getId());
         for (View item : new View[]{route, details, clean}) item.setNextFocusLeftId(changesCard.getId());
-        hints("确定   操作       返回   上一级", "加速线路用于语音模型下载");
+        hints("确定   操作       返回   上一级", "下载时可按主页键离开");
         choices = put(page, new FrameLayout(this), 0, 0, 1600, 900);
         choices.setVisibility(View.GONE);
         picker = new MirrorPicker(this, choices, this::collapse);
@@ -96,14 +108,70 @@ public final class UpdatesActivity extends SeaActivity {
     }
 
     private void refresh() {
+        int target = state.getInt("target", 0);
+        boolean offered = target > installed && installed > 0;
+        long total = state.getLong("size", 0);
+        long done = state.getLong("bytes", 0);
+        boolean ready = offered && state.getBoolean("verified", false);
+        boolean working = UpdateService.busy();
+        String text = state.getString("message", "检查是否有可用的系统版本");
+        if (target != 0 && installed > 0 && !offered && !working && text.startsWith("已请求安装")) text = "本机已安装此版本或更高版本";
+        else if (!working && text.startsWith("正在")) {
+            text = offered && !ready ? "任务已中断，可以继续下载" : "任务已中断，请重试";
+        }
+        String version = offered ? state.getString("version", "") : local.version;
+        String label = offered ? "待升级版本" : "本机版本";
+        String versionLabel = version.isEmpty() ? label : label + "   ·   " + version;
+        String digest = offered ? state.getString("digest", "") : "";
+        if (!versionLabel.equals(shownVersion) || !digest.equals(shownHash)) {
+            shown = offered ? new ReleaseNotes(version, state.getString("notes", "")) : local;
+            shownVersion = versionLabel;
+            shownHash = digest;
+            edition.setText(versionLabel);
+            String[] preview = shown.preview();
+            for (int i = 0; i < headlines.length; i++) headlines[i].setText(preview[i]);
+            changesCard.setContentDescription("更新内容，" + versionLabel + "，查看全部");
+        }
+        title.setText(version.isEmpty() ? "潮汐系统" : "潮汐系统 " + version);
+        summary.setText(offered ? "构建 " + target + "   ·   " + size(total) + "   ·   完整升级包" : "E900V22F   ·   Android 9");
+        status.setText(text);
+        track.setVisibility(offered && done > 0 ? View.VISIBLE : View.INVISIBLE);
+        int width = (int) Math.min(742, 742 * done / Math.max(1, total));
+        if (bar.getLayoutParams().width != width) {
+            bar.getLayoutParams().width = width;
+            bar.requestLayout();
+        }
+        long rate = state.getLong("rate", 0);
+        speed.setText(working && rate > 0 ? size(rate) + "/s" : offered && done > 0 ? size(done) + " / " + size(total) : "");
         String host = MirrorDirectory.label(state.getString("mirror", ""));
         routeName.setText(host);
         route.setContentDescription("GitHub 加速，" + host);
-        cache.setText(size(legacyCache().length()));
+        cache.setText(size(done));
+
+        String caption;
+        if (UpdateService.canPause()) { action = UpdateService.PAUSE; caption = "暂停下载"; }
+        else if (working) { action = ""; caption = "正在处理…"; }
+        else if (ready) { action = UpdateService.INSTALL; caption = "重启并安装"; }
+        else if (offered) {
+            action = UpdateService.FETCH;
+            caption = done >= total ? "继续校验" : done > 0 ? "继续下载" : "后台下载";
+        } else { action = UpdateService.CHECK; caption = "检查更新"; }
+        mainCaption.setText(caption);
+        primary.setContentDescription(caption);
     }
 
-    private java.io.File legacyCache() {
-        return new java.io.File(getNoBackupFilesDir(), "tide-update.zip");
+    private void perform() {
+        if (action.isEmpty()) return;
+        if (UpdateService.busy() && !UpdateService.PAUSE.equals(action)) return;
+        if (UpdateService.INSTALL.equals(action)) {
+            int target = state.getInt("target", 0);
+            confirm("安装构建 " + target + "？",
+                    "系统将复核签名，随后重启到 Recovery。此为单槽升级，曾有安装后反复进入重置菜单的反馈。请先备份重要数据并保持供电。",
+                    "重启安装", () -> {
+                        if (target == state.getInt("target", 0) && !UpdateService.busy())
+                            UpdateService.request(this, UpdateService.INSTALL);
+                    });
+        } else UpdateService.request(this, action);
     }
 
     private void showNotes() {
@@ -133,21 +201,20 @@ public final class UpdatesActivity extends SeaActivity {
     }
 
     private void details() {
-        confirm("升级与数据", "华南版仅支持 USB 线刷。旧 OTA 无法更换 Recovery。线刷可能清空数据，请先备份并确认主板型号。",
-                "知道了", () -> {});
+        String hint = "OTA 仅写入 system 和 vendor，按保留用户数据设计。升级包会先存到本机，安装前重新验签。\n\n"
+                + "旧版出现过升级后反复进入 Recovery 的反馈。单槽设备没有自动回滚，请先备份数据。USB 线刷可能清空数据。";
+        if (UpdateService.busy()) confirm("升级与数据", hint, "知道了", () -> {});
+        else confirm("升级与数据", hint, "重新检查", () -> UpdateService.request(this, UpdateService.CHECK));
     }
 
     private void clear() {
-        java.io.File file = legacyCache();
-        if (!file.exists()) { tip("没有旧版升级缓存"); return; }
-        confirm("清理升级缓存", "仅删除旧版 OTA 文件，不影响语音模型和下载线路。", "清理", () -> {
-            if (!file.delete() && file.exists()) tip("清理失败");
-            else tip("已清理旧版升级包");
-            refresh();
-        });
+        if (UpdateService.busy()) { tip("请先暂停下载或等待校验结束"); return; }
+        confirm("清理升级缓存", "删除已下载的升级文件和下载进度？", "清理", () ->
+                UpdateService.request(this, UpdateService.CLEAR));
     }
 
     private void expand() {
+        if (UpdateService.busy()) { tip("切换线路前请先暂停下载或等待当前操作完成"); return; }
         choices.setVisibility(View.VISIBLE);
         choices.setElevation(16);
         picker.show();
@@ -162,10 +229,11 @@ public final class UpdatesActivity extends SeaActivity {
 
     @Override protected void onResume() {
         super.onResume();
-        refresh();
+        update.run();
     }
 
     @Override protected void onPause() {
+        page.removeCallbacks(update);
         if (choices.getVisibility() == View.VISIBLE) collapse();
         super.onPause();
     }

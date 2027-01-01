@@ -1,4 +1,4 @@
-// Package main implements the non-A/B Recovery API v3 for fh8188-v1.
+// Package main implements the non-A/B Recovery API v3 for fh8188-south-v1.
 // The updater receives a verified ZIP from Recovery. No shell or Edify program
 // is accepted. The file names, geometry and destinations are compile-time data.
 package main
@@ -18,23 +18,27 @@ import (
 	"strings"
 )
 
+var recoveryHash = "unconfigured"
+
 const (
 	systemSize   = 805306368
 	vendorSize   = 239673344
 	maxPackage   = 1024 << 20
 	bootHash     = "4bc4bf6e684bd83b6274db25015c2ae8c70f7f9d69afa33f796556a5685b3c09"
-	recoveryHash = "84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e"
 	certHash     = "5064ab1c9e30775ec60b0d879619f3270b657ca0b7cdb826400f45363ca33232"
 	fingerprint  = "S905L3S/p291_iptv/p291_iptv:9/PPR1/11.356350.01:userdebug/test-keys"
-	channel      = "fh8188-v1"
+	channel      = "fh8188-south-v1"
 	meta         = "META-INF/com/android/metadata"
 	cert         = "META-INF/com/android/otacert"
 	binary       = "META-INF/com/google/android/update-binary"
 	compat       = "compatibility.zip"
-	header       = "ota-type=BLOCK\nota-required-cache=0\npre-device=p291_iptv\npost-build=" + fingerprint +
+)
+
+func packageHeader() string {
+	return "ota-type=BLOCK\nota-required-cache=0\npre-device=p291_iptv\npost-build=" + fingerprint +
 		"\npost-build-incremental=11.356350.01\npost-sdk-level=28\npost-security-patch-level=2018-08-05\npost-timestamp=1717055604\n" +
 		"suite-channel=" + channel + "\nsuite-mode=full-keep-data\nsuite-boot-sha256=" + bootHash + "\nsuite-recovery-sha256=" + recoveryHash + "\n"
-)
+}
 
 var digestPattern = regexp.MustCompile("^[0-9a-f]{64}$")
 
@@ -95,6 +99,7 @@ func parseBuild(raw string) (int, error) {
 }
 
 func fields(raw []byte) (int, map[string]string, error) {
+	header := packageHeader()
 	text := string(raw)
 	if !strings.HasPrefix(text, header) {
 		return 0, nil, invalid("unsupported channel, boot or recovery")

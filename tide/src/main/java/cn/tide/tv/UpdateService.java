@@ -56,6 +56,12 @@ public final class UpdateService extends Service {
             }
             edit.putBoolean("akams.initialized", true).apply();
         }
+        if (!TidePackage.CHANNEL.equals(prefs.getString("channel", ""))) {
+            prefs.edit().remove("ticket").remove("digest").remove("target").remove("verified")
+                    .remove("version").remove("notes").remove("message").remove("size").remove("bytes")
+                    .putString("channel", TidePackage.CHANNEL).apply();
+        }
+        if (!prefs.contains("mirror")) prefs.edit().putString("mirror", MirrorDirectory.DEFAULT).apply();
         return prefs;
     }
     static boolean busy() { return !active.isEmpty(); }
@@ -190,7 +196,8 @@ public final class UpdateService extends Service {
         progress("正在检查可用版本", file().length(), 0, -1);
         JSONObject report = new JSONObject(transfer.report());
         int number = report.getInt("build");
-        if (!TidePackage.CHANNEL.equals(report.getString("channel")) || number < 1 || number > 2100000000)
+        if (!TidePackage.CHANNEL.equals(report.getString("channel"))
+                || !TidePackage.RECOVERY.equals(report.optString("recovery_sha256")) || number < 1 || number > 2100000000)
             throw new UpdateProblem("更新通道不匹配");
         int previous = state.getInt("target", 0);
         if (previous != 0 && previous <= installed) {

@@ -42,10 +42,11 @@ final class Shortcuts {
             int scan = event.getScanCode();
             String name = source == null ? "系统转发" : source.getName();
             boolean carrier = CmccMicrophone.cmcc(name);
-            boolean remote = physical && (carrier || (source.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC
+            boolean remote = physical && (carrier || knownRemote(source) || (source.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC
                     && !source.supportsSource(InputDevice.SOURCE_JOYSTICK)));
-            boolean television = code == KeyEvent.KEYCODE_TV || (remote && code == KeyEvent.KEYCODE_UNKNOWN
-                    && (scan == 377 || scan == 378));
+            boolean television = code == KeyEvent.KEYCODE_TV || (physical && knownRemote(source) && code == KeyEvent.KEYCODE_STEM_2 && scan == 0) || (physical && (scan == 377 || scan == 378)
+                    && (code == KeyEvent.KEYCODE_UNKNOWN || code == KeyEvent.KEYCODE_TV_INPUT
+                    || code == KeyEvent.KEYCODE_STEM_2));
             boolean mic = code == KeyEvent.KEYCODE_VOICE_ASSIST || code == KeyEvent.KEYCODE_ASSIST
                     || (carrier && physical && scan == 63 && (code == KeyEvent.KEYCODE_F5
                     || code == KeyEvent.KEYCODE_F12 || code == KeyEvent.KEYCODE_STEM_3 || code == KeyEvent.KEYCODE_UNKNOWN))
@@ -68,6 +69,15 @@ final class Shortcuts {
             bindable = !HOME.equals(id) && (television || mic || (remote && dedicated(code, scan)));
             description = "键值 " + code + "   ·   扫描码 " + scan + "   ·   " + name
                     + (event.getAction() == KeyEvent.ACTION_UP ? "   ·   松开" : "   ·   按下");
+        }
+
+        private static boolean knownRemote(InputDevice source) {
+            switch ((source.getVendorId() << 16) | source.getProductId()) {
+                case 0x1d5ac081: case 0x1d5ac082: case 0x70451820: case 0x75450180:
+                case 0x005d0001: case 0x005d0002: case 0x000d3838: case 0x006c2710:
+                case 0x05046789: case 0x05080110: return true;
+                default: return false;
+            }
         }
 
         private static boolean vendorMic(InputDevice source, int scan) {
@@ -96,6 +106,7 @@ final class Shortcuts {
             if (key >= KeyEvent.KEYCODE_PROG_RED && key <= KeyEvent.KEYCODE_PROG_BLUE) return true;
             if (key >= KeyEvent.KEYCODE_F1 && key <= KeyEvent.KEYCODE_F12) return true;
             switch (key) {
+                case KeyEvent.KEYCODE_TV_INPUT:
                 case KeyEvent.KEYCODE_GUIDE:
                 case KeyEvent.KEYCODE_DVR:
                 case KeyEvent.KEYCODE_BOOKMARK:

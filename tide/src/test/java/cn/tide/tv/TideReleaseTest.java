@@ -30,17 +30,21 @@ public final class TideReleaseTest {
         assertEquals("", MirrorDirectory.normalize("example.local"));
     }
 
-    @Test public void fullTestRanksAcrossPagesBySpeedThenLatency() {
-        java.util.List<String> routes = Arrays.asList("", "down", "slow", "timeout", "low", "high", "fast");
+    @Test public void liveResultsRankBySpeedThenLatency() {
+        java.util.List<String> routes = Arrays.asList("down", "", "slow", "timeout", "low", "high", "fast");
         java.util.Map<String, MirrorDirectory.Measurement> samples = new java.util.HashMap<>();
         samples.put("", new MirrorDirectory.Measurement(100, 2.5));
+        MirrorDirectory.fastestFirst(routes, samples);
+        assertEquals("", routes.get(0));
         samples.put("low", new MirrorDirectory.Measurement(110, 10.0));
+        MirrorDirectory.fastestFirst(routes, samples);
+        assertEquals("low", routes.get(0));
         samples.put("high", new MirrorDirectory.Measurement(50, 10.0));
         samples.put("fast", new MirrorDirectory.Measurement(250, 10.004));
         samples.put("slow", new MirrorDirectory.Measurement(10, 0.25));
         samples.put("down", null);
         MirrorDirectory.fastestFirst(routes, samples);
-        assertEquals(Arrays.asList("fast", "high", "low", "", "slow", "down", "timeout"), routes);
+        assertEquals(Arrays.asList("fast", "high", "low", "", "slow", "timeout", "down"), routes);
     }
 
     @Test public void resumeRequiresTheExactOffsetAndTotal() throws Exception {

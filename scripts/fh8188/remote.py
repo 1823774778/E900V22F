@@ -68,10 +68,11 @@ def layout(pair, old):
             changes[code] = 'SEARCH'
     # Linux KEY_TV / KEY_TV2 and their HID Consumer usages.
     for code, usage in ((377, 0x0c0089), (378, 0x0c0097)):
-        if code not in before:
-            changes[code] = 'TV'
-        if before.get(code, 'TV') == 'TV' and ('usage', usage) not in before:
-            changes[('usage', usage)] = 'TV'
+        # Use a spare application key so the vendor TV policy cannot consume it before Tide.
+        if before.get(code) in (None, 'TV'):
+            changes[code] = 'STEM_2'
+        if before.get(code, 'TV') == 'TV' and before.get(('usage', usage)) in (None, 'TV'):
+            changes[('usage', usage)] = 'STEM_2'
 
     def replace(match):
         tokens = match[1].decode().split()

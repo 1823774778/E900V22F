@@ -17,18 +17,17 @@ LICENSES = ('LICENSE', 'LICENSE-HaloTV.md', 'LICENSE-SCOPE.md', 'LICENSE-MIT.txt
 
 
 def verify(dist, number, commit):
-    require(recovery.SOUTH_FROM <= number <= 2100000000 and re.fullmatch('[a-f0-9]{40}', commit), 'invalid build or commit')
+    require(41 <= number <= 2100000000 and re.fullmatch('[a-f0-9]{40}', commit), 'invalid build or commit')
     report = json.loads((dist/'boot-contract.json').read_text(encoding='utf8'))
-    expected = dict(build=number, version=VERSION, channel=recovery.SOUTH_CHANNEL, base_sha256=media.BASE_SHA256,
-                    recovery_sha256=recovery.SOUTH_PARTITION, sha256=media.sha256(dist/USB),
+    expected = dict(build=number, version=VERSION, channel=recovery.SOUTH_OTA, base_sha256=media.BASE_SHA256,
+                    recovery_sha256=recovery.south_ota_hash(), sha256=media.sha256(dist/USB),
                     halotv_sha256=media.sha256(dist/'HaloTV.apk'), xiaobai_sha256=media.sha256(dist/'Xiaobai.apk'))
     require(expected['halotv_sha256'] == remote.HALO_SHA256, 'unexpected launcher hash')
     require(expected['xiaobai_sha256'] == contract.XIAOBAI_SHA256, 'unexpected file manager hash')
     require(all(report.get(k) == v for k, v in expected.items()), 'mismatched USB, apps or report')
-    require(report.get('partitions', {}).get('recovery') == recovery.SOUTH_PARTITION,
-            'wrong packaged South Recovery')
+    require(report.get('partitions', {}).get('recovery') == recovery.south_ota_hash(), 'wrong South Recovery')
     # Old clients check online_ota and expect their original manifest format.
-    require(report.get('online_ota') is False and report.get('tide_ota') is False,
+    require(report.get('online_ota') is False and report.get('tide_ota') is True,
             'unexpected client update protocol')
     require(re.fullmatch('[a-f0-9]{64}', report.get('tide_sha256', '')), 'missing Tide APK hash')
     require('suite_sha256' not in report and 'htv_sha256' not in report, 'retired APK in image report')
@@ -63,9 +62,17 @@ def publish(dist, number, commit, notes_path, halotv):
 
 ## 系统更新与数据
 
-- 本版直接采用华南 Recovery，仅支持 USB 线刷。与旧版 OTA 不兼容，不提供在线升级包或更新清单。旧版 OTA 无法更换 Recovery。
-- 已有升级卡住的反馈，切换 Recovery 尚未经过实机验证，不能保证修复卡机或保留数据。
+- 构建 40 和更早版本须先用 USB 线刷一次华南签名适配版，线刷可能清空数据。此后同通道固件可在「设备与系统 → 系统更新」检查新版本。
+- OTA 安装程序仅写入 `system` 和 `vendor`，按保留用户数据设计。单槽设备没有自动回滚，历史版本有升级后反复进入 Recovery 的反馈，实机保留数据启动仍待验证。升级前请先备份。[保留数据升级分析](https://github.com/{REPO}/blob/{commit}/OTA-DATA.md)
 '''
+    ota_notes = summary + f'''
+## 安装方式
+
+从潮汐设置发起下载，校验通过后确认重启。此页提供 OTA 整包、签名清单和校验值。[同版 USB 镜像与安装说明](https://github.com/{REPO}/releases/tag/suite-build-{number})
+
+源码提交 `{commit}`
+'''
+    notes_path.with_name('ota-notes.md').write_text(ota_notes, encoding='utf8')
     intro = summary + f'''
 ## 安装说明
 

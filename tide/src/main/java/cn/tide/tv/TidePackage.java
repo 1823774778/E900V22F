@@ -21,10 +21,10 @@ import java.util.zip.ZipFile;
 /** Only the signed ticket supplies the target and size. Addresses are always built locally. */
 final class TidePackage {
     static final String NAME = "E900V22F-Suite-OTA.zip";
-    static final String CHANNEL = "fh8188-v1";
+    static final String CHANNEL = "fh8188-south-v1";
     static final String DEVICE = "p291_iptv";
     static final String FINGERPRINT = "S905L3S/p291_iptv/p291_iptv:9/PPR1/11.356350.01:userdebug/test-keys";
-    static final String RECOVERY = "84deec9059f1d322107acbfa575516d3c865340f34310bd037dff3bbe7eb6c9e";
+    static final String RECOVERY = BuildConfig.SOUTH_HASH;
     static final File TRUST = new File("/system/etc/security/otacerts.zip");
     private static final String CERT = "5064ab1c9e30775ec60b0d879619f3270b657ca0b7cdb826400f45363ca33232";
     private static final String BOOT = "4bc4bf6e684bd83b6274db25015c2ae8c70f7f9d69afa33f796556a5685b3c09";
@@ -43,7 +43,7 @@ final class TidePackage {
         hash = info.getString("sha256");
         version = info.getString("version");
         notes = info.getString("notes");
-        require(build == expected && build > installed && build >= 34 && build <= 2100000000);
+        require(build == expected && build > installed && build >= 41 && build <= 2100000000);
         require(size > 0 && size <= 1073741824L && hash.matches("[0-9a-f]{64}"));
         require(version.matches("[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}") && !notes.trim().isEmpty() && notes.length() <= 2400);
         require(DEVICE.equals(info.getString("device")) && CHANNEL.equals(info.getString("channel"))
@@ -56,26 +56,13 @@ final class TidePackage {
     }
 
     static int installed() {
-        return installed(false);
-    }
-
-    static int southBuild() {
-        return installed(true);
-    }
-
-    private static int installed(boolean south) {
         Properties firmware = new Properties();
         try (InputStream stream = new FileInputStream("/system/etc/e900v22f-ota.prop")) {
             firmware.load(stream);
-            int number = Integer.parseInt(firmware.getProperty("ro.e900v22f.build"));
-            if (south) {
-                return number >= 40 && "fh8188-south-usb".equals(firmware.getProperty("ro.e900v22f.channel"))
-                        && "e94aca7059bb9b8db78cd37b555fa5583a124ad0127512d87b0b87928bceb847"
-                                .equals(firmware.getProperty("ro.e900v22f.recovery")) ? number : 0;
-            }
             if (!CHANNEL.equals(firmware.getProperty("ro.e900v22f.channel"))
                     || !RECOVERY.equals(firmware.getProperty("ro.e900v22f.recovery"))) return 0;
-            return number >= 25 && number < 40 && number != 28 && number != 29 ? number : 0;
+            int number = Integer.parseInt(firmware.getProperty("ro.e900v22f.build"));
+            return number >= 41 && RECOVERY.matches("[a-f0-9]{64}") ? number : 0;
         } catch (IOException | IllegalArgumentException missing) {
             return 0;
         }

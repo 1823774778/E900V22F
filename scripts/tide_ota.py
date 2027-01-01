@@ -17,16 +17,16 @@ TICKET = 'tide.json'
 
 
 def signed_body(build, package):
-    require(not recovery.uses_south(build), 'South Recovery builds are USB-only')
     version, notes = release.changelog()
-    fields = dict(device='p291_iptv', channel=recovery.CHANNEL, recovery=recovery.RELEASE_SHA256,
+    require(build >= 41, 'USB-only or legacy channel')
+    fields = dict(device='p291_iptv', channel=recovery.SOUTH_OTA, recovery=recovery.south_ota_hash(),
                   mode='full-keep-data', file=PACKAGE, build=build, version=version,
                   size=package.stat().st_size, sha256=media.sha256(package), notes=notes)
     return b'TIDE-FW/1\n' + json.dumps(fields, ensure_ascii=False, separators=(',', ':')).encode()
 
 
 def prepare(build, work, updater, key, out):
-    require(34 <= build < recovery.SOUTH_FROM, 'bad Tide build number')
+    require(41 <= build <= 2100000000, 'bad Tide build number')
     out.mkdir(exist_ok=True, parents=True)
     package = out / PACKAGE
     version, notes = release.changelog()

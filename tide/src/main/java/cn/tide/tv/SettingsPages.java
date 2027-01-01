@@ -210,7 +210,7 @@ final class SettingsPages {
 
     private List<Entry> system() {
         List<Entry> result = new ArrayList<>();
-        result.add(new Entry(R.drawable.ic_upgrade, "系统更新", "本机更新内容与 USB 线刷说明",
+        result.add(new Entry(R.drawable.ic_upgrade, "系统更新", "检查更新、后台下载与线路测速",
                 () -> Device.start(host, new Intent(host, UpdatesActivity.class))));
         result.add(new Entry(R.drawable.ic_system, "关于本机", Build.MODEL + "   ·   Android " + Build.VERSION.RELEASE,
                 () -> host.confirm("关于本机", "设备  " + Build.MODEL + "\n系统  Android " + Build.VERSION.RELEASE

@@ -75,7 +75,7 @@ func TestForwardOnly(t *testing.T) {
 			t.Error("bad build", bad)
 		}
 	}
-	raw := header + "suite-build=15\n"
+	raw := packageHeader() + "suite-build=15\n"
 	for _, field := range []string{"updater", "vintf", "system", "vendor"} {
 		raw += "suite-" + field + "-sha256=" + hash([]byte(field)) + "\n"
 	}
@@ -214,6 +214,12 @@ func mappedUserData(t *testing.T, ota *os.File, size int64) (*blockMap, func() s
 // Reuse the real release in CI, including the Android block-map code. Test files
 // live in a fresh temporary directory. No real block device is opened by tests.
 func TestSignedRelease(t *testing.T) {
+	if id := os.Getenv("SOUTH_HASH"); id != "" {
+		if !digestPattern.MatchString(id) { t.Fatal("bad South Recovery digest") }
+		old := recoveryHash
+		recoveryHash = id
+		t.Cleanup(func() { recoveryHash = old })
+	}
 	path := os.Getenv("E900_TEST_OTA")
 	if path == "" {
 		t.Skip("set E900_TEST_OTA to a signed package")

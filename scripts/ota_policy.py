@@ -1,4 +1,4 @@
-"""Full, non-A/B fh8188-v1 OTA contract. No donor updater or transfer lists."""
+"""Full, non-A/B South OTA contract. No donor updater or transfer lists."""
 import hashlib
 import io
 from pathlib import Path
@@ -48,22 +48,24 @@ def check_engine(data):
     require(stride == 32 and 0 < count <= 128 and offset + stride*count <= len(data), 'invalid program headers')
     require(all(struct.unpack_from('<I', data, offset+i*stride)[0] not in (2, 3) for i in range(count)),
             'updater must be statically linked')
-    for evidence in [recovery.CHANNEL, recovery.BOOT_SHA256, recovery.RELEASE_SHA256, recovery.CERT_SHA256]:
+    for evidence in [recovery.SOUTH_OTA, recovery.BOOT_SHA256, recovery.south_ota_hash(), recovery.CERT_SHA256]:
         require(evidence.encode() in data, 'missing updater release guard')
 
 
 def metadata(build, hashes):
     require(type(build) is int and 14 <= build <= 2_100_000_000, 'invalid Suite build number')
     require(not recovery.uses_south(build), 'South Recovery builds are USB-only')
+    channel, digest = (recovery.SOUTH_OTA, recovery.south_ota_hash()) if build >= 41 else (recovery.CHANNEL, recovery.RELEASE_SHA256)
     return (f'ota-type=BLOCK\nota-required-cache=0\npre-device=p291_iptv\npost-build={recovery.FINGERPRINT}\n'
             'post-build-incremental=11.356350.01\npost-sdk-level=28\npost-security-patch-level=2018-08-05\n'
-            f'post-timestamp=1717055604\nsuite-channel={recovery.CHANNEL}\nsuite-mode=full-keep-data\n'
-            f'suite-boot-sha256={recovery.BOOT_SHA256}\nsuite-recovery-sha256={recovery.RELEASE_SHA256}\n'
+            f'post-timestamp=1717055604\nsuite-channel={channel}\nsuite-mode=full-keep-data\n'
+            f'suite-boot-sha256={recovery.BOOT_SHA256}\nsuite-recovery-sha256={digest}\n'
             f'suite-build={build}\n' + ''.join(f'suite-{part}-sha256={hashes[part]}\n'
             for part in ['updater', 'vintf', 'system', 'vendor'])).encode('ascii')
 
 
 def controls(work, engine, build):
+    require(build >= 41, 'legacy OTA targets are retired')
     binary = engine.read_bytes()
     check_engine(binary)
     vintf = compatibility(work)

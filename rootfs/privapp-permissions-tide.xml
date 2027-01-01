@@ -2,7 +2,9 @@
 <permissions>
     <privapp-permissions package="cn.tide.tv">
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+        <permission name="android.permission.RECOVERY" />
         <permission name="android.permission.REBOOT" />
+        <permission name="android.permission.ACCESS_CACHE_FILESYSTEM" />
         <permission name="android.permission.BLUETOOTH_PRIVILEGED" />
         <permission name="android.permission.CHANGE_COMPONENT_ENABLED_STATE" />
         <permission name="android.permission.SET_TIME" />

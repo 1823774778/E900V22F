@@ -98,7 +98,7 @@ class FirmwareTest(unittest.TestCase):
             self.assertEqual(keys[63], 'F5')
             self.assertEqual(keys[176], 'SETTINGS')
             for code in (377, 378, ('usage', 0x0c0089), ('usage', 0x0c0097)):
-                self.assertEqual(keys[code], 'TV')
+                self.assertEqual(keys[code], 'STEM_2')
             existing = remote.layout(pair, data + b'key 377 TV_INPUT\n')
             self.assertEqual(remote.mappings(existing)[377], 'TV_INPUT')
             for k in [113, 115, 116, 139]:
@@ -147,9 +147,11 @@ class FirmwareTest(unittest.TestCase):
         for line in [b'ota-type=BLOCK', b'pre-device=p291_iptv', b'suite-build=15', b'suite-mode=full-keep-data',
                      b'suite-recovery-sha256='+recovery.RELEASE_SHA256.encode(), b'suite-channel=fh8188-v1']:
             self.assertIn(line, spec.splitlines())
-        for invalid in [None, True, 1, '15', 28, 29, 40, 41, 2100000001]:
+        for invalid in [None, True, 1, '15', 28, 29, 40, 2100000001]:
             with self.assertRaises(ValueError):
                 policy.metadata(invalid, hashes)
+        with patch.dict('os.environ', SOUTH_HASH='a' * 64):
+            self.assertIn(b'suite-channel=fh8188-south-v1', policy.metadata(41, hashes))
         self.assertEqual(set(policy.SIZES), {'system', 'vendor'})
         self.assertLessEqual(sum(policy.SIZES.values()), policy.LIMIT)
         self.assertEqual(changelog()[0], VERSION)

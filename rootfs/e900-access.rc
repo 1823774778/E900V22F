@@ -1,0 +1,9 @@
+# Dedicated worker, using the same immutable executable and domain as the OEM provisioning service.
+service tide_access /system/bin/opt/etc/preinstall.sh permissions
+    class late_start
+    user root
+    group root
+    disabled
+
+on property:sys.boot_completed=1
+    start tide_access

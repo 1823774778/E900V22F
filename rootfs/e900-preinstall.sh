@@ -1,5 +1,73 @@
 #!/system/bin/sh
 # The stock 8188 init service runs this once per boot after bootanim stops.
+# Read only Tide's private, short-lived owner request. Fixed operations, never shell input.
+apply_access() {
+    case "$uid" in [1-9][0-9][0-9][0-9][0-9]) ;; *) return 1 ;; esac
+    case "$pkg" in ''|*[!a-zA-Z0-9_.]*|.*) return 1 ;; esac
+    case "$choice" in allow) verb=grant ;; ignore) verb=revoke ;; *) return 1 ;; esac
+    [ "$(am get-current-user)" = 0 ] || return 1
+    cmd package list packages -U --user 0 "$pkg" | grep -Fxq "package:$pkg uid:$uid" || return 1
+    case "$op" in
+        WRITE_SETTINGS|SYSTEM_ALERT_WINDOW|GET_USAGE_STATS|REQUEST_INSTALL_PACKAGES)
+            case "$op" in GET_USAGE_STATS) perm=PACKAGE_USAGE_STATS ;; *) perm=$op ;; esac
+            dumpsys package "$pkg" | grep -Fq "android.permission.$perm" || return 1
+            cmd appops set --user 0 "$pkg" "$op" "$choice" &&
+                cmd appops get --user 0 "$pkg" "$op" | grep -Fq "$op: $choice" ;;
+        RECORD_AUDIO|CAMERA|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_CONTACTS|WRITE_CONTACTS|READ_CALENDAR|WRITE_CALENDAR|BODY_SENSORS)
+            pm "$verb" --user 0 "$pkg" "android.permission.$op" || return 1
+            case "$choice" in allow) expected=true ;; *) expected=false ;; esac
+            dumpsys package "$pkg" | grep -Fq "android.permission.$op: granted=$expected" ;;
+        LISTENER/*)
+            cls=$(echo "$op" | cut -d/ -f2)
+            case "$cls" in ''|*[!a-zA-Z0-9_.]*) return 1 ;; esac
+            component="$pkg/$cls"
+            if [ "$choice" = allow ]; then
+                cmd notification allow_listener "$component" 0 &&
+                    settings get secure enabled_notification_listeners | tr ':' '\n' | grep -Fxq "$component"
+            else
+                cmd notification disallow_listener "$component" 0 || return 1
+                ! settings get secure enabled_notification_listeners | tr ':' '\n' | grep -Fxq "$component"
+            fi ;;
+        BATTERY)
+            if [ "$choice" = allow ]; then
+                dumpsys deviceidle whitelist "+$pkg" &&
+                    dumpsys deviceidle whitelist | grep -Fq ",$pkg,"
+            else
+                dumpsys deviceidle whitelist "-$pkg" || return 1
+                ! dumpsys deviceidle whitelist | grep -Fq ",$pkg,"
+            fi ;;
+        *) return 1 ;;
+    esac
+}
+
+permission_worker() {
+    request=/data/user/0/cn.tide.tv/files/permission.request
+    last=
+    while sleep 1; do
+        [ -f "$request" ] && [ ! -L "$request" ] || continue
+        [ "$(stat -c %s "$request")" -le 512 ] || continue
+        IFS=: read -r token uid pkg op choice extra < "$request" || continue
+        case "$token" in ''|*[!a-f0-9-]*) continue ;; esac
+        [ -z "$extra" ] && [ "$last" != "$token" ] || continue
+        last=$token
+        owner=$(stat -c %u "$request") || continue
+        [ "$owner" = "$(stat -c %u /data/user/0/cn.tide.tv)" ] || continue
+        modified=$(stat -c %Y "$request") || continue
+        age=$(( $(date +%s) - modified ))
+        [ "$age" -ge 0 ] && [ "$age" -lt 12 ] || continue
+        if apply_access; then
+            settings put global tide_write_result "$token"
+        else
+            settings put global tide_write_result "failed-$token"
+        fi
+    done
+}
+
+if [ "$1" = permissions ]; then
+    permission_worker
+    exit 0
+fi
+
 payload=/vendor/etc/e900-preload
 state=/data/local
 
@@ -87,31 +155,6 @@ EOF
         mv "$temp" "$layout"
 }
 
-# Only process explicit owner choices for the bundled launcher. No executable,
-# package, permission or component is taken from a setting.
-apply_halo_access() {
-    for op in WRITE_SETTINGS SYSTEM_ALERT_WINDOW GET_USAGE_STATS REQUEST_INSTALL_PACKAGES; do
-        key=tide_halo_$op
-        choice=$(settings get global "$key")
-        case "$choice" in
-            allow|ignore)
-                if cmd appops set --user 0 "$halo" "$op" "$choice" &&
-                        cmd appops get --user 0 "$halo" "$op" | grep -q ": $choice"; then
-                    settings delete global "$key"
-                fi ;;
-        esac
-    done
-    case "$(settings get global tide_halo_battery)" in
-        allow) dumpsys deviceidle whitelist "+$halo" && settings delete global tide_halo_battery ;;
-        ignore) dumpsys deviceidle whitelist "-$halo" && settings delete global tide_halo_battery ;;
-    esac
-    listener=$halo/app.orchard.tv.guard.RevivalListener
-    case "$(settings get global tide_halo_notifications)" in
-        allow) cmd notification allow_listener "$listener" 0 && settings delete global tide_halo_notifications ;;
-        ignore) cmd notification disallow_listener "$listener" 0 && settings delete global tide_halo_notifications ;;
-    esac
-}
-
 # Consume a one-boot request before touching adbd. Never change RSA policy or persistent ports.
 apply_debug_once() {
     requested=$(settings get global tide_adb_once)
@@ -145,14 +188,6 @@ apply_debug_once() {
 
 if [ "$(am get-current-user)" = 0 ]; then
     apply_debug_once
-    case "$(settings get global tide_notice_access)" in
-        allow) cmd notification allow_listener cn.tide.tv/cn.tide.tv.Alerts 0 && settings delete global tide_notice_access ;;
-        ignore) cmd notification disallow_listener cn.tide.tv/cn.tide.tv.Alerts 0 && settings delete global tide_notice_access ;;
-    esac
-fi
-
-if [ -d "$home_dir" ] && [ "$(am get-current-user)" = 0 ]; then
-    apply_halo_access
 fi
 
 if [ -d "$home_dir" ] && [ ! -f "$state/tide-halo-default" ]; then

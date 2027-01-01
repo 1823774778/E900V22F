@@ -51,7 +51,10 @@ func checkBlock(path string, size int64, digest string) error {
 func checkSource(target int) error {
 	props, err := os.ReadFile("/prop.default")
 	if err != nil || property(props, "ro.e900v22f.recovery") != channel || property(props, "ro.product.device") != "p291_iptv" {
-		return invalid("this package requires the fh8188-v1 recovery")
+		return invalid("this package requires the fh8188-south-v1 recovery")
+	}
+	if target < 41 || !digestPattern.MatchString(recoveryHash) {
+		return invalid("invalid South target")
 	}
 	if err = checkBlock("/dev/block/boot", 16<<20, bootHash); err != nil {
 		return invalid("boot mismatch")
@@ -79,6 +82,9 @@ func checkSource(target int) error {
 	}
 	if readErr != nil {
 		return readErr
+	}
+	if current, err := parseBuild(property(source, "ro.e900v22f.build")); err != nil || current < 41 {
+		return invalid("USB migration required")
 	}
 	return eligible(source, target)
 }

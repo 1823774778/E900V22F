@@ -134,7 +134,7 @@ public final class KeyRelay extends AccessibilityService {
         Shortcuts.Stroke stroke = new Shortcuts.Stroke(event);
         String id = stroke.bindable ? commands.resolve(stroke.id) : stroke.id;
         boolean home = Shortcuts.HOME.equals(id);
-        if (released && !home && !Shortcuts.MIC.equals(id) && !Shortcuts.TV.equals(id)) return false;
+        if (!inspect && released && !home && !Shortcuts.MIC.equals(id) && !Shortcuts.TV.equals(id)) return false;
         if (!inspect && !home && !stroke.bindable) return false;
         if (!Device.unlocked(context)) return false;
         String target = inspect ? "" : commands.target(id);

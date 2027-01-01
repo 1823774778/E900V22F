@@ -15,7 +15,6 @@ import cn.tide.tv.HarborActivity.Entry;
 
 /** Never persist notification bodies, intents or sender details. Only the chosen package names. */
 public final class Alerts extends NotificationListenerService {
-    private static final String REQUEST = "tide_notice_access";
     private static final String PREFIX = "dismiss:";
     private static volatile Alerts current;
 
@@ -60,20 +59,12 @@ public final class Alerts extends NotificationListenerService {
         if (!available(host)) return rows;
         NotificationManager manager = host.getSystemService(NotificationManager.class);
         boolean active = granted(host);
-        String pending = Settings.Global.getString(host.getContentResolver(), REQUEST);
-        boolean queued = "allow".equals(pending) || "ignore".equals(pending);
         String status = active ? current == null ? "等待服务连接" : "已连接" : "未授权";
-        if (queued) status += " · 重启后" + ("allow".equals(pending) ? "允许" : "关闭");
         if (host.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED) {
             rows.add(new Entry(R.drawable.ic_tune, "潮汐通知使用权", status, () ->
-                    host.confirm("通知使用权", "允许潮汐读取和清除通知，仅在本机处理，不保存通知正文。更改将在下次启动时应用。",
-                            queued ? "撤销修改" : active ? "关闭" : "允许", () -> {
-                                try {
-                                    if (!Settings.Global.putString(host.getContentResolver(), REQUEST,
-                                            queued ? null : active ? "ignore" : "allow")) host.tip("未保存");
-                                    host.redraw();
-                                } catch (SecurityException denied) { host.tip("未获授权"); }
-                            })));
+                    host.confirm("通知使用权", "允许潮汐读取和清除通知，仅在本机处理，不保存通知正文。",
+                            active ? "关闭" : "允许", () -> WriteAccess.request(host, host.getPackageName(),
+                                    android.os.Process.myUid(), "LISTENER/cn.tide.tv.Alerts", !active))));
         }
         if (active && current != null)
             rows.add(new Entry(R.drawable.ic_signal, "当前通知", "查看来源与清除单条通知", () -> inbox(host)));

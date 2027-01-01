@@ -37,6 +37,11 @@ final class Bindings {
             List<Entry> entries = new ArrayList<>();
             entries.add(new Entry(R.drawable.ic_apps, "按键绑定应用", "选择按键和启动应用", this::appKeys));
             entries.add(shortcut(Shortcuts.TV, R.drawable.ic_media));
+            entries.add(new Entry(R.drawable.ic_media, "测试 TV 键绑定", store.describe(store.target(Shortcuts.TV)), () -> {
+                String target = store.target(Shortcuts.TV);
+                if (target.isEmpty()) host.tip("请先绑定 TV 键");
+                else store.perform(target);
+            }));
             entries.add(shortcut(Shortcuts.MIC, R.drawable.ic_mic));
             entries.add(new Entry(R.drawable.ic_pad, "主页键", "返回默认桌面 · 点按测试", () -> store.perform(Shortcuts.HOME)));
             entries.add(new Entry(R.drawable.ic_plus, "学习新按键", "按一次遥控器专用键", () -> host.capture(false)));

@@ -339,11 +339,14 @@ final class SystemPages {
                 list.add(info("应用包名", pkg));
                 list.add(info("版本", String.valueOf(app.versionName)));
                 list.add(info("安装包大小", Formatter.formatFileSize(host, new File(app.applicationInfo.sourceDir).length())));
+                WriteAccess.add(host, list, app.applicationInfo);
                 if (Device.HOME.equals(pkg)) list.add(new Entry(R.drawable.ic_tune, "HaloTV 权限", "管理", this::halo));
                 if (Alerts.available(host) && (app.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0)
                     list.add(Alerts.filter(host, pkg, name));
                 if (app.requestedPermissions != null) for (int i = 0; i < app.requestedPermissions.length; i++) {
                     String permission = app.requestedPermissions[i];
+                    if (app.sharedUserId == null && app.applicationInfo.uid >= 10000 && app.applicationInfo.targetSdkVersion >= 23
+                            && !pkg.equals(host.getPackageName()) && WriteAccess.managed(permission)) continue;
                     boolean allowed = (app.requestedPermissionsFlags[i] & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0;
                     String label;
                     try { label = pm.getPermissionInfo(permission, 0).loadLabel(pm).toString(); }

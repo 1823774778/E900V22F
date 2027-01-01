@@ -30,6 +30,8 @@ NETWORK_INIT = '/etc/init/e900-network.rc'
 def ota_marker(build):
     require(type(build) is int and 14 <= build <= 2100000000, 'invalid firmware build')
     channel, digest = (recovery.SOUTH_CHANNEL, recovery.SOUTH_PARTITION) if recovery.uses_south(build) else (recovery.CHANNEL, recovery.RELEASE_SHA256)
+    if build >= 41:
+        channel, digest = recovery.SOUTH_OTA, recovery.south_ota_hash()
     return (f'ro.e900v22f.build={build}\nro.e900v22f.channel={channel}\n'
             f'ro.e900v22f.recovery={digest}\n').encode('ascii')
 
@@ -67,7 +69,7 @@ def verify_settings(system, vendor):
                 'android.permission.CHANGE_CONFIGURATION',
                 'android.permission.GET_APP_OPS_STATS',
                 'android.permission.BLUETOOTH_PRIVILEGED',
-                'android.permission.REBOOT'},
+                'android.permission.REBOOT', 'android.permission.RECOVERY', 'android.permission.ACCESS_CACHE_FILESYSTEM'},
             'unexpected Tide permissions')
     for name in ('libvosk.so', 'libjnidispatch.so', 'libe900voice.so', 'libe900brain.so'):
         require(system.find(TIDE_ROOT + '/lib/arm/' + name) is not None, 'missing recognition library ' + name)
@@ -136,6 +138,9 @@ def verify_preloads(system, vendor, boot_files):
     mode, uid, _, label = system.metadata(system.find(INSTALLER))
     require(uid == 0 and mode & 0o100 and not mode & 0o022 and label.rstrip(b'\0') == b'u:object_r:fh_preinstall_exec:s0',
             'unexpected preinstall executable metadata')
+    require(system.file('/etc/init/e900-access.rc') ==
+            (Path(__file__).resolve().parents[2] / 'rootfs/e900-access.rc').read_bytes(),
+            'wrong permission worker')
     script = system.file(INSTALLER)
     require(script == (Path(__file__).resolve().parents[2] / 'rootfs/e900-preinstall.sh').read_bytes(),
             'wrong preinstall script')
@@ -170,9 +175,12 @@ def verify(base, items, work, build):
     init = boot_files['init.rc'][1]
     require(b'mkdir /cache/recovery 0770 system cache' in init, 'missing Recovery staging directory')
     image = (work / 'recovery.img').read_bytes()
-    require(recovery.uses_south(build) and len(image) == recovery.SIZE
-            and recovery.sha(image) == recovery.SOUTH_PARTITION, 'unexpected South Recovery')
+    require(build >= 41 and len(image) == recovery.SIZE
+            and recovery.sha(image) == recovery.south_ota_hash(), 'unexpected South Recovery')
     ramdisk = recovery.cpio(gzip.decompress(recovery.parts(image)[1]))
+    require(recovery.sha(ramdisk['res/keys'][1]) == recovery.KEY_SHA256 and
+            b'ro.e900v22f.recovery=' + recovery.SOUTH_OTA.encode() in ramdisk['prop.default'][1].splitlines(),
+            'wrong South OTA channel or key')
     table = mount_table(ramdisk['etc/recovery.fstab'][1])
     for name in ('system', 'vendor', 'data', 'cache'):
         require(name in ramdisk and ('/dev/block/' + name, '/' + name, 'ext4') in table,
