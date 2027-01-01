@@ -1,0 +1,4 @@
+# Android 9's DHCPv4 client reads net.hostname for option 12 on DISCOVER and REQUEST.
+# Publish a model name before zygote starts the network services, without a device identifier.
+on post-fs-data
+    setprop net.hostname E900V22F

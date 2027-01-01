@@ -49,7 +49,7 @@ final class Shortcuts {
             boolean mic = code == KeyEvent.KEYCODE_VOICE_ASSIST || code == KeyEvent.KEYCODE_ASSIST
                     || (carrier && physical && scan == 63 && (code == KeyEvent.KEYCODE_F5
                     || code == KeyEvent.KEYCODE_F12 || code == KeyEvent.KEYCODE_UNKNOWN))
-                    || (remote && code == KeyEvent.KEYCODE_SEARCH);
+                    || (code == KeyEvent.KEYCODE_SEARCH && physical && (remote || vendorMic(source, scan)));
             if (television) {
                 id = TV;
                 title = "TV 键";
@@ -64,6 +64,22 @@ final class Shortcuts {
             bindable = television || mic || (remote && dedicated(code, scan));
             description = "键值 " + code + "   ·   扫描码 " + scan + "   ·   " + name
                     + (event.getAction() == KeyEvent.ACTION_UP ? "   ·   松开" : "   ·   按下");
+        }
+
+        private static boolean vendorMic(InputDevice source, int scan) {
+            // Some remote firmwares also expose alphanumeric keys on the same input device.
+            int device = (source.getVendorId() << 16) | source.getProductId();
+            switch (device) {
+                case 0x70451820: return scan == 194;
+                case 0x005d0002: return scan == 63;
+                case 0x1d5ac081:
+                case 0x1d5ac082:
+                case 0x75450180:
+                case 0x005d0001:
+                case 0x05080110:
+                    return scan == 217;
+                default: return false;
+            }
         }
 
         private static boolean dedicated(int key, int scan) {

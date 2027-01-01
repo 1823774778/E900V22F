@@ -148,11 +148,12 @@ abstract class SeaActivity extends Activity {
         if (symbol == R.drawable.ic_back) icon(page, symbol, ACCENT, 88, 47, 49);
         else badge(page, symbol, 88, 46, 50);
         label(page, title, 32, symbol == R.drawable.ic_back ? ACCENT : WHITE, 151, 42, 890, 58, LEFT, true);
-        boolean wifi = Device.hasTransport(this, android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        boolean wifi = Device.wifiConnected(this);
+        boolean bluetooth = Device.bluetoothOn(this);
         if (wifi || Device.hasTransport(this, android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) {
-            icon(page, wifi ? R.drawable.ic_network : R.drawable.ic_lan, WHITE, 1260, 54, 34);
+            icon(page, wifi ? R.drawable.ic_network : R.drawable.ic_lan, WHITE, bluetooth ? 1260 : 1312, 54, 34);
         }
-        if (Device.bluetoothOn()) icon(page, R.drawable.ic_bt, WHITE, 1312, 54, 34);
+        if (bluetooth) icon(page, R.drawable.ic_bt, WHITE, 1312, 54, 34);
         put(page, new View(this), 1370, 57, 2, 28).setBackgroundColor(0x55ffffff);
         TextClock clock = new TextClock(this);
         clock.setFormat12Hour("h:mm a");

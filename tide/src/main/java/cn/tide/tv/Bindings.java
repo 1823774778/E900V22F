@@ -21,6 +21,18 @@ final class Bindings {
         return store.enabled() ? "等待按键服务连接" : "仅在潮汐设置中生效";
     }
 
+    Entry voiceEntry() {
+        if (!Shortcuts.TALK.equals(store.target(Shortcuts.MIC))) {
+            return new Entry(R.drawable.ic_voice, "语音键与浮窗", "语音键已另作绑定", () ->
+                    options(Shortcuts.MIC, "语音键", "遥控与按键"));
+        }
+        if (!store.enabled()) {
+            return new Entry(R.drawable.ic_voice, "语音键与浮窗", "开启全局按键服务", this::toggle);
+        }
+        String note = KeyRelay.connected ? "点按语音键展开小潮" : "等待按键服务连接";
+        return new Entry(R.drawable.ic_voice, "语音键与浮窗", note, this::show);
+    }
+
     void show() {
         host.menu("遥控与按键", "自定义按键", () -> {
             List<Entry> entries = new ArrayList<>();
@@ -78,7 +90,7 @@ final class Bindings {
     private void toggle() {
         boolean next = !store.enabled();
         String title = next ? "开启全局按键服务" : "关闭全局按键服务";
-        String body = next ? "允许潮汐在其他应用中响应绑定键。绑定小潮助手的按键会打开助手并启动一次收音。"
+        String body = next ? "允许潮汐在其他应用中响应绑定键。点按绑定小潮的按键会在当前画面左下角展开浮窗并收音，按返回关闭。"
                 : "快捷键将仅在潮汐设置和助手内生效，已保存的绑定会保留。";
         host.confirm(title, body, next ? "开启" : "关闭", () -> {
             if (!store.configure(next)) Device.panel(host, Settings.ACTION_ACCESSIBILITY_SETTINGS);
@@ -93,7 +105,7 @@ final class Bindings {
             String assigned = store.target(id);
             entries.add(new Entry(R.drawable.ic_apps, "打开应用", "选择已安装的应用",
                     () -> pickApp(id, title, title)));
-            entries.add(new Entry(R.drawable.ic_voice, "唤醒小潮助手", "点按说话",
+            entries.add(new Entry(R.drawable.ic_voice, "唤醒小潮助手", "点按展开语音浮窗",
                     () -> commit(origin, id, title, Shortcuts.TALK)));
             entries.add(new Entry(R.drawable.ic_tune, "打开设置页", "网络、影音或设置首页", () ->
                     host.menu(title, "选择设置页", () -> {

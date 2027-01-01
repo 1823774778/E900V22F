@@ -116,6 +116,7 @@ def system(work, halotv, tide, build, recovery_id):
                 allow += (name + ';\n').encode()
         tx.write('/opt/etc/delayWhiteApps.txt', allow)
         tx.write('/etc/init/e900-panel.rc', ROOT / 'rootfs/e900-panel.rc')
+        tx.write(contract.NETWORK_INIT, ROOT / 'rootfs/e900-network.rc')
         tx.write('/etc/security/otacerts.zip', recovery.trust_store())
         tx.write(contract.MARKER, contract.ota_marker(build))
         version, notes = changelog()

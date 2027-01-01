@@ -23,6 +23,7 @@ STOCK_SETTINGS = {
 }
 MARKER = '/etc/e900v22f-ota.prop'
 CHANGES = '/etc/tide-changes.json'
+NETWORK_INIT = '/etc/init/e900-network.rc'
 
 
 def ota_marker(build):
@@ -183,6 +184,10 @@ def verify(base, items, work, build):
         require(vendor.file(remote.CMCC_IDC) == remote.CMCC_MIC, 'missing CMCC microphone capability')
         home = verify_home(system, vendor)
         verify_identity(system, build)
+        commands = [line.strip() for line in system.file(NETWORK_INIT).splitlines()
+                    if line.strip() and not line.lstrip().startswith(b'#')]
+        require(commands == [b'on post-fs-data', b'setprop net.hostname E900V22F'],
+                'expected DHCP hostname before Android network services')
         require(system.metadata(system.find(CHANGES)) == (0o100644, 0, 0, b'u:object_r:system_file:s0\0'),
                 'firmware release notes must be readable by Tide')
         checks = kernel_requirements(config, system.file('/compatibility_matrix.xml'))
@@ -198,7 +203,7 @@ def verify(base, items, work, build):
                      b'(allow priv_app cache_recovery_file (file (ioctl read write create',
                      b'(allow uncrypt app_data_file (file (ioctl read getattr lock map open)))'):
             require(rule in policy, 'missing OTA policy rule: ' + rule.decode())
-    return {'default_home': home, 'settings': settings, 'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
+    return {'default_home': home, 'settings': settings, 'dhcp_hostname': 'E900V22F', 'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
             'user_apps': apps, 'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
             'misc_mapping_checked': True, 'cache_bytes': 64 << 20, 'recovery_boot_tested': False,
             'readable_ota_identity': MARKER, 'identity_matches_build_prop': True}

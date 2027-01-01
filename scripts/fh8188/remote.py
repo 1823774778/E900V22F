@@ -52,8 +52,13 @@ def mappings(data):
 def layout(pair, old):
     before = mappings(old)
     # For a missing layout the input is a copy of Generic.kl. Give the remote
-    # its navigation keys, preserving the original mic and keyboard bindings.
+    # its navigation keys, leaving desktop keyboard mappings alone.
     changes = {k: v for k, v in DPAD.items() if pair in MISSING or k not in before}
+    # Android 9 consumes ASSIST and VOICE_ASSIST in the window policy before
+    # applications can receive them. Expose just the remote mic as SEARCH.
+    for code, action in before.items():
+        if code in (194, 217, 582) and action in ('ASSIST', 'VOICE_ASSIST'):
+            changes[code] = 'SEARCH'
     # Linux KEY_TV / KEY_TV2 and their HID Consumer usages.
     for code, usage in ((377, 0x0c0089), (378, 0x0c0097)):
         if code not in before:

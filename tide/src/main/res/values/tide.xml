@@ -1,7 +1,13 @@
 <resources>
     <string name="app_name">潮汐设置</string>
     <string name="binding_service">潮汐遥控快捷键</string>
-    <string name="binding_intro">在其他应用中响应你指定的遥控器按键。可在潮汐设置中随时关闭。</string>
+    <string name="binding_intro">在桌面和应用中响应指定的遥控器按键。语音浮窗仅在点按后收音，按返回关闭。</string>
+    <style name="VoiceConsent" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
     <style name="TideTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowNoTitle">true</item>

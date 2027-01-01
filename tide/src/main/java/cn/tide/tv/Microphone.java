@@ -44,6 +44,7 @@ final class Microphone {
         List<AudioDeviceInfo> result = new ArrayList<>();
         AudioManager audio = context.getSystemService(AudioManager.class);
         for (AudioDeviceInfo d : audio.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+            if (d.getType() == AudioDeviceInfo.TYPE_BLUETOOTH_SCO && Device.bluetooth(context) == null) continue;
             switch (d.getType()) {
                 case AudioDeviceInfo.TYPE_BUILTIN_MIC:
                 case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
@@ -67,7 +68,9 @@ final class Microphone {
 
     static String label(Context context) {
         String value = context.getSharedPreferences(Device.PREFS, 0).getString("source", "");
-        return value.isEmpty() ? "系统自动选择" : value;
+        if (value.isEmpty()) return "系统自动选择";
+        for (AudioDeviceInfo d : devices(context)) if (value.equals(name(d))) return value;
+        return "所选设备已断开";
     }
 
     void begin() { AUDIO.execute(this::run); }
@@ -83,12 +86,15 @@ final class Microphone {
 
     private void run() {
         if (cancelled) return;
-        try (Model model = new Model(SpeechFiles.unpack(app).getAbsolutePath());
-             Recognizer recognizer = new Recognizer(model, RATE)) {
+        try {
+            String path = SpeechFiles.unpack(app).getAbsolutePath();
             if (cancelled) return;
-            String words = record(recognizer);
-            if (words == null) return;
-            post(() -> listener.finished(words, words.isEmpty() ? "没有听清，请检查收音设备或使用文字输入" : ""));
+            try (Model model = new Model(path); Recognizer recognizer = new Recognizer(model, RATE)) {
+                if (cancelled) return;
+                String words = record(recognizer);
+                if (words == null) return;
+                post(() -> listener.finished(words, words.isEmpty() ? "没有听清，请检查收音设备或使用文字输入" : ""));
+            }
         } catch (Exception | LinkageError error) {
             post(() -> listener.finished("", "无法启动识别，请检查麦克风、权限和可用空间"));
         }

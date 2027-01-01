@@ -141,7 +141,10 @@ final class SettingsPages {
     private List<Entry> remote() {
         List<Entry> list = new ArrayList<>();
         list.add(new Entry(R.drawable.ic_pad, "自定义按键", bindings.status(), bindings::show));
-        list.add(new Entry(R.drawable.ic_bt, "蓝牙与配件", Device.bluetoothOn() ? "已开启" : "已关闭", radios::bluetooth));
+        list.add(bindings.voiceEntry());
+        if (Device.bluetooth(host) != null) {
+            list.add(new Entry(R.drawable.ic_bt, "蓝牙与配件", Device.bluetoothOn(host) ? "已开启" : "已关闭", radios::bluetooth));
+        }
         list.add(nativePanel(R.drawable.ic_keyboard, "输入法", "语言与输入", Settings.ACTION_INPUT_METHOD_SETTINGS));
         return list;
     }

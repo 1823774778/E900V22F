@@ -1,8 +1,10 @@
 package cn.tide.tv;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 
@@ -23,16 +25,36 @@ public final class KeyRelay extends AccessibilityService {
     private static final Set<Long> presses = new HashSet<>();
     static boolean connected;
     private Shortcuts commands;
+    private VoiceBubble bubble;
+    private String foregroundPackage = "";
+    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (bubble != null) bubble.dismiss();
+        }
+    };
 
     static void attach(Window screen) { current = new WeakReference<>(screen); }
     static void detach(Window screen) { if (current.get() == screen) current.clear(); }
 
+    @Override public void onCreate() {
+        super.onCreate();
+        registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+    }
+
     @Override protected void onServiceConnected() {
+        super.onServiceConnected();
+        if (bubble != null) bubble.dismiss();
         commands = new Shortcuts(this);
+        bubble = new VoiceBubble(this, commands);
         change(true);
     }
 
     private void change(boolean state) {
+        if (!state && bubble != null) {
+            bubble.dismiss();
+            bubble = null;
+            commands = null;
+        }
         connected = state;
         presses.clear();
         Window screen = current.get();
@@ -46,11 +68,29 @@ public final class KeyRelay extends AccessibilityService {
 
     @Override public void onDestroy() {
         change(false);
+        unregisterReceiver(screenOff);
         super.onDestroy();
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
-    @Override public void onInterrupt() { presses.clear(); }
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event.getPackageName() == null) return;
+        String name = event.getPackageName().toString();
+        if (name.equals("com.android.systemui") || name.equals("android") || name.equals("com.android.packageinstaller")
+                || name.equals("com.android.permissioncontroller") || name.equals("com.google.android.packageinstaller")) return;
+        if (name.equals(getPackageName())) {
+            CharSequence type = event.getClassName();
+            if (type == null || !type.toString().endsWith("Activity") || VoiceGrantActivity.class.getName().contentEquals(type))
+                return;
+        }
+        if (bubble != null && bubble.showing() && !foregroundPackage.isEmpty() && !name.equals(foregroundPackage))
+            bubble.dismiss();
+        foregroundPackage = name;
+    }
+
+    @Override public void onInterrupt() {
+        presses.clear();
+        if (bubble != null) bubble.dismiss();
+    }
 
     @Override protected boolean onKeyEvent(KeyEvent event) {
         return commands != null && route(this, commands, event);
@@ -58,14 +98,19 @@ public final class KeyRelay extends AccessibilityService {
 
     static boolean route(Context context, Shortcuts commands, KeyEvent event) {
         int key = event.getKeyCode();
-        if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE
-                || key == KeyEvent.KEYCODE_POWER || key == KeyEvent.KEYCODE_HOME) return false;
         long token = ((long) event.getDeviceId() << 32) | ((long) key << 16) | (event.getScanCode() & 0xffff);
         boolean released = event.getAction() == KeyEvent.ACTION_UP;
         if (released && presses.remove(token)) return true;
         if (event.isCanceled()) return false;
         if (event.getRepeatCount() != 0) return presses.contains(token);
         if (!released && event.getAction() != KeyEvent.ACTION_DOWN) return false;
+        VoiceBubble overlay = context instanceof KeyRelay ? ((KeyRelay) context).bubble : null;
+        if (!released && overlay != null && overlay.handle(key)) {
+            presses.add(token);
+            return true;
+        }
+        if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_ESCAPE
+                || key == KeyEvent.KEYCODE_POWER || key == KeyEvent.KEYCODE_HOME) return false;
         Window window = current.get();
         boolean inspect = window != null && window.observing();
         if (!inspect && key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_CENTER) return false;
@@ -80,8 +125,16 @@ public final class KeyRelay extends AccessibilityService {
             if (presses.size() > 48) presses.clear();
             presses.add(token);
         }
-        if (inspect) window.inspect(stroke);
-        else if (!Shortcuts.TALK.equals(target) || window == null || !window.microphone()) commands.perform(target);
+        if (inspect) {
+            window.inspect(stroke);
+        } else if (Shortcuts.TALK.equals(target)) {
+            if (window != null && window.microphone()) return true;
+            if (overlay != null) overlay.press();
+            else commands.perform(target);
+        } else {
+            if (overlay != null && overlay.showing()) overlay.dismiss();
+            commands.perform(target);
+        }
         return true;
     }
 }

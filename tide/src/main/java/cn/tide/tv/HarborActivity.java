@@ -20,7 +20,7 @@ import java.util.function.Supplier;
 public final class HarborActivity extends SeaActivity implements KeyRelay.Window {
     static final String ROUTE = "cn.tide.tv.page.";
     private static final int PAGE_SIZE = 6;
-    private static final int[] SYMBOLS = {R.drawable.ic_network, R.drawable.ic_media, R.drawable.ic_apps,
+    private static final int[] SYMBOLS = {R.drawable.ic_lan, R.drawable.ic_media, R.drawable.ic_apps,
             R.drawable.ic_pad, R.drawable.ic_voice, R.drawable.ic_system};
     private static final String[] TITLES = {"网络连接", "画面与声音", "应用管理", "遥控与按键", "语音与模型", "设备与系统"};
 
@@ -162,6 +162,8 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
 
     int depth() { return path.size(); }
 
+    boolean showing(String caption) { return !path.isEmpty() && path.peek().caption.equals(caption); }
+
     void returnTo(int depth) {
         while (path.size() > depth) path.pop();
         redraw();
@@ -206,14 +208,15 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         label(page, greeting, 78, WHITE, 89, 203, 770, 112, LEFT, true);
         label(page, "试试说「打开小白文件管理器」", 25, WHITE, 320, 336, 685, 74, LEFT, false);
         String[] notes = {Device.connection(this), Device.display(this) + "   ·   音量 " + Device.percent(this) + "%",
-                Device.apps(this).size() + " 个可打开的应用", (Device.bluetoothOn() ? "蓝牙已开启" : "蓝牙已关闭") + "   ·   按键绑定",
+                Device.apps(this).size() + " 个可打开的应用", radios.buttonSummary(),
                 AssistantPrefs.online(this) ? "本地识别   ·   联网问答" : "本地识别   ·   离线模式",
                 "Android " + Build.VERSION.RELEASE + "   ·   可用 " + Device.free(this)};
         for (int i = 0; i < TITLES.length; i++) {
             final int index = i;
             FrameLayout card = button(90 + 480 * (i % 3), 466 + 160 * (i / 3), 460, 140, 32,
                     TITLES[i] + "，" + notes[i], () -> menus.open(index));
-            badge(card, SYMBOLS[i], 27, 35, 70);
+            int symbol = i == 0 && Device.wifi(this) != null ? R.drawable.ic_network : SYMBOLS[i];
+            badge(card, symbol, 27, 35, 70);
             label(card, TITLES[i], 32, WHITE, 116, 24, 327, 49, LEFT, true).setTag(WHITE);
             label(card, notes[i], 22, MUTED, 116, 75, 330, 41, LEFT, false).setTag(MUTED);
             track(card, i);

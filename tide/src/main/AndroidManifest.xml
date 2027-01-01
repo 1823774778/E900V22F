@@ -36,6 +36,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <activity android:name=".VoiceGrantActivity" android:exported="false"
+            android:theme="@style/VoiceConsent" android:taskAffinity="" android:excludeFromRecents="true" />
         <activity android:name=".TalkActivity" android:exported="false" android:launchMode="singleTop"
             android:screenOrientation="landscape" android:windowSoftInputMode="adjustNothing" />
         <activity android:name=".UpdatesActivity" android:exported="false" android:launchMode="singleTop"

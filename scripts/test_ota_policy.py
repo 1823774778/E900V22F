@@ -106,6 +106,15 @@ class FirmwareTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             remote.layout('1d5a_c081', data + b'key 217 SEARCH\n')
 
+    def test_mic_is_available_to_the_tide_key_filter(self):
+        for pair, code, name in [('1d5a_c082', 217, 'ASSIST'), ('7545_0180', 217, 'ASSIST'),
+                                 ('7045_1820', 194, 'VOICE_ASSIST')]:
+            original = f'key {code} {name}\nkey 63 F5\nkey 500 MOBILE_M\n'.encode()
+            keys = remote.mappings(remote.layout(pair, original))
+            self.assertEqual(keys[code], 'SEARCH')
+            self.assertEqual(keys[63], 'F5')
+            self.assertEqual(keys[500], 'MOBILE_M')
+
     def test_home_and_settings_routes(self):
         entry = (b'<homeType><startType>startActivityForPackage</startType>'
                  b'<packageName>com.dangbei.tvlauncher</packageName></homeType>')
