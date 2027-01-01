@@ -16,63 +16,54 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main' && github.repository == '1823774778/E900V22F'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 35
     outputs:
       build: ${{ steps.version.outputs.build }}
       artifact: E900V22F-Suite-${{ steps.version.outputs.build }}-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - name: Assign one firmware and APK version
+      - name: Assign firmware build number
         id: version
         run: |
           set -euo pipefail
           # Versions 14 and 15 were used by local 8188 validation builds.
           build=$((GITHUB_RUN_NUMBER + 3))
-          test "$build" -ge 30
+          test "$build" -ge 33
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "SUITE_BUILD=$build" >> "$GITHUB_ENV"
           echo "TOOLS=$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_ENV"
           mkdir -p dist work/firmware
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Verify host tools and test dependencies
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: recovery/go.mod
+          cache: false
+
+      - name: Check firmware, Recovery and release rules
         run: |
           set -euo pipefail
-          if [[ ! -x "$TOOLS/apksigner" || ! -f "$ANDROID_HOME/platforms/android-34/android.jar" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-34' 'build-tools;34.0.0'
-          fi
+          python -m unittest discover -s scripts -p 'test_*.py' -v
+          (cd recovery && go test -count=1 ./...)
+          sh -n rootfs/e900-preinstall.sh
           command -v e2fsck debugfs openssl
 
-      - name: Run settings, voice, image and release regression tests
-        run: bash scripts/check_suite.sh
-
-      - name: Test and build the offline remote microphone decoder
-        run: bash scripts/build_remote_voice.sh arm
-      - name: Build and exercise Mandarin speech
-        run: bash scripts/build_mandarin.sh arm
-      - name: Build offline ARM question engine
-        run: bash scripts/build_brain.sh arm
-      - name: Verify HaloTV Standard and build Suite from source
+      - name: Fetch and check HaloTV Standard
         run: |
           set -euo pipefail
+          if [[ ! -x "$TOOLS/apksigner" || ! -x "$TOOLS/aapt" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;34.0.0'
+          fi
           bash scripts/fetch_halotv.sh
-          chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleRelease
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.19.6'
-      - name: Build HTV with the TV subscription
-        run: bash scripts/build_htv.sh
 
       - name: Fetch the pinned 8188 USB baseline
         run: |
@@ -81,70 +72,17 @@ jobs:
             https://github.com/1823774778/E900V22F/releases/download/base-fh8188/E900V22F-fh8188-base.img
           echo '83b5fbcb2cd1a3899912e0e8ee0f2f70bd4d7aed73bc36bdc1d235070008466d  work/base.img' | sha256sum -c -
 
-      - name: Sign Suite with its permanent project identity
-        env:
-          APK: ${{ secrets.E900_APK_PK8_B64 }}
+      - name: Assemble USB image and verify stock settings, HOME and preloads
         run: |
           set -euo pipefail
-          umask 077
-          keys=$(mktemp -d)
-          trap 'rm -f "$keys/suite.pk8"; rmdir "$keys"' EXIT
-          printf %s "$APK" | base64 -d > "$keys/suite.pk8"
-          unset APK
-          "$TOOLS/apksigner" sign --key "$keys/suite.pk8" --cert signing/suite.x509.pem --v4-signing-enabled false \
-            --out dist/E900V22FSuite.apk app/build/outputs/apk/release/app-release-unsigned.apk
-
-          "$TOOLS/apksigner" sign --key "$keys/suite.pk8" --cert signing/suite.x509.pem --v4-signing-enabled false \
-            --out work/HTV.apk work/HTV-unsigned.apk
-
-      - name: Assemble and read back 8188 USB firmware
-        run: |
-          python -u scripts/build_8188.py --base work/base.img --suite dist/E900V22FSuite.apk --halotv work/halotv/HaloTV.apk \
+          python -u scripts/build_8188.py --base work/base.img --halotv work/halotv/HaloTV.apk \
             --tools "$TOOLS" --work work/firmware --output dist --build "$SUITE_BUILD"
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: recovery/go.mod
-          cache: false
-      - name: Build static Android 9 Recovery updater
-        working-directory: recovery
-        run: |
-          GOOS=linux GOARCH=arm GOARM=7,softfloat CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -buildid=' -o ../work/update-binary .
-
-      - name: Check the source firmware against the last compatible USB release
-        run: python -u scripts/audit_recovery.py --source-27
-
-      - name: Sign and verify separate OTA preview from the checked USB filesystems
-        env:
-          OTA: ${{ secrets.E900_OTA_PK8_B64 }}
-          FEED: ${{ secrets.E900_FEED_PK8_B64 }}
-        run: |
-          set -euo pipefail
-          test -n "$OTA" && test -n "$FEED" || { echo "::error::Missing OTA or feed signing key"; exit 1; }
-          umask 077
-          keys=$(mktemp -d)
-          trap 'rm -f "$keys/ota.pk8" "$keys/feed.pk8"; rmdir "$keys"' EXIT
-          printf %s "$OTA" | base64 -d > "$keys/ota.pk8"
-          printf %s "$FEED" | base64 -d > "$keys/feed.pk8"
-          unset OTA FEED
-          python -u scripts/build_ota.py --work work/firmware --updater work/update-binary --build "$SUITE_BUILD" \
-            --key "$keys/ota.pk8" --output ota/E900V22F-Suite-OTA.zip
-          python scripts/release.py --build "$SUITE_BUILD" --commit "$GITHUB_SHA" --notes work/release-notes.md \
-            --key "$keys/feed.pk8" --ota ota
-
-      - name: Test signed client feed and fragmented userdata upgrade
-        run: |
-          set -euo pipefail
-          java -cp work/classes:work/json.jar com.e900v22f.suite.OtaPreflightTest ota "$SUITE_BUILD"
-          export E900_TEST_SOURCE_PROPS="$PWD/work/audit/build27.prop"
-          export E900_TEST_OTA="$PWD/ota/E900V22F-Suite-OTA.zip"
-          (cd recovery && go test -count=1 -v ./...)
-          (cd ota && sha256sum -c SHA256SUMS.txt)
+          python scripts/release.py --build "$SUITE_BUILD" --commit "$GITHUB_SHA" --notes work/release-notes.md
           (cd dist && sha256sum -c SHA256SUMS.txt)
 
       - name: Save filesystem check logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: e2fsck-${{ github.run_number }}-${{ github.run_attempt }}
           path: work/firmware/*.log
@@ -152,27 +90,19 @@ jobs:
           retention-days: 7
 
       - name: Stage checked firmware for publication
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: E900V22F-Suite-${{ steps.version.outputs.build }}-${{ github.run_attempt }}
           path: |
             dist/
-            ota/
-            scripts/fetch_brain.sh
-            work/classes/
-            work/json.jar
-            app/src/main/assets/ota/release-public.der
             work/release-notes.md
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
 
-  settings:
-    if: github.ref == 'refs/heads/main' && github.repository == '1823774778/E900V22F'
-    uses: ./.github/workflows/settings-preview.yml
-
   publish:
-    needs: [build, settings]
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.repository == '1823774778/E900V22F'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -181,7 +111,7 @@ jobs:
       SUITE_BUILD: ${{ needs.build.outputs.build }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: ${{ needs.build.outputs.artifact }}
       - name: Publish only complete, current builds as Latest
@@ -190,71 +120,37 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS.txt)
-          printf '%s\n' CHANGELOG.md E900V22F-Suite-USB.img E900V22FSuite.apk HaloTV-Licenses.zip HaloTV.apk SHA256SUMS.txt boot-contract.json | sort > allowed
+          printf '%s\n' CHANGELOG.md E900V22F-Suite-USB.img Xiaobai.apk HaloTV-Licenses.zip HaloTV.apk SHA256SUMS.txt boot-contract.json | sort > allowed
           find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff -u allowed -
-          (cd ota && sha256sum -c SHA256SUMS.txt)
-          printf '%s\n' E900V22F-Suite-OTA.zip latest.json latest.json.sig SHA256SUMS.txt | sort > ota-allowed
-          find ota -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff -u ota-allowed -
+          jq -e --argjson build "$SUITE_BUILD" '.build == $build and .online_ota == false' dist/boot-contract.json
           current() {
             test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
           }
-          stage() {
-            local tag=$1 dir=$2 title=$3
-            current
-            if gh release view "$tag" --json isDraft,targetCommitish > status.json 2>/dev/null; then
-              jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' status.json
-            else
-              gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes-file work/release-notes.md
-            fi
-            gh release upload "$tag" --clobber "$dir"/*
-            local endpoint
-            endpoint=$(gh release view "$tag" --json apiUrl --jq .apiUrl)
-            gh api "$endpoint/assets" --jq '.[] | [.name, .size, .state, .digest] | @tsv' | sort > uploaded
-            for f in "$dir"/*; do
-              printf '%s\t%s\tuploaded\tsha256:%s\n' "$(basename "$f")" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
-            done | sort > expected
-            diff -u expected uploaded
-          }
-          model=voice-qwen-v1
-          weights=qwen2.5-0.5b-instruct-q4_0.gguf
-          current
-          if ! gh release view "$model" --json isDraft --jq '.isDraft' | grep -qx false; then
-            bash scripts/fetch_brain.sh
-            if ! gh release view "$model" >/dev/null 2>&1; then
-              gh release create "$model" --draft --target "$GITHUB_SHA" --title "语音助手 · Qwen2.5 0.5B Q4_0" \
-                --notes "可选的本地问答模型。原文件来自 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/tree/9217f5db79a29953eb74d5343926648285ec7e67 ，未修改，Apache-2.0。"
-            fi
-            gh release view "$model" --json isDraft --jq '.isDraft' | grep -qx true
-            gh release upload "$model" --clobber work/brain/*
-            gh release view "$model" --json assets --jq '.assets[].digest' | grep -Fx 'sha256:7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed'
-            gh release edit "$model" --draft=false --prerelease --latest=false
-            java -cp work/classes:work/json.jar com.e900v22f.suite.VoiceWeightsTest "work/brain/$weights"
-          fi
           tag="suite-build-$SUITE_BUILD"
-          preview="ota-build-$SUITE_BUILD"
-          stage "$tag" dist "E900V22F 8188 · 构建 $SUITE_BUILD"
-          stage "$preview" ota "E900V22F 8188 · 实验性 OTA $SUITE_BUILD"
           current
-          gh release edit "$preview" --draft=false --prerelease --latest=false
-          for name in latest.json latest.json.sig SHA256SUMS.txt; do
-            curl -fsSL --retry 4 --retry-all-errors "https://github.com/$GH_REPO/releases/download/$preview/$name" -o "work/$name"
-            cmp "work/$name" "ota/$name"
+          if gh release view "$tag" --json isDraft,targetCommitish > status.json 2>/dev/null; then
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' status.json
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "E900V22F 8188 · 构建 $SUITE_BUILD" --notes-file work/release-notes.md
+          fi
+          for attempt in 1 2 3; do
+            if gh release upload "$tag" --clobber dist/*; then break; fi
+            sleep 10
           done
+          endpoint=$(gh release view "$tag" --json apiUrl --jq .apiUrl)
+          gh api "$endpoint/assets" --jq '.[] | [.name, .size, .state, .digest] | @tsv' | sort > uploaded
+          for f in dist/*; do
+            printf '%s\t%s\tuploaded\tsha256:%s\n' "$(basename "$f")" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
+          done | sort > expected
+          diff -u expected uploaded
           current
           gh release edit "$tag" --draft=false --latest
           gh release view "$tag" --json url,isDraft,assets --jq '{url,isDraft,assets: [.assets[].name]}'
 
-      - name: Verify public discovery and full download using the Android transfer code
+      - name: Verify public checksums and image report
         run: |
           set -euo pipefail
-          curl -fsSL --retry 4 --retry-all-errors "https://github.com/$GH_REPO/releases/download/suite-build-$SUITE_BUILD/boot-contract.json" -o public.json
-          cmp public.json dist/boot-contract.json
-          jq -e '.online_ota == true and .channel == "fh8188-v1"' public.json
-          for attempt in 1 2 3; do
-            if java -cp work/classes:work/json.jar com.e900v22f.suite.UpdateTransferTest --live "$SUITE_BUILD" work/public.zip; then
-              cmp work/public.zip ota/E900V22F-Suite-OTA.zip
-              exit 0
-            fi
-            sleep 20
+          for name in SHA256SUMS.txt boot-contract.json; do
+            curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/download/suite-build-$SUITE_BUILD/$name" -o "work/$name"
+            cmp "work/$name" "dist/$name"
           done
-          exit 1

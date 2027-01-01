@@ -2,7 +2,9 @@
 import re
 import xml.etree.ElementTree as ET
 
-SUITE = 'com.e900v22f.suite'
+SETTINGS = 'com.android.settings'
+SETTINGS_ACTIVITY = 'com.android.settings.fh.MainActivity'
+FH_SETTINGS = 'com.fiberhome.settings'
 HALOTV = 'app.halotv.launcher'
 HALO_ACTIVITY = 'app.orchard.tv.MainActivity'
 HALO_SHA256 = 'e1baa73fef30c70a7551a0313d7edc3a6d59dc36efb864e8bfeaeb544aa2c4a8'
@@ -10,23 +12,19 @@ HALO_CERT = 'ed28a19770dac5f926e7adf27224f05dd07d1a6dd54af89fc663bbcf102c41dd'
 HOME_PROPS = {
     'sys.deflauncher.pkg': HALOTV,
     'sys.deflauncher.cls': HALO_ACTIVITY,
-    'sys.deflaunchersetting.pkg': SUITE,
+    'sys.deflaunchersetting.pkg': SETTINGS,
     'sys.lunch.wait.enable': '1',
-    'sys.lunch.wait.pkg': HALOTV + ',' + SUITE,
+    'sys.lunch.wait.pkg': HALOTV + ',' + FH_SETTINGS,
 }
 STB_PROPS = ('default_stb.prop', 'default_stb_lc.prop', 'default_stb_lcs.prop')
-START = 'HomeDispatchActivity'
-VOICE = 'STEM_3'  # KEYCODE 267, supported by 8188 libinput and not reserved by Assistant policy.
-HBG = ('1d5a_c081', '1d5a_c082')
 # Android's device-name fallback applies only when a more specific IDC is absent.
 CMCC_IDC = '/usr/idc/CMCC_Voice_Remote.idc'
 CMCC_MIC = b'audio.mic = 1\n'
 # Do not change Generic.kl, MUTE, VOLUME_MUTE, the M key, or normal keyboard F5.
-VOICE_SCANS = {
-    '1d5a_c081': 217, '1d5a_c082': 217, '7045_1820': 194, '7545_0180': 217,
-    '005d_0001': 217, '005d_0002': 63, '000d_3838': 63, '006c_2710': 63,
-    '0504_6789': 63, '0508_0110': 63,
-}
+REMOTES = (
+    '1d5a_c081', '1d5a_c082', '7045_1820', '7545_0180', '005d_0001',
+    '005d_0002', '000d_3838', '006c_2710', '0504_6789', '0508_0110',
+)
 MISSING = {'1d5a_c081', '000d_3838', '006c_2710', '0504_6789'}
 DPAD = {1: 'BACK', 28: 'DPAD_CENTER', 102: 'HOME', 103: 'DPAD_UP', 105: 'DPAD_LEFT',
         106: 'DPAD_RIGHT', 108: 'DPAD_DOWN', 113: 'VOLUME_MUTE', 114: 'VOLUME_DOWN',
@@ -52,23 +50,17 @@ def mappings(data):
 
 
 def layout(pair, old):
-    scan = VOICE_SCANS[pair]
     before = mappings(old)
-    changes = {scan: VOICE}
-    if pair in HBG:
-        changes[('usage', 0x0c0221)] = VOICE  # Consumer page + AUDIOKEY_VALUE from remote.txt
-    if pair in MISSING:
-        changes.update(DPAD)
-    else:
-        changes.update({k: v for k, v in DPAD.items() if k not in before})
+    # For a missing layout the input is a copy of Generic.kl. Give the remote
+    # its navigation keys, preserving the original mic and keyboard bindings.
+    changes = {k: v for k, v in DPAD.items() if pair in MISSING or k not in before}
     # Linux KEY_TV / KEY_TV2 and their HID Consumer usages.
     for code, usage in ((377, 0x0c0089), (378, 0x0c0097)):
         if code not in before:
             changes[code] = 'TV'
         if before.get(code, 'TV') == 'TV' and ('usage', usage) not in before:
             changes[('usage', usage)] = 'TV'
-    if 582 in before and before[582] == 'VOICE_ASSIST':
-        changes[582] = VOICE
+
     def replace(match):
         tokens = match[1].decode().split()
         code = ('usage', int(tokens[-1], 0)) if len(tokens) == 2 else int(tokens[0], 0)
@@ -82,46 +74,20 @@ def layout(pair, old):
         key = 'usage 0x%06x' % code[1] if isinstance(code, tuple) else str(code)
         result += f'key {key}    {name}\n'.encode()
     after = mappings(result)
-    if after != {**before, **changes} or after[scan] != VOICE:
+    if after != {**before, **changes}:
         raise ValueError(f'incomplete layout for {pair}')
-    if pair not in MISSING:
-        for code, name in before.items():
-            if code not in (scan, 582, ('usage', 0x0c0221)) and after.get(code) != name:
-                raise ValueError(f'changed unrelated key {code}')
     return result
 
 
 def key_policy(data):
-    # Preserve the vendor's factory, IPTV and service-provider conditions verbatim.
-    updated = data
-    for old, new, count in [
-        (b'com.android.settings.fh.MainActivity', (SUITE + '.SettingsActivity').encode(), 1),
-        (b'<packageName>com.android.settings</packageName>', f'<packageName>{SUITE}</packageName>'.encode(), 1),
-        (b'com.dangbei.launcher.ui.main.MainActivity', (SUITE + '.' + START).encode(), 2),
-        (b'com.dangbei.tvlauncher', SUITE.encode(), 2),
-    ]:
-        if updated.count(old) != count:
+    # Both the OTT and IPTV HOME entries launch the same desktop. Keep the
+    # manufacturer's settings activity and the other key conditions intact.
+    for old, new in [(b'com.dangbei.launcher.ui.main.MainActivity', HALO_ACTIVITY),
+                     (b'com.dangbei.tvlauncher', HALOTV)]:
+        if data.count(old) != 2:
             raise ValueError(f'unexpected FH key routes for {old}')
-        updated = updated.replace(old, new)
-    # Key-up is a UI-only fallback when the accessibility filter did not consume the pair.
-    # An Android application calling this same exported activity cannot start recording.
-    marker = b'<keyType name="singlekey">'
-    if updated.count(marker) != 1:
-        raise ValueError('missing singlekey policy')
-    fallback = f'''
-        <keyFunction>
-            <keyName>E900Voice</keyName>
-            <keyValue>267</keyValue>
-            <keyDownUp>1</keyDownUp>
-            <dispatch>-1</dispatch>
-            <event>startActivity</event>
-            <packageName>{SUITE}</packageName>
-            <className>{SUITE}.VoiceEntryActivity</className>
-            <flag>Intent.FLAG_ACTIVITY_NEW_TASK</flag>
-        </keyFunction>'''.encode()
-    updated = updated.replace(marker, marker + fallback)
-    ET.fromstring(updated)
-    return updated
+        data = data.replace(old, new.encode())
+    return data
 
 
 def start_home(data):
@@ -129,10 +95,25 @@ def start_home(data):
     start = b'<startType>startActivityForPackage</startType>'
     if data.count(old) != 3 or data.count(start) != 3:
         raise ValueError('unexpected FH startup policy')
-    new = f'<packageName>{SUITE}</packageName>\n        <className>{SUITE}.{START}</className>'.encode()
-    result = data.replace(start, b'<startType>startActivity</startType>').replace(old, new)
-    ET.fromstring(result)
-    return result
+    new = f'<packageName>{HALOTV}</packageName>\n        <className>{HALO_ACTIVITY}</className>'.encode()
+    return data.replace(start, b'<startType>startActivity</startType>').replace(old, new)
+
+
+def verify_routes(start, keys):
+    homes = ET.fromstring(start).findall('homeType')
+    functions = ET.fromstring(keys).findall(".//keyType[@name='singlekey']/keyFunction")
+
+    def targets(entries, event):
+        return [(entry.findtext('packageName'), entry.findtext('className')) for entry in entries
+                if entry.findtext(event) == 'startActivity']
+
+    home = (HALOTV, HALO_ACTIVITY)
+    if len(homes) != 3 or targets(homes, 'startType') != [home] * 3:
+        raise ValueError('incorrect FH startup target')
+    for code, expected in [('3', [home, home]), ('176', [(SETTINGS, SETTINGS_ACTIVITY)])]:
+        matches = [item for item in functions if item.findtext('keyValue') == code]
+        if len(matches) != len(expected) or targets(matches, 'event') != expected:
+            raise ValueError('incorrect FH key target: ' + code)
 
 
 def vendor_init(data):

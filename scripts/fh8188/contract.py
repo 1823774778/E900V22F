@@ -1,4 +1,4 @@
-"""Offline checks for the exact 8188 board, stock Recovery environment and OTA handoff."""
+"""Offline checks for the exact 8188 board, stock settings, HOME routes and Recovery environment."""
 import gzip
 import re
 from pathlib import Path
@@ -10,13 +10,17 @@ from .filesystem import Reader
 from .panel import require
 
 SIZES = {'system': 768 << 20, 'vendor': 256 << 20, 'boot': 16 << 20, 'recovery': 24 << 20}
-HTV = 'com.htwmedia.htv'
 XIAOBAI = 'com.xiaobaifile.tv'
 XIAOBAI_APK = Path(__file__).resolve().parents[2] / 'prebuilt/Xiaobai.apk'
 XIAOBAI_SHA256 = '443e088719041cc8938d05338f9f96fc06740444499e3c5abe449981022edf37'
 INSTALLER = '/bin/opt/etc/preinstall.sh'
 PRELOAD = '/etc/e900-preload'
-OTA_GRANTS = {'android.permission.RECOVERY', 'android.permission.REBOOT', 'android.permission.ACCESS_CACHE_FILESYSTEM'}
+XIAOBAI_PAYLOAD = PRELOAD + '/Xiaobai.apk'
+# Stock bridge exports .fh.MainActivity. FHSettings implements android.settings.SETTINGS.
+STOCK_SETTINGS = {
+    '/app/SettingBridge/SettingBridge.apk': '00e3e9084513b33e28d1f7317e4d706a342769bf388336ac630092897a067bf9',
+    '/app/FHSettings/FHSettings.apk': '6e5990de34da384c68e657b5608c7e1e3b8b72d50e7905bb5b779ab1b814ca88',
+}
 MARKER = '/etc/e900v22f-ota.prop'
 
 
@@ -28,12 +32,12 @@ def ota_marker(build):
 
 
 def verify_identity(system, build):
-    # The 8188 build.prop is 0600. Verify the same public, minimal file the UI reads.
+    # The 8188 build.prop is 0600. Check the readable build identity independently.
     paths = {MARKER: ota_marker(build), '/etc/security/otacerts.zip': recovery.trust_store()}
     for path, expected in paths.items():
         node = system.find(path)
         require(node is not None and system.metadata(node) == (0o100644, 0, 0, b'u:object_r:system_file:s0\0'),
-                'OTA file is not readable by Suite: ' + path)
+                'OTA file is not readable: ' + path)
         require(system.file(path) == expected, 'OTA file mismatch: ' + path)
     props = system.file('/build.prop').splitlines()
     for expected in paths[MARKER].splitlines():
@@ -42,17 +46,22 @@ def verify_identity(system, build):
                 'OTA marker and Recovery source identity differ: ' + name.decode())
 
 
-def verify_voice(system, vendor):
-    require(vendor.file(remote.CMCC_IDC) == remote.CMCC_MIC, 'missing CMCC microphone capability')
-    root = ET.fromstring(system.file('/etc/permissions/privapp-permissions-e900-suite.xml'))
-    grant = root.find('privapp-permissions')
-    require(grant is not None and grant.get('package') == remote.SUITE, 'invalid microphone grant owner')
-    require(grant.find("permission[@name='android.permission.BLUETOOTH_PRIVILEGED']") is not None,
-            'missing Bluetooth HID grant')
-    decoder = system.file('/priv-app/E900V22FSuite/lib/arm/libe900voice.so')
-    require(decoder[:5] == b'\x7fELF\x01' and decoder[18:20] == b'(\0' and
-            b'Java_com_e900v22f_suite_RemoteDecoder_decode' in decoder, 'missing ARM remote receiver')
-    return {'mic_idc': remote.CMCC_IDC, 'bluetooth_privileged': remote.SUITE, 'arm_receiver': True}
+def verify_settings(system, vendor):
+    for path, digest in STOCK_SETTINGS.items():
+        require(recovery.sha(system.file(path)) == digest, 'wrong stock settings APK: ' + path)
+    require(system.find('/etc/permissions/privapp-permissions-e900-suite.xml') is None,
+            'retired settings grants found')
+    start = system.file('/opt/etc/starthome.xml')
+    keys = system.file('/opt/etc/fhkeyfunction.xml')
+    remote.verify_routes(start, keys)
+    configs = [start, keys, system.file('/opt/etc/delayWhiteApps.txt'), system.file('/build.prop')]
+    configs.extend(vendor.file('/' + name) for name in remote.STB_PROPS)
+    for config in configs:
+        require(b'com.e900v22f.suite' not in config and b'com.htwmedia.htv' not in config,
+                'retired package referenced in boot or key configuration')
+    require(b'ro.e900v22f.settings=' + remote.SETTINGS.encode() in system.file('/build.prop').splitlines(),
+            'incorrect stock settings property')
+    return remote.SETTINGS + '/' + remote.SETTINGS_ACTIVITY
 
 
 def verify_home(system, vendor):
@@ -66,8 +75,9 @@ def verify_home(system, vendor):
         for key, value in remote.HOME_PROPS.items():
             require([row for row in rows if row.partition(b'=')[0].strip() == key.encode()] ==
                     [f'{key}={value}'.encode()], 'wrong launcher property: ' + path + ' ' + key)
-    require((remote.HALOTV + ';').encode() in system.file('/opt/etc/delayWhiteApps.txt').splitlines(),
-            'missing startup allowlist entry')
+    allow = system.file('/opt/etc/delayWhiteApps.txt').splitlines()
+    for name in (remote.HALOTV, remote.SETTINGS, remote.FH_SETTINGS):
+        require((name + ';').encode() in allow, 'missing startup allowlist entry: ' + name)
     return remote.HALOTV + '/' + remote.HALO_ACTIVITY
 
 
@@ -91,11 +101,7 @@ def mount_table(raw):
     return {(fields[0], fields[1], fields[2]) for fields in rows if len(fields) >= 3}
 
 
-def preloads(htv):
-    return {'HTV': (HTV, htv), 'Xiaobai': (XIAOBAI, XIAOBAI_APK)}
-
-
-def verify_preloads(system, vendor, htv, boot_files):
+def verify_preloads(system, vendor, boot_files):
     rules = b'\n'.join(data for name, (_, data) in boot_files.items() if name.endswith('.rc'))
     require(b'service preinstall /system' + INSTALLER.encode() in rules and
             re.search(rb'on property:init\.svc\.bootanim=stopped\s+(?:[ \t]*[^\n]+\n[ \t]+)*?start preinstall\b', rules),
@@ -108,19 +114,19 @@ def verify_preloads(system, vendor, htv, boot_files):
             'wrong preinstall script')
     for image in (system, vendor):
         for prefix in ('/app/', '/priv-app/'):
-            for name in ('SkyLive', 'WhiteFiles', 'HTV', 'Xiaobai'):
+            for name in ('E900V22FSuite', 'HTV', 'Xiaobai', 'SkyLive', 'WhiteFiles'):
                 require(image.find(prefix + name) is None and image.find(prefix + name + '.apk') is None,
                         'unexpected system app: ' + name)
-    apps = preloads(htv)
-    for name, (package, apk) in apps.items():
-        path = f'{PRELOAD}/{name}.apk'
-        require(vendor.metadata(vendor.find(path)) == (0o100644, 0, 0, b'u:object_r:vendor_configs_file:s0\0')
-                and vendor.file(path) == apk.read_bytes(), 'invalid preloaded APK: ' + name)
-        require(f'preload {name} {package}'.encode() in script.splitlines(), 'missing installer entry: ' + name)
-    return [package for package, _ in apps.values()]
+    require([name for name, _ in vendor.entries(vendor.find(PRELOAD))] == ['Xiaobai.apk'],
+            'unexpected preloaded app inventory')
+    require(vendor.metadata(vendor.find(XIAOBAI_PAYLOAD)) == (0o100644, 0, 0, b'u:object_r:vendor_configs_file:s0\0')
+            and recovery.sha(vendor.file(XIAOBAI_PAYLOAD)) == XIAOBAI_SHA256, 'invalid Xiaobai installer')
+    commands = [line.strip() for line in script.splitlines() if line.strip().startswith(b'preload ')]
+    require(commands == [f'preload Xiaobai {XIAOBAI}'.encode()], 'unexpected first-boot installer entry')
+    return [XIAOBAI]
 
 
-def verify(base, items, work, build, htv):
+def verify(base, items, work, build):
     tree = panel.target(gzip.decompress((work / 'dt.img').read_bytes()))[2]
     for name, size in SIZES.items():
         actual = int.from_bytes(tree.props['/partitions/' + name]['size'], 'big')
@@ -155,15 +161,9 @@ def verify(base, items, work, build, htv):
         require(('/dev/block/misc', '/misc', 'emmc') in table and
                 ('/dev/block/cache', '/cache', 'ext4') in table, 'wrong Android misc/cache mapping')
         require(('/dev/block/data', '/data', 'ext4') in table, 'unexpected uncrypt data mapping')
-        policy = ET.fromstring(system.file('/etc/permissions/privapp-permissions-e900-suite.xml'))
-        require(OTA_GRANTS <= {p.get('name') for p in policy.findall('privapp-permissions/permission')},
-                'missing OTA grant in finished image')
-        engine = '/priv-app/E900V22FSuite/lib/arm/libe900brain.so'
-        require(system.metadata(system.find(engine))[0] == 0o100755, 'question engine cannot execute')
-        speaker = system.file('/priv-app/E900V22FSuite/lib/arm/libe900speech.so')
-        require(b'Java_com_e900v22f_suite_Mandarin_render' in speaker, 'missing ARM speech renderer')
-        apps = verify_preloads(system, vendor, htv, boot_files)
-        voice = verify_voice(system, vendor)
+        apps = verify_preloads(system, vendor, boot_files)
+        settings = verify_settings(system, vendor)
+        require(vendor.file(remote.CMCC_IDC) == remote.CMCC_MIC, 'missing CMCC microphone capability')
         home = verify_home(system, vendor)
         verify_identity(system, build)
         checks = kernel_requirements(config, system.file('/compatibility_matrix.xml'))
@@ -179,7 +179,7 @@ def verify(base, items, work, build, htv):
                      b'(allow priv_app cache_recovery_file (file (ioctl read write create',
                      b'(allow uncrypt app_data_file (file (ioctl read getattr lock map open)))'):
             require(rule in policy, 'missing OTA policy rule: ' + rule.decode())
-    return {'default_home': home, 'remote_voice': voice, 'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
+    return {'default_home': home, 'settings': settings, 'partition_bytes': SIZES, 'kernel': '4.9.113', 'kernel_matrix_checks': checks,
             'user_apps': apps, 'recovery_paths_checked': True, 'cache_and_uncrypt_rules_checked': True,
             'misc_mapping_checked': True, 'cache_bytes': 64 << 20, 'recovery_boot_tested': False,
             'readable_ota_identity': MARKER, 'identity_matches_build_prop': True}

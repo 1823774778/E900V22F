@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 import zipfile
 
-from build_8188 import SUITE_VERSION, properties
+from build_8188 import VERSION, properties
 from fh8188 import contract, media, panel, recovery, remote
 import ota_policy as policy
 from release import changelog
@@ -92,20 +92,39 @@ class FirmwareTest(unittest.TestCase):
 
     def test_remote_specific_keys(self):
         data = b'key 113 VOLUME_MUTE\nkey 115 VOLUME_UP\nkey 139 MENU\nkey 116 POWER\nkey 217 SEARCH\nkey 63 F5\n'
-        for pair, scan in remote.VOICE_SCANS.items():
+        for pair in remote.REMOTES:
             keys = remote.mappings(remote.layout(pair, data))
-            self.assertEqual(keys[scan], 'STEM_3')
+            self.assertEqual(keys[217], 'SEARCH')
+            self.assertEqual(keys[63], 'F5')
+            self.assertEqual(keys[176], 'SETTINGS')
             for code in (377, 378, ('usage', 0x0c0089), ('usage', 0x0c0097)):
                 self.assertEqual(keys[code], 'TV')
             existing = remote.layout(pair, data + b'key 377 TV_INPUT\n')
             self.assertEqual(remote.mappings(existing)[377], 'TV_INPUT')
             for k in [113, 115, 116, 139]:
                 self.assertEqual(keys[k], remote.mappings(data)[k])
-            if pair in remote.HBG:
-                self.assertEqual(keys[('usage', 0x0c0221)], 'STEM_3')
-                self.assertEqual(keys[63], 'F5')
         with self.assertRaises(ValueError):
             remote.layout('1d5a_c081', data + b'key 217 SEARCH\n')
+
+    def test_home_and_settings_routes(self):
+        entry = (b'<homeType><startType>startActivityForPackage</startType>'
+                 b'<packageName>com.dangbei.tvlauncher</packageName></homeType>')
+        home = remote.start_home(b'<homeTypes>' + entry * 3 + b'</homeTypes>')
+        settings = (b'<keyFunction><keyValue>176</keyValue><event>startActivity</event>'
+                    b'<packageName>com.android.settings</packageName>'
+                    b'<className>com.android.settings.fh.MainActivity</className></keyFunction>')
+        launcher = (b'<keyFunction><keyValue>3</keyValue><event>startActivity</event>'
+                    b'<packageName>com.dangbei.tvlauncher</packageName>'
+                    b'<className>com.dangbei.launcher.ui.main.MainActivity</className></keyFunction>')
+        keys = remote.key_policy(b'<keyFunctions><keyType name="singlekey">' + settings + launcher * 2
+                                 + b'</keyType></keyFunctions>')
+        remote.verify_routes(home, keys)
+        self.assertIn(settings, keys)
+        self.assertNotIn(b'com.e900v22f.suite', home + keys)
+        with self.assertRaises(ValueError):
+            remote.verify_routes(home, keys.replace(settings, b''))
+        with self.assertRaises(ValueError):
+            remote.verify_routes(home.replace(remote.HALOTV.encode(), b'other'), keys)
 
     def test_ota_header_and_limits(self):
         hashes = {name: 'a'*64 for name in ('system', 'vendor', 'updater', 'vintf')}
@@ -118,7 +137,7 @@ class FirmwareTest(unittest.TestCase):
                 policy.metadata(invalid, hashes)
         self.assertEqual(set(policy.SIZES), {'system', 'vendor'})
         self.assertLessEqual(sum(policy.SIZES.values()), policy.LIMIT)
-        self.assertEqual(changelog()[0], SUITE_VERSION)
+        self.assertEqual(changelog()[0], VERSION)
 
     def test_reject_incorrect_archive(self):
         def validate(extra=None, stored=False, missing=None, short=False):

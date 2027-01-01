@@ -1,7 +1,5 @@
 name: Check 8188 Recovery and published OTA
 on:
-  push:
-    branches: [codex/ota-audit, codex/settings-ota23]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,17 +8,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: recovery/go.mod
           cache: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
       - name: Compare signed ZIP, recovery interfaces and released USB filesystems
         run: python3 -u scripts/audit_recovery.py
       - name: Simulate the 16 to 19 upgrade on temporary files with fragmented userdata
@@ -29,17 +23,3 @@ jobs:
           E900_TEST_SOURCE_PROPS: ${{ github.workspace }}/work/audit/build16.prop
           E900_TEST_OTA: ${{ github.workspace }}/work/audit/19.zip
         run: go test -count=1 -v ./...
-      - name: Check the shipped feed, transfer digest, signatures and negative cases with Suite code
-        run: |
-          set -euo pipefail
-          bash scripts/check_suite.sh
-          cd work/audit
-          url=https://github.com/1823774778/E900V22F/releases/download/suite-build-19
-          for file in latest.json latest.json.sig; do
-            curl -fsSL --retry 4 --proto '=https' --proto-redir '=https' "$url/$file" -o "$file"
-          done
-          echo '3bbfd246d23ff4b8f92ba9e0fe640934f7e6cd4d16311da62c317602dec53efa  latest.json' | sha256sum -c -
-          echo '4895f1ef55210c43472ef705b830f294d9dd3f37a8564afbe95eb9785a513065  latest.json.sig' | sha256sum -c -
-          ln 19.zip E900V22F-Suite-OTA.zip
-          cd ../..
-          java -cp work/classes:work/json.jar com.e900v22f.suite.OtaPreflightTest work/audit 19
