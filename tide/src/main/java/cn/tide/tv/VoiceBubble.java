@@ -158,13 +158,18 @@ final class VoiceBubble implements AssistantSession.Surface {
     }
 
     @Override public void listening(String device) {
-        orb.present("小潮   ·   正在聆听", "请说话…", "确定结束收音     返回关闭");
+        orb.present("正在聆听   ·   " + device, "···", "确定结束收音     返回关闭");
         orb.sound("", .1f);
-        expire(16000);
+        expire(25000);
     }
 
     @Override public void partial(String text, float intensity) {
-        orb.sound(text.replace(" ", ""), intensity);
+        orb.sound(text, intensity);
+    }
+
+    @Override public void answerText(String text) {
+        orb.content(text);
+        expire(45000);
     }
 
     @Override public void confirmAction(String title, String message, String action, Runnable accepted) {

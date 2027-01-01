@@ -56,14 +56,20 @@ final class GlassOrb extends View {
 
     void present(String prompt, String text, String clue) {
         title = TextUtils.ellipsize(prompt, heading, TEXT_WIDTH, TextUtils.TruncateAt.END).toString();
-        body = text;
         recording = false;
         target = 0;
+        content(text);
+        footer(clue);
+    }
+
+    void content(String text) {
+        if (body.equals(text)) return;
+        body = text;
         content.setTextSize(text.length() <= 21 ? 34 : text.length() <= 48 ? 28 : 23);
         lines = StaticLayout.Builder.obtain(text, 0, text.length(), content, TEXT_WIDTH)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).setIncludePad(false)
                 .setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).build();
-        footer(clue);
+        invalidate();
     }
 
     void footer(String clue) {
@@ -72,7 +78,7 @@ final class GlassOrb extends View {
     }
 
     void sound(String text, float peak) {
-        if (!text.isEmpty() && !body.equals(text)) present("小潮   ·   正在聆听", text, footer);
+        if (!text.isEmpty()) content(text);
         recording = true;
         target = peak;
         invalidate();
@@ -93,8 +99,8 @@ final class GlassOrb extends View {
         canvas.scale(getWidth() / (float) WIDTH, getHeight() / (float) HEIGHT);
         long elapsed = SystemClock.uptimeMillis() - birth;
         float phase = elapsed / 460f;
-        float appear = ease(elapsed / 235f);
-        float open = ease((elapsed - 230) / 480f);
+        float appear = ease(elapsed / 160f);
+        float open = ease((elapsed - 70) / 240f);
         level += (target - level) * .21f;
         if (open > 0) {
             panel.set(19, 15, 197 + 766 * open, 193);

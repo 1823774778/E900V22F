@@ -7,6 +7,7 @@ import android.speech.tts.TextToSpeech;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -17,6 +18,7 @@ final class AssistantSession implements Microphone.Listener {
         void display(String prompt, String text, String credit, String action);
         void listening(String device);
         void partial(String text, float intensity);
+        void answerText(String text);
         void confirmAction(String title, String message, String action, Runnable accepted);
         void missingVoice();
         void depart();
@@ -29,11 +31,14 @@ final class AssistantSession implements Microphone.Listener {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final TideLanguage model = new TideLanguage();
     private final ExecutorService requests = Executors.newSingleThreadExecutor();
+    private final ExecutorService applications = Executors.newSingleThreadExecutor();
     private Microphone mic;
     private Forecast task;
     private LocalAnswer answer;
     private TextToSpeech speaker;
-    private boolean voiceReady, speechChecked, preparing, closed;
+    private boolean voiceReady, speechChecked, preparing, closed, resolving;
+    private int turn;
+    private String transcript = "";
     private String previousCity = "";
     private String pendingSpeech;
 
@@ -43,10 +48,13 @@ final class AssistantSession implements Microphone.Listener {
         this.buttons = buttons;
     }
 
-    boolean busy() { return preparing || mic != null || task != null || answer != null; }
+    boolean busy() { return mic != null || task != null || answer != null || resolving; }
 
     void stopWork() {
+        turn++;
+        resolving = false;
         preparing = false;
+        transcript = "";
         pendingSpeech = null;
         if (speaker != null) speaker.stop();
         if (mic != null) mic.cancel();
@@ -63,6 +71,7 @@ final class AssistantSession implements Microphone.Listener {
         stopWork();
         main.removeCallbacksAndMessages(null);
         requests.shutdownNow();
+        applications.shutdownNow();
         if (speaker != null) speaker.shutdown();
         speaker = null;
     }
@@ -87,9 +96,9 @@ final class AssistantSession implements Microphone.Listener {
         }
         stopWork();
         preparing = true;
-        view.display("正在准备", "加载本地中文识别模型…", "语音在本机处理", "结束收音");
         mic = new Microphone(context, this);
         mic.begin();
+        view.display("连接麦克风", "···", "语音在本机识别", "结束收音");
     }
 
     @Override public void listening(String device) {
@@ -98,14 +107,22 @@ final class AssistantSession implements Microphone.Listener {
     }
 
     @Override public void partial(String text, float intensity) {
+        if (!text.isEmpty()) transcript = text;
         view.partial(text, intensity);
     }
 
-    @Override public void finished(String words, String error) {
+    @Override public void finished(String words, String error, boolean interrupted) {
         mic = null;
         preparing = false;
-        if (error.isEmpty()) respond(words.replace(" ", ""));
-        else view.display("收音提示", error, "可在「语音与模型」切换输入设备", "再试一次");
+        if (closed || !Device.unlocked(context)) return;
+        if (!error.isEmpty() || TideLanguage.fragment(TideLanguage.clean(words))) {
+            String heard = words.isEmpty() ? transcript : words;
+            view.display(heard.isEmpty() ? "收音提示" : "听到「" + heard + "」",
+                    error.isEmpty() ? "没有听完整，请再说一遍" : error,
+                    "可在「语音与模型」切换输入设备", "再试一次");
+            return;
+        }
+        respond(words, interrupted);
     }
 
     private void speak(String text) {
@@ -135,12 +152,24 @@ final class AssistantSession implements Microphone.Listener {
     }
 
     void respond(String prompt) {
+        respond(prompt, false);
+    }
+
+    private void respond(String prompt, boolean interrupted) {
+        if (closed || !Device.unlocked(context)) return;
         stopWork();
         String query = TideLanguage.clean(prompt);
-        if (query.isEmpty()) { view.display("小潮助手", "请说话或输入问题", LOCAL, "开始说话"); return; }
-        if (query.startsWith("打开") || query.startsWith("启动")) {
+        if (query.isEmpty()) { view.display("小潮助手", "试试「打开设置」", LOCAL, "开始说话"); return; }
+        String destination = TideLanguage.destination(query);
+        TideLanguage.Topic topic = model.infer(query);
+        if (interrupted && (destination != null || topic == TideLanguage.Topic.LOUDER || topic == TideLanguage.Topic.SOFTER)) {
+            view.display(prompt, "收音有中断", LOCAL, "再试一次");
+            view.confirmAction("收音有中断", "执行「" + prompt + "」吗？", "执行", () -> respond(prompt));
+            return;
+        }
+        if (destination != null) {
             previousCity = "";
-            openNamed(prompt, query.substring(2));
+            openNamed(prompt, destination);
             return;
         }
         if (!previousCity.isEmpty() && query.matches("(那)?(今天|明天|后天)(呢|怎么样)?")) {
@@ -148,7 +177,6 @@ final class AssistantSession implements Microphone.Listener {
             return;
         }
         previousCity = "";
-        TideLanguage.Topic topic = model.infer(query);
         switch (topic) {
             case TIME:
                 reply(prompt, new SimpleDateFormat("M月d日 EEEE，HH:mm", Locale.CHINA).format(new Date()), LOCAL);
@@ -163,13 +191,11 @@ final class AssistantSession implements Microphone.Listener {
             case LOUDER:
                 int change = topic == TideLanguage.Topic.LOUDER ? 10 : -10;
                 int level = Math.max(0, Math.min(100, Device.percent(context) + change));
-                view.display(prompt, "调整媒体音量", LOCAL, "继续提问");
-                view.confirmAction("调整媒体音量", "将音量调整到约 " + level + "%？", "调整", () ->
-                        reply(prompt, "当前媒体音量 " + Device.volume(context, level) + "%。", LOCAL));
+                reply(prompt, "当前媒体音量 " + Device.volume(context, level) + "%。", LOCAL);
                 break;
             case WEATHER:
                 String city = Forecast.place(query, AssistantPrefs.city(context));
-                if (city.isEmpty()) reply(prompt, "请带上城市名，例如「杭州明天天气怎么样」", LOCAL);
+                if (city.isEmpty()) reply(prompt, "试试「杭州今天天气怎么样」，或在「语音与模型」设置天气城市。", LOCAL);
                 else lookup(prompt, query, city);
                 break;
             case KNOWLEDGE:
@@ -184,10 +210,12 @@ final class AssistantSession implements Microphone.Listener {
     private void localAnswer(String prompt, String query) {
         LocalAnswer request = new LocalAnswer();
         answer = request;
-        view.display(prompt, "正在本机思考…", "Qwen2.5 0.5B", "重新提问");
+        view.display(prompt, "···", "Qwen2.5 0.5B · 本机回答", "重新提问");
         requests.execute(() -> {
             try {
-                String text = request.run(context, query);
+                String text = request.run(context, query, part -> main.post(() -> {
+                    if (answer == request && !closed) view.answerText(part);
+                }));
                 main.post(() -> {
                     if (answer != request || closed) return;
                     answer = null;
@@ -205,48 +233,57 @@ final class AssistantSession implements Microphone.Listener {
     }
 
     private void openNamed(String prompt, String name) {
-        if (name.equals("桌面") || name.equals("主页") || name.equals("halotv")) {
-            buttons.perform(Shortcuts.HOME);
-            view.depart();
-            return;
-        }
-        if (name.equals("潮汐设置")) name = "设置";
-        if (name.equals("系统设置") || name.equals("原厂设置")) name = "设置";
-        if ("设置".equals(name) || "网络设置".equals(name) || "声音设置".equals(name)) {
-            String route = "设置".equals(name) ? Shortcuts.PANEL
-                    : "网络设置".equals(name) ? Shortcuts.NETWORK : Shortcuts.AUDIO;
-            buttons.perform(route);
-            view.depart();
-            return;
-        }
-        java.util.List<Device.App> installed = Device.apps(context);
-        if (name.length() >= 2) {
-            String found = null;
-            for (Device.App item : installed) {
-                String label = TideLanguage.clean(item.name);
-                if (label.equals(name)) { found = name; break; }
-                if (!label.contains(name)) continue;
-                if (found != null) found = "";
-                else found = label;
-            }
-            if ("".equals(found)) {
-                reply(prompt, "找到多个应用，请说完整名称。", LOCAL);
+        switch (name) {
+            case "桌面": case "主页": case "首页": case "主界面": case "halotv":
+                buttons.perform(Shortcuts.HOME);
+                break;
+            case "潮汐设置": case "系统设置": case "原厂设置": case "设置":
+                buttons.perform(Shortcuts.PANEL);
+                break;
+            case "网络设置": case "无线网络设置": case "网络连接":
+                buttons.perform(Shortcuts.NETWORK);
+                break;
+            case "声音设置": case "音量设置": case "画面与声音":
+                buttons.perform(Shortcuts.AUDIO);
+                break;
+            case "小白": case "小白文件管理器": case "小白文件夹管理器": case "文件管理器":
+                if (Device.open(context, Device.FILES)) break;
+                // A different file manager may be the only one installed.
+                findApp(prompt, name);
                 return;
-            }
-            if (found != null) name = found;
+            default:
+                findApp(prompt, name);
+                return;
         }
-        for (Device.App app : installed) {
-            if (TideLanguage.clean(app.name).equals(name) || (app.packageName.equals(Device.FILES)
-                    && ("小白".equals(name) || "文件管理器".equals(name)))) {
-                view.display(prompt, app.name, "等待确认", "继续提问");
-                view.confirmAction("打开应用", app.name, "打开", () -> {
-                    if (Device.open(context, app.packageName)) view.depart();
-                    else view.display(prompt, "应用暂时无法打开", LOCAL, "重试");
+        view.depart();
+    }
+
+    private void findApp(String prompt, String name) {
+        resolving = true;
+        int request = turn;
+        view.display(prompt, "查找应用", LOCAL, "重新提问");
+        applications.execute(() -> {
+            List<Device.App> matches;
+            try {
+                matches = TideLanguage.matchingApps(name, Device.apps(context));
+            } catch (RuntimeException unavailable) {
+                main.post(() -> {
+                    if (closed || request != turn) return;
+                    resolving = false;
+                    view.display(prompt, "暂时无法读取应用列表", LOCAL, "重试");
                 });
                 return;
             }
-        }
-        reply(prompt, "没有匹配到应用，请说出应用的完整名称。", LOCAL);
+            main.post(() -> {
+                if (closed || request != turn) return;
+                resolving = false;
+                if (!Device.unlocked(context)) return;
+                if (matches.size() > 1) reply(prompt, "找到多个应用，请说完整名称。", LOCAL);
+                else if (matches.isEmpty()) reply(prompt, "没有匹配到应用，请说出应用的完整名称。", LOCAL);
+                else if (Device.open(context, matches.get(0).packageName)) view.depart();
+                else view.display(prompt, "应用暂时无法打开", LOCAL, "重试");
+            });
+        });
     }
 
     private void lookup(String prompt, String query, String city) {

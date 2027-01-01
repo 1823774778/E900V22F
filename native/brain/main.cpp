@@ -11,7 +11,7 @@ int main(int argc, char **argv) {
     std::string question;
     if (argc != 2 || !std::getline(std::cin, question) || question.empty() ||
         question.size() > 384 || question.find('<') != std::string::npos) return 1;
-    const std::string prompt = "<|im_start|>system\n用中文简短回答，限一句话，不知道就说不知道。<|im_end|>\n"
+    const std::string prompt = "<|im_start|>system\n用一句中文回答，不确定就说不知道。<|im_end|>\n"
         "<|im_start|>user\n" + question + "<|im_end|>\n<|im_start|>assistant\n";
     llama_backend_init();
     auto mp = llama_model_default_params();

@@ -10,8 +10,8 @@ android {
         applicationId 'cn.tide.tv'
         minSdk 28
         targetSdk 33
-        versionCode providers.environmentVariable('SUITE_BUILD').orElse('36').get().toInteger()
-        versionName '1.18.1'
+        versionCode providers.environmentVariable('SUITE_BUILD').orElse('38').get().toInteger()
+        versionName '1.18.2'
     }
 
     buildTypes {

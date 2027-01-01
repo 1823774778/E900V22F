@@ -113,14 +113,18 @@ public final class TalkActivity extends SeaActivity implements KeyRelay.Window, 
 
     @Override public void listening(String device) {
         question.setText("正在聆听");
-        answer.setText("请说话…");
         source.setText(device + "   ·   最长 12 秒");
     }
 
     @Override public void partial(String text, float intensity) {
         ripple.height = intensity;
         ripple.invalidate();
-        if (!text.isEmpty()) answer.setText(text.replace(" ", ""));
+        if (!text.isEmpty()) answerText(text);
+    }
+
+    @Override public void answerText(String text) {
+        answer.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, text.length() > 35 ? 33 : 44);
+        answer.setText(text);
     }
 
     @Override public void confirmAction(String title, String message, String action, Runnable accepted) {
@@ -128,7 +132,7 @@ public final class TalkActivity extends SeaActivity implements KeyRelay.Window, 
     }
 
     @Override public void missingVoice() { source.append("   ·   本机暂无中文朗读引擎"); }
-    @Override public void depart() {}
+    @Override public void depart() { finish(); }
 
     private void type() {
         session.stopWork();

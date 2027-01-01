@@ -39,7 +39,7 @@
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
         </intent>
     </queries>
-    <application android:label="@string/app_name" android:theme="@style/TideTheme"
+    <application android:name=".TideApplication" android:label="@string/app_name" android:theme="@style/TideTheme"
         android:icon="@drawable/tide_mark" android:banner="@drawable/tv_banner"
         android:allowBackup="false" android:usesCleartextTraffic="false"
         android:hardwareAccelerated="true" android:supportsRtl="false">

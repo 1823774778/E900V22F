@@ -34,12 +34,17 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
     private static final int NOTIFY = BluetoothGattCharacteristic.PROPERTY_NOTIFY;
     private static final int CONNECT = 1, DISCOVER = 2, READ = 3, SUBSCRIBE = 4, COMMAND = 5;
     private static final int OK = BluetoothGatt.GATT_SUCCESS;
+    // Capture is serialized. Keep only metadata from a fully checked profile, never a live GATT client.
+    private static BluetoothDevice lastPeer;
+    private static RemoteProfile lastProfile;
+    private static String lastLayout;
     private final ArrayBlockingQueue<Reply> responses = new ArrayBlockingQueue<>(8);
     private final RemoteAudio receiver = new RemoteAudio();
     private final Context context;
     private final BooleanSupplier cancelled;
     private final AppOpsManager ops;
     private final AudioManager audio;
+    private BluetoothDevice device;
     private HidLink connection;
     private BluetoothGattCharacteristic command;
     private volatile BluetoothGattCharacteristic stream;
@@ -104,10 +109,10 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
 
     public boolean open() {
         if (!supported(context)) { problem = "当前系统未授权蓝牙语音直连"; return false; }
-        BluetoothDevice peer = peer();
-        if (peer == null) { problem = "没有唯一匹配的已配对语音遥控器"; return false; }
+        device = peer();
+        if (device == null) { problem = "没有唯一匹配的已配对语音遥控器"; return false; }
         if (cancelled.getAsBoolean() || !allowed()) return false;
-        BluetoothGatt gatt = peer.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE);
+        BluetoothGatt gatt = device.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE);
         return gatt != null && startProtocol(HidLink.of(gatt));
     }
 
@@ -156,10 +161,39 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
     }
 
     private boolean selectReports(BluetoothGattService hid) {
-        RemoteProfile profile = new RemoteProfile();
         List<BluetoothGattCharacteristic> all = hid.getCharacteristics();
+        StringBuilder signature = new StringBuilder();
+        for (BluetoothGattCharacteristic c : all) {
+            signature.append(c.getUuid()).append('/').append(c.getInstanceId()).append('/')
+                    .append(c.getProperties()).append('/').append(c.getDescriptor(REFERENCE) != null)
+                    .append('/').append(c.getDescriptor(CCC) != null).append(';');
+        }
+        String layout = signature.toString();
+        RemoteProfile hint = device != null && device.equals(lastPeer) && layout.equals(lastLayout)
+                ? lastProfile : null;
+        lastProfile = null;
+        RemoteProfile profile = new RemoteProfile();
+        if (!readReports(all, profile, hint)) return false;
+        if (hint != null && !profile.matches()) {
+            profile = new RemoteProfile();
+            if (!readReports(all, profile, null)) return false;
+        }
+        if (!profile.matches()) {
+            problem = "语音协议不匹配  ·  " + profile.summary();
+            return false;
+        }
+        command = all.get(profile.command);
+        stream = all.get(profile.audio);
+        lastPeer = device;
+        lastLayout = layout;
+        lastProfile = profile;
+        return true;
+    }
+
+    private boolean readReports(List<BluetoothGattCharacteristic> all, RemoteProfile profile, RemoteProfile hint) {
         // Never subscribe to keys. Use only the HID report metadata to find this audio profile.
         for (int i = 0; i < all.size(); i++) {
+            if (hint != null && !hint.includes(i)) continue;
             BluetoothGattCharacteristic c = all.get(i);
             if (!REPORT.equals(c.getUuid())) continue;
             BluetoothGattDescriptor ref = c.getDescriptor(REFERENCE);
@@ -173,13 +207,7 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
             profile.add(i, ref.getValue(), (flags & NOTIFY) != 0 && c.getDescriptor(CCC) != null,
                     (flags & (WRITE | WRITE_FAST)) != 0);
         }
-        if (!profile.matches()) {
-            problem = "语音协议不匹配  ·  " + profile.summary();
-            return false;
-        }
-        command = all.get(profile.command);
-        stream = all.get(profile.audio);
-        return command != stream;
+        return true;
     }
 
     private boolean writeCommand(boolean on) {
