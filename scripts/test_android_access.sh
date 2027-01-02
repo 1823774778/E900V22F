@@ -108,6 +108,8 @@ check_screen() {
         sleep 1
     done
     echo "Missing settings screen: $expect" >&2
+    # Log only known screen labels, never device addresses or installed applications.
+    grep -oE '网络连接|有线网络|网络接口|未连接网线|媒体音量|全部应用|自定义按键|按键绑定应用|校准 TV 键|检测实体 TV 键|第一步|第二步|方向键已收到|双击语音键代替 TV|系统设置权限|当前页面|重新检查' work/network.xml | sort -u || true
     return 1
 }
 adb shell am start -W -a android.settings.WIFI_SETTINGS -n cn.tide.tv/.HarborActivity
@@ -134,7 +136,9 @@ check_screen 'TV 键与遥控器检测'
 for i in {1..7}; do adb shell input keyevent KEYCODE_DPAD_DOWN; done
 adb shell input keyevent KEYCODE_DPAD_CENTER
 check_screen '检测实体 TV 键'
-adb shell input keyevent KEYCODE_DPAD_CENTER KEYCODE_DPAD_UP
+adb shell input keyevent KEYCODE_DPAD_CENTER
+check_screen '按一次方向键'
+adb shell input keyevent KEYCODE_DPAD_UP
 check_screen '对准盒子短按 TV 键'
 sleep 7
 check_screen '方向键已收到，未收到新按键'

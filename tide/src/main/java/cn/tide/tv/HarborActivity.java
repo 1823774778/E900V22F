@@ -58,6 +58,9 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     private final Runnable update = this::redraw;
     private int tile, itemCount;
     private boolean rail, changing;
+    private Sheet confirmSheet;
+    private int confirmKey, confirmRow;
+    private String confirmTitle;
     private final List<Integer> categories = new ArrayList<>();
     private final List<View> tabs = new ArrayList<>();
     private final List<View> navigation = new ArrayList<>();
@@ -148,6 +151,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
 
     @Override protected void onPause() {
         started = false;
+        confirmSheet = null;
         KeyRelay.detach(this);
         clearCapture();
         page.removeCallbacks(update);
@@ -174,6 +178,32 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
             if (event.getAction() == KeyEvent.ACTION_DOWN) navigate(code);
             return true;
         }
+        // The network callback can rebuild rows between key down and up. A fresh
+        // view has no Android pressed state. Route OK to the same logical row
+        // as the directional navigator, never to a new page or a changed entry.
+        if (!scanMode && !path.isEmpty() && (code == KeyEvent.KEYCODE_DPAD_CENTER
+                || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            Sheet sheet = path.peek();
+            int row = rail ? -2 : sheet.onTabs ? -1 : sheet.selected;
+            String title = row >= 0 && row < items.size() ? items.get(row).title : "";
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                confirmSheet = sheet;
+                confirmKey = code;
+                confirmRow = row;
+                confirmTitle = title;
+            } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                boolean same = confirmSheet == sheet && confirmKey == code && confirmRow == row
+                        && title.equals(confirmTitle);
+                confirmSheet = null;
+                if (!event.isCanceled() && same) {
+                    if (rail) navigation.get(categories.indexOf(tile)).performClick();
+                    else if (sheet.onTabs) tabs.get(sheet.tab).performClick();
+                    else if (row >= sheet.first && row - sheet.first < focusables.size())
+                        focusables.get(row - sheet.first).performClick();
+                }
+            }
+            return true;
+        }
         boolean result = super.dispatchKeyEvent(event);
         if ((code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
                 || code == KeyEvent.KEYCODE_VOLUME_MUTE) && event.getAction() == KeyEvent.ACTION_UP) refreshSoon();
@@ -182,6 +212,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
 
     @Override public void onBackPressed() {
         if (showing("蓝牙与配件")) radios.stopScan();
+        confirmSheet = null;
         if (scanMode) clearCapture();
         else if (path.size() > 1) path.pop();
         else if (!rail) rail = true;
@@ -445,6 +476,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     }
 
     void capture(boolean diagnostics) {
+        confirmSheet = null;
         pickAfterCapture = false;
         compareTv = sawDirection = noTvEvent = false;
         scanMode = true;
