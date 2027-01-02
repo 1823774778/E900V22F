@@ -69,7 +69,7 @@ public final class RemoteTest extends Instrumentation {
                 check(TidePackage.digest(in).equals(fields[2]), "unexpected model file " + fields[0]);
             }
         }
-        File runtime = SpeechFiles.decoderFolder(folder);
+        File runtime = SpeechFiles.tunedDecoderFolder(folder);
         check(!folder.equals(runtime), "tuned decoder unavailable");
         try (Model model = new Model(runtime.getAbsolutePath());
              Recognizer recognizer = new Recognizer(model, SpeechBuffer.RATE)) {

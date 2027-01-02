@@ -67,38 +67,42 @@ enum SpeechFiles {
      * rather than copying another 65 MiB. Fall back on filesystems without links.
      */
     static File decoderFolder(File source) {
-        Path original = source.toPath();
-        Path tuned = original.resolveSibling(source.getName() + "-tv");
         try {
-            for (String entry : INVENTORY) {
-                String name = entry.split(" ", 2)[0];
-                if (name.equals("README") || name.equals("conf/model.conf")) continue;
-                Path input = original.resolve(name);
-                Path target = tuned.resolve(name);
-                Files.createDirectories(target.getParent());
-                if (!Files.exists(target)) Files.createLink(target, input);
-                if (!Files.isSameFile(input, target)) return source;
-            }
-            String config = new String(Files.readAllBytes(original.resolve("conf/model.conf")),
-                    StandardCharsets.UTF_8);
-            String adjusted = config.replace("--max-active=5000", "--max-active=3000")
-                    .replace("--beam=12.0", "--beam=10.5");
-            if (adjusted.equals(config)) return source;
-            // Kaldi's looped decoder defaults to 24 input frames per chunk.
-            // Halve the wait for fresh acoustic scores, keeping subsampling (3) intact.
-            if (!adjusted.contains("--frames-per-chunk=")) adjusted += "\n--frames-per-chunk=12\n";
-            Path settings = tuned.resolve("conf/model.conf");
-            byte[] data = adjusted.getBytes(StandardCharsets.UTF_8);
-            if (!Files.exists(settings) ||
-                    !java.util.Arrays.equals(data, Files.readAllBytes(settings))) {
-                Path temp = settings.resolveSibling("model.conf.tmp");
-                Files.write(temp, data);
-                Files.move(temp, settings, StandardCopyOption.ATOMIC_MOVE);
-            }
-            return tuned.toFile();
+            return tunedDecoderFolder(source);
         } catch (IOException | RuntimeException unsupported) {
             return source;
         }
+    }
+
+    static File tunedDecoderFolder(File source) throws IOException {
+        Path original = source.toPath();
+        Path tuned = original.resolveSibling(source.getName() + "-tv");
+        for (String entry : INVENTORY) {
+            String name = entry.split(" ", 2)[0];
+            if (name.equals("README") || name.equals("conf/model.conf")) continue;
+            Path input = original.resolve(name);
+            Path target = tuned.resolve(name);
+            Files.createDirectories(target.getParent());
+            if (!Files.exists(target)) Files.createLink(target, input);
+            if (!Files.isSameFile(input, target)) throw new IOException("Decoder link differs at " + name);
+        }
+        String config = new String(Files.readAllBytes(original.resolve("conf/model.conf")),
+                StandardCharsets.UTF_8);
+        String adjusted = config.replace("--max-active=5000", "--max-active=3000")
+                .replace("--beam=12.0", "--beam=10.5");
+        if (adjusted.equals(config)) return source;
+        // Kaldi's looped decoder defaults to 24 input frames per chunk.
+        // Halve the wait for fresh acoustic scores, keeping subsampling (3) intact.
+        if (!adjusted.contains("--frames-per-chunk=")) adjusted += "\n--frames-per-chunk=12\n";
+        Path settings = tuned.resolve("conf/model.conf");
+        byte[] data = adjusted.getBytes(StandardCharsets.UTF_8);
+        if (!Files.exists(settings) ||
+                !java.util.Arrays.equals(data, Files.readAllBytes(settings))) {
+            Path temp = settings.resolveSibling("model.conf.tmp");
+            Files.write(temp, data);
+            Files.move(temp, settings, StandardCopyOption.ATOMIC_MOVE);
+        }
+        return tuned.toFile();
     }
 
     HarborActivity.Entry row(HarborActivity host, int icon) {
