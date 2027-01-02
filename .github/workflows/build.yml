@@ -114,12 +114,50 @@ jobs:
           echo '83b5fbcb2cd1a3899912e0e8ee0f2f70bd4d7aed73bc36bdc1d235070008466d  work/base.img' | sha256sum -c -
 
       - name: Assemble USB image and verify Tide settings, HOME and preloads
+        id: firmware
         run: |
           set -euo pipefail
           python -u scripts/build_8188.py --base work/base.img --halotv work/halotv/HaloTV.apk \
             --tools "$TOOLS" --work work/firmware --output dist --build "$SUITE_BUILD"
           python scripts/release.py --build "$SUITE_BUILD" --commit "$GITHUB_SHA" --notes work/release-notes.md
           (cd dist && sha256sum -c SHA256SUMS.txt)
+          echo "ota=$(jq -r .tide_ota dist/boot-contract.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Check the installed source and build the static ARM Recovery updater
+        if: steps.firmware.outputs.ota == 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-all-errors --proto '=https' -o work/source.img \
+            https://github.com/1823774778/E900V22F/releases/download/suite-build-46/E900V22F-Suite-USB.img
+          python scripts/ota_source.py --image work/source.img --build 46 --out work/build46.prop \
+            --sha256 45700ea4c1aab28decf571ac4293d7187d1da83d84319493cf9d9b566cfe615e
+          (cd recovery && GOOS=linux GOARCH=arm GOARM=7,softfloat CGO_ENABLED=0 go build -trimpath \
+            -buildvcs=false -ldflags "-s -w -buildid= -X main.recoveryHash=$SOUTH_HASH" -o ../work/update-binary .)
+
+      - name: Sign Tide OTA from the verified USB partitions
+        if: steps.firmware.outputs.ota == 'true'
+        env:
+          RECOVERY_KEY: ${{ secrets.E900_OTA_PK8_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_file=$(mktemp)
+          trap 'rm -f "$signing_file"' EXIT
+          printf '%s' "$RECOVERY_KEY" | base64 -d > "$signing_file"
+          unset RECOVERY_KEY
+          python -u scripts/tide_ota.py --build "$SUITE_BUILD" --work work/firmware \
+            --updater work/update-binary --key "$signing_file" --out work/tide-ota
+
+      - name: Validate the upgrade from build 46 with Tide and a simulated Recovery install
+        if: steps.firmware.outputs.ota == 'true'
+        run: |
+          set -euo pipefail
+          export E900_TEST_OTA="$PWD/work/tide-ota/E900V22F-Suite-OTA.zip"
+          export E900_SOURCE_BUILD=46 E900_TEST_SOURCE_PROPS="$PWD/work/build46.prop"
+          export TIDE_CERT="$PWD/signing/ota.x509.pem"
+          gradle --no-daemon -p tide testReleaseUnitTest --tests cn.tide.tv.TideReleaseTest --rerun-tasks
+          (cd recovery && go test -run '^TestSignedRelease$' -count=1 -v ./...)
+          (cd work/tide-ota && sha256sum -c SHA256SUMS.txt)
 
       - name: Save filesystem check logs
         if: always()
@@ -137,6 +175,8 @@ jobs:
           path: |
             dist/
             work/release-notes.md
+            work/ota-notes.md
+            work/tide-ota/
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
@@ -149,6 +189,14 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Read the pinned Chinese model for the test APK only
+        uses: actions/checkout@v6
+        with:
+          ref: f7e74ddf1b5aca0c233247b64cb65bc745bf734a
+          path: work/voice-model
+          sparse-checkout: tide/src/main/assets/listen
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -156,7 +204,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.7'
-      - name: Exercise Android 9 settings and permission changes on a disposable emulator
+      - name: Exercise Android 9 settings, remote keys, GATT cleanup and speech on a disposable emulator
         run: bash scripts/test_android_access.sh
 
   publish:
@@ -181,7 +229,17 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS.txt)
           printf '%s\n' CHANGELOG.md E900V22F-Suite-USB.img Xiaobai.apk HaloTV-Licenses.zip HaloTV.apk SHA256SUMS.txt boot-contract.json | sort > allowed
           find dist -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff -u allowed -
-          jq -e --argjson build "$SUITE_BUILD" '.build == $build and .online_ota == false and .tide_ota == false and .channel == "fh8188-south-v1" and .partitions.recovery == .recovery_sha256' dist/boot-contract.json
+          jq -e --argjson build "$SUITE_BUILD" '.build == $build and .online_ota == false and (.tide_ota | type == "boolean") and .channel == "fh8188-south-v1" and .partitions.recovery == .recovery_sha256' dist/boot-contract.json
+          has_ota=$(jq -r .tide_ota dist/boot-contract.json)
+          if [[ "$has_ota" == true ]]; then
+            test -s work/ota-notes.md
+            (cd work/tide-ota && sha256sum -c SHA256SUMS.txt)
+            printf '%s\n' E900V22F-Suite-OTA.zip SHA256SUMS.txt tide.json | sort > allowed-ota
+            find work/tide-ota -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | diff -u allowed-ota -
+          else
+            test ! -e work/tide-ota
+            test ! -e work/ota-notes.md
+          fi
           current() {
             test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$GITHUB_SHA"
           }
@@ -214,6 +272,18 @@ jobs:
           }
           tag="suite-build-$SUITE_BUILD"
           stage "$tag" dist "E900V22F 8188 · 构建 $SUITE_BUILD" work/release-notes.md
+          if [[ "$has_ota" == true ]]; then
+            ota="tide-ota-$SUITE_BUILD"
+            stage "$ota" work/tide-ota "潮汐系统更新 · 构建 $SUITE_BUILD" work/ota-notes.md
+            current
+            gh release edit "$ota" --draft=false --prerelease --latest=false
+            for name in tide.json SHA256SUMS.txt E900V22F-Suite-OTA.zip; do
+              curl -fsSL --retry 5 --retry-all-errors --proto '=https' \
+                "https://github.com/$GH_REPO/releases/download/$ota/$name" -o "work/public-$name"
+              cmp "work/public-$name" "work/tide-ota/$name"
+            done
+            gh release view "$ota" --json url,isDraft,isPrerelease,assets --jq '{url,isDraft,isPrerelease,assets: [.assets[].name]}'
+          fi
           current
           gh release edit "$tag" --draft=false --latest
           gh release view "$tag" --json url,isDraft,assets --jq '{url,isDraft,assets: [.assets[].name]}'
@@ -225,3 +295,9 @@ jobs:
             curl -fsSL --retry 5 --retry-all-errors "https://github.com/$GH_REPO/releases/download/suite-build-$SUITE_BUILD/$name" -o "work/$name"
             cmp "work/$name" "dist/$name"
           done
+          for pause in 5 10 20 40; do
+            if curl -fsSL --retry 3 --retry-all-errors "https://github.com/$GH_REPO/releases/latest/download/boot-contract.json" -o work/latest-report &&
+                cmp -s work/latest-report dist/boot-contract.json; then break; fi
+            sleep "$pause"
+          done
+          cmp work/latest-report dist/boot-contract.json

@@ -178,7 +178,7 @@ final class SettingsPages {
     private void inputs() {
         host.menu("语音与模型", "收音设备", () -> {
             List<Entry> list = new ArrayList<>();
-            list.add(new Entry(R.drawable.ic_mic, "系统自动选择", "使用默认输入", () -> {
+            list.add(new Entry(R.drawable.ic_mic, "自动选择", "优先匹配移动遥控器", () -> {
                 Microphone.select(host, null);
                 host.onBackPressed();
             }));
@@ -186,6 +186,8 @@ final class SettingsPages {
                 Microphone.systemOnly(host);
                 host.onBackPressed();
             }));
+            list.add(new Entry(R.drawable.ic_signal, "上次收音与按键", VoiceTrace.summary(), () ->
+                    host.confirm("上次收音与按键", VoiceTrace.details(), "知道了", () -> { })));
             for (android.media.AudioDeviceInfo input : Microphone.devices(host)) {
                 list.add(new Entry(R.drawable.ic_mic, Microphone.name(input), "选择此设备", () -> {
                     Microphone.select(host, input);

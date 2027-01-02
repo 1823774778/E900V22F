@@ -57,8 +57,30 @@ public final class SpeechStreamTest {
         String profile = new String(Files.readAllBytes(folder.toPath().resolve("conf/model.conf")), StandardCharsets.UTF_8);
         assertTrue(profile.contains("--max-active=3000"));
         assertTrue(profile.contains("--beam=10.5"));
+        assertTrue(profile.contains("--frames-per-chunk=12"));
         assertTrue(profile.contains("--lattice-beam=4.0"));
         assertTrue(Files.isSameFile(source.toPath().resolve("am/final.mdl"), folder.toPath().resolve("am/final.mdl")));
+    }
+
+    @Test public void onlyANewKeyFromTheReleasedRemoteCountsAsRecovery() {
+        VoiceTrace first = new VoiceTrace(100);
+        first.audio(210, true);
+        first.text(420);
+        first.text(620);
+        VoiceTrace.key(12);
+        first.release(900, 12, false);
+        VoiceTrace.key(16);
+        assertTrue(VoiceTrace.summary().contains("320 毫秒"));
+        assertTrue(VoiceTrace.details().contains("尚未收到"));
+        VoiceTrace.key(12);
+        assertTrue(VoiceTrace.details().contains("已收到"));
+        VoiceTrace second = new VoiceTrace(1100);
+        first.finish(1200);
+        assertFalse(VoiceTrace.details().contains("已收到"));
+        second.cancel();
+        second.release(1210, 12, true);
+        assertTrue(VoiceTrace.summary().contains("释放未确认"));
+        assertTrue(VoiceTrace.details().contains("已取消"));
     }
 
     @Test public void firstFrameDoesNotWaitForAnotherPacket() throws Exception {

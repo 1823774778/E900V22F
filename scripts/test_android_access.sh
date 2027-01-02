@@ -17,12 +17,13 @@ adb start-server
 cleanup() {
     if [[ $1 != 0 ]]; then
         tail -n 30 work/emulator.log
-        timeout 15 adb logcat -d -s TideAccess:E AndroidRuntime:E | tail -n 100 || true
+        timeout 15 adb logcat -d -s TideAccess:E AndroidRuntime:E RemoteTest:E TideVoice:W | tail -n 100 || true
     fi
     timeout 10 adb emu kill || true
 }
 trap 'cleanup $?' EXIT
-gradle --no-daemon -p tide assembleDebug
+bash scripts/build_remote_voice.sh preview
+gradle --no-daemon -p tide assembleDebug assembleDebugAndroidTest
 timeout 180 adb wait-for-device
 for i in {1..90}; do
     if [[ $(adb shell getprop sys.boot_completed) == 1 ]]; then break; fi
@@ -146,6 +147,10 @@ adb shell input keyevent KEYCODE_DPAD_CENTER
 check_screen '按一次方向键'
 adb shell input keyevent KEYCODE_DPAD_UP
 check_screen '对准盒子短按 TV 键'
+adb shell input keyevent KEYCODE_TV
+check_screen '已识别为 TV 键'
+adb shell input keyevent KEYCODE_DPAD_UP
+check_screen '对准盒子短按 TV 键'
 sleep 7
 check_screen '方向键已收到，未收到新按键'
 adb shell input keyevent KEYCODE_DPAD_CENTER
@@ -155,3 +160,18 @@ check_screen '检测实体 TV 键'
 adb shell input keyevent KEYCODE_BACK
 check_screen '按键绑定应用'
 echo 'Verified TV-key timeout, optional fallback prompt, cancellation and remote navigation.'
+
+adb install -r tide/build/outputs/apk/androidTest/debug/*-debug-androidTest.apk
+adb shell pm grant cn.tide.tv android.permission.RECORD_AUDIO
+timeout 120 adb shell am instrument -w -r cn.tide.tv.test/cn.tide.tv.RemoteTest | tee work/instrumentation.txt
+grep -F 'key releases, CMCC audio rollback and Vosk passed' work/instrumentation.txt
+grep -F 'INSTRUMENTATION_CODE: -1' work/instrumentation.txt
+python3 scripts/remote_avd.py
+check_screen '网络接口|未连接网线'
+adb shell input keyevent KEYCODE_BACK
+check_screen '有线网络'
+if grep -Eq '网络接口|未连接网线' work/network.xml; then exit 1; fi
+adb shell input keyevent KEYCODE_HOME
+sleep 1
+if adb shell dumpsys window windows | grep 'mCurrentFocus=' | grep -Fq HarborActivity; then exit 1; fi
+echo 'Verified D-pad, OK, Back and Home after repeated voice overlay sessions.'

@@ -80,6 +80,8 @@ final class Microphone {
     private final Listener listener;
     private final SpeechBuffer buffer = new SpeechBuffer();
     private final long started = SystemClock.elapsedRealtime();
+    private final VoiceTrace trace = new VoiceTrace(started);
+    private int remoteInput = -1;
     private volatile boolean cancelled, interrupted;
     private volatile float intensity;
     private long nextMeter;
@@ -132,15 +134,21 @@ final class Microphone {
     void begin() {
         CAPTURE.execute(() -> {
             try { capture(); }
-            finally { released.countDown(); }
+            finally {
+                trace.release(SystemClock.elapsedRealtime(), remoteInput, remoteStopFailed);
+                released.countDown();
+            }
         });
         RECOGNITION.execute(this::recognize);
     }
+
+    boolean listening() { return !buffer.ended(); }
 
     void end() { buffer.finish(); }
 
     void cancel() {
         cancelled = true;
+        trace.cancel();
         buffer.discard();
         ui.removeCallbacksAndMessages(null);
     }
@@ -174,22 +182,28 @@ final class Microphone {
             error = "无法启动中文识别，请检查模型和可用内存";
         } finally {
             buffer.discard();
+            if (cancelled && model != null) warm(app);
         }
         if (cancelled) return;
+        trace.finish(SystemClock.elapsedRealtime());
         // Do not launch an application or start a heavy local answer while the handset
         // may still be in microphone mode. No waiting takes place on the UI thread.
         if (!words.isEmpty()) {
             String recognized = words;
-            post(() -> listener.partial(recognized, 0));
+            post(() -> {
+                trace.text(SystemClock.elapsedRealtime());
+                listener.partial(recognized, 0);
+            });
         }
         try {
-            if (!released.await(2500, java.util.concurrent.TimeUnit.MILLISECONDS))
+            // Includes bounded stop retries and restoring the original audio CCCD.
+            if (!released.await(4500, java.util.concurrent.TimeUnit.MILLISECONDS))
                 error = "收音设备未能及时释放，请检查遥控器连接";
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
             error = "收音已中断，请重试";
         }
-        if (remoteStopFailed) error = "未确认遥控器关麦，已切到系统收音。请检查遥控器连接。";
+        if (remoteStopFailed) error = "未确认遥控器恢复，已切到系统收音。请检查遥控器连接。";
         String result = words;
         String problem = error;
         post(() -> {
@@ -205,7 +219,7 @@ final class Microphone {
         SpeechEndpoint endpoint = new SpeechEndpoint();
         String previous = "";
         long nextPreview = 0;
-        int samples = 0;
+        int samples = 0, previewAt = RATE / 12;
         try {
             while (!cancelled) {
                 int count = buffer.read(batch);
@@ -221,8 +235,11 @@ final class Microphone {
                     continue;
                 }
                 long now = SystemClock.elapsedRealtime();
-                if (now < nextPreview || samples < RATE / 10) continue;
-                nextPreview = now + (previous.isEmpty() ? 50 : 70);
+                // Do not repeatedly traverse the same best path between acoustic
+                // updates or spend time computing previews after manual stop.
+                if (now < nextPreview || samples < previewAt || buffer.ended()) continue;
+                nextPreview = now + 45;
+                previewAt = samples + RATE * (previous.isEmpty() ? 60 : 80) / 1000;
                 String partial = text(recognizer.getPartialResult(), "partial");
                 if (endpoint.update(partial, samples)) {
                     recognizer.setEndpointerDelays(5.5f, endpoint.delay(), SpeechBuffer.SECONDS);
@@ -230,7 +247,10 @@ final class Microphone {
                 if (!partial.isEmpty() && !partial.equals(previous)) {
                     if (previous.isEmpty()) timing("first-text");
                     previous = partial;
-                    post(() -> listener.partial(partial, intensity));
+                    post(() -> {
+                        trace.text(SystemClock.elapsedRealtime());
+                        listener.partial(partial, intensity);
+                    });
                 }
                 if (endpoint.canFinalize() && buffer.caughtUp()) {
                     // Drain the tail and ask Vosk for a final result. Never run partial text.
@@ -263,8 +283,11 @@ final class Microphone {
         }
     }
 
-    private void accept(short[] pcm, int count) {
-        if (nextMeter == 0) timing("first-audio");
+    private void accept(short[] pcm, int count, boolean direct) {
+        if (nextMeter == 0) {
+            timing("first-audio");
+            trace.audio(SystemClock.elapsedRealtime(), direct);
+        }
         buffer.append(pcm, count);
         long now = SystemClock.elapsedRealtime();
         if (now < nextMeter) return;
@@ -285,7 +308,7 @@ final class Microphone {
             while (!buffer.ended() && SystemClock.elapsedRealtime() - start < MAX_MS) {
                 int count = mic.read(pcm);
                 long now = SystemClock.elapsedRealtime();
-                if (count < 0 || now - last > 1500) {
+                if (count < 0 || (count == 0 && now - last > (received ? 650 : 1500))) {
                     interrupted = received;
                     break;
                 }
@@ -297,7 +320,7 @@ final class Microphone {
                 }
                 last = now;
                 interrupted |= mic.damaged();
-                accept(pcm, count);
+                accept(pcm, count, true);
             }
             if (received) buffer.finish();
         } catch (SecurityException denied) {
@@ -305,6 +328,7 @@ final class Microphone {
         } catch (RuntimeException | LinkageError unavailable) {
             if (received) throw unavailable;
         } finally {
+            remoteInput = remote.inputId();
             remoteStopFailed = remote.stopFailed();
             timing("remote-released");
         }
@@ -338,7 +362,7 @@ final class Microphone {
                 int count = mic.read(samples, 0, samples.length, AudioRecord.READ_NON_BLOCKING);
                 if (count < 0) throw new IllegalStateException("microphone unavailable");
                 if (count == 0) SystemClock.sleep(10);
-                else accept(samples, count);
+                else accept(samples, count, false);
             }
         } finally {
             mic.release();

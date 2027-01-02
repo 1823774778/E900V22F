@@ -56,6 +56,7 @@ public final class KeyRelay extends AccessibilityService {
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             cancelTap();
+            presses.clear();
             if (bubble != null) bubble.dismiss();
             volume.dismiss();
         }
@@ -142,6 +143,13 @@ public final class KeyRelay extends AccessibilityService {
             return handled;
         }
         if (released && presses.remove(token)) return true;
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            // A handset can drop the UP when it changes modes. A new press must
+            // own its own release, even when we pass it straight to the app.
+            presses.remove(token);
+            if (presses.size() > 48) presses.clear();
+            VoiceTrace.key(event.getDeviceId());
+        }
         Window window = current.get();
         boolean inspect = window != null && window.observing();
         if (context instanceof KeyRelay && ((KeyRelay) context).taps.pending() && !released && event.getRepeatCount() == 0
@@ -175,10 +183,7 @@ public final class KeyRelay extends AccessibilityService {
         if (!Device.unlocked(context)) return false;
         String target = inspect ? "" : commands.target(id);
         if (!inspect && target.isEmpty()) return false;
-        if (!released) {
-            if (presses.size() > 48) presses.clear();
-            presses.add(token);
-        }
+        if (!released) presses.add(token);
         if (inspect) {
             window.inspect(stroke);
         } else if (Shortcuts.TALK.equals(target)) {

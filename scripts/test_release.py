@@ -41,7 +41,7 @@ class UsbReleaseTest(unittest.TestCase):
             self.addCleanup(env.stop)
         self.report = dict(build=41, version=release.VERSION, channel=recovery.SOUTH_OTA, base_sha256=media.BASE_SHA256,
                            recovery_sha256=recovery.south_ota_hash(), partitions=dict(recovery=recovery.south_ota_hash()),
-                           online_ota=False, tide_ota=False, tide_sha256='a' * 64,
+                           online_ota=False, tide_ota=release.TIDE_OTA, tide_sha256='a' * 64,
                            image_checks=dict(readable_ota_identity=contract.MARKER, identity_matches_build_prop=True,
                                              default_home='app.halotv.launcher/app.orchard.tv.MainActivity',
                                              settings='cn.tide.tv/cn.tide.tv.HarborActivity',
@@ -68,12 +68,19 @@ class UsbReleaseTest(unittest.TestCase):
         self.assertIn(self.commit, notes)
 
     def test_south_signed_channel(self):
-        self.publish()
+        with patch.object(release, 'TIDE_OTA', True), patch.dict(self.report, tide_ota=True):
+            self.publish()
         page = self.notes.read_text(encoding='utf8')
         self.assertIn(release.changelog()[1], page)
         self.assertIn('华南签名适配版', page)
-        self.assertFalse((self.root/'ota-notes.md').exists())
-        self.assertIn('不生成或发布 OTA 包、在线更新清单', page)
+        self.assertIn('tide-ota-41', page)
+        ota = (self.root/'ota-notes.md').read_text(encoding='utf8')
+        self.assertIn(release.changelog()[1], ota)
+        self.assertIn('suite-build-41', ota)
+        self.assertIn(self.commit, ota)
+        self.assertIn('tide.json', ota)
+        self.assertIn(tide_ota.PACKAGE, ota)
+        self.assertIn('先备份', ota)
         with self.assertRaisesRegex(ValueError, 'USB-only'):
             tide_ota.signed_body(40, self.root / tide_ota.PACKAGE)
         target = self.root / 'recovery.img'
@@ -88,6 +95,14 @@ class UsbReleaseTest(unittest.TestCase):
             self.assertIn(recovery.SOUTH_PARTITION.encode(), contract.ota_marker(number))
         for number in (27, 30, 38, 39):
             self.assertIn(recovery.RELEASE_SHA256.encode(), contract.ota_marker(number))
+
+    def test_usb_only_release_has_no_update_link(self):
+        with patch.object(release, 'TIDE_OTA', False), patch.dict(self.report, tide_ota=False):
+            self.publish()
+        self.assertFalse((self.root/'ota-notes.md').exists())
+        page = self.notes.read_text(encoding='utf8')
+        self.assertNotIn('/releases/tag/tide-ota-', page)
+        self.assertIn('不生成或发布 OTA 包、在线更新清单', page)
 
     def test_settings_and_preload_inventory(self):
         checks = self.report['image_checks']
@@ -105,7 +120,7 @@ class UsbReleaseTest(unittest.TestCase):
                 (self.dist/filename).unlink()
 
     def test_block_mismatched_or_ambiguous_image(self):
-        for fields in ({'tide_ota': True}, {'partitions': {}}, {'channel': recovery.CHANNEL},
+        for fields in ({'tide_ota': not release.TIDE_OTA}, {'tide_ota': 1}, {'partitions': {}}, {'channel': recovery.CHANNEL},
                        {'tide_sha256': ''}, {'online_ota': True}, {'online_ota': 0},
                        {'build': 19}, {'suite_sha256': '0'*64},
                        {'htv_sha256': '1'*64}, {'xiaobai_sha256': '0'*64}, {'halotv_sha256': '0'*64},

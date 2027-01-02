@@ -47,7 +47,7 @@ final class AssistantSession implements Microphone.Listener {
         speaker = new SpeechOutput(context.getApplicationContext());
     }
 
-    boolean listening() { return mic != null; }
+    boolean listening() { return mic != null && mic.listening(); }
     boolean busy() { return mic != null || task != null || answer != null || resolving; }
 
     void stopWork() {
@@ -55,12 +55,12 @@ final class AssistantSession implements Microphone.Listener {
         resolving = false;
         preparing = false;
         transcript = "";
-        speaker.stop();
         if (mic != null) mic.cancel();
+        mic = null;
+        speaker.stop();
         if (task != null) task.stop();
         if (answer != null) answer.cancel();
         answer = null;
-        mic = null;
         task = null;
     }
 

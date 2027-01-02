@@ -120,6 +120,18 @@ class FirmwareTest(unittest.TestCase):
                              ['STEM_2'] * 4)
             self.assertEqual([keys[k] for k in (63, 116, 50, 500)], ['F5', 'POWER', 'M', 'MOBILE_M'])
 
+    def test_explicit_tv_usages_win_only_over_spare_keys(self):
+        for device in remote.REMOTES + remote.NAMED_REMOTES:
+            data = (b'key 377 F7\nkey usage 0x0c0089 GUIDE\nkey 378 DVR\n'
+                    b'key usage 0x0c0097 TV_POWER\nkey 65 F7\nkey 500 INFO\n')
+            keys = remote.mappings(remote.layout(device, data))
+            self.assertEqual([keys[k] for k in (377, ('usage', 0x0c0089), 378)], ['STEM_2'] * 3)
+            self.assertEqual([keys[k] for k in (('usage', 0x0c0097), 65, 500)], ['TV_POWER', 'F7', 'INFO'])
+            for protected in ('VOLUME_UP', 'HOME', 'TV_POWER', 'POWER', 'DPAD_LEFT', 'SEARCH'):
+                keys = remote.mappings(remote.layout(device, f'key 377 {protected}\n'.encode()))
+                self.assertEqual(keys[377], protected)
+                self.assertNotIn(('usage', 0x0c0089), keys)
+
     def test_mic_is_available_to_the_tide_key_filter(self):
         for pair, code, name in [('1d5a_c082', 217, 'ASSIST'), ('7545_0180', 217, 'ASSIST'),
                                  ('7045_1820', 194, 'VOICE_ASSIST')]:

@@ -84,6 +84,9 @@ enum SpeechFiles {
             String adjusted = config.replace("--max-active=5000", "--max-active=3000")
                     .replace("--beam=12.0", "--beam=10.5");
             if (adjusted.equals(config)) return source;
+            // Kaldi's looped decoder defaults to 24 input frames per chunk.
+            // Halve the wait for fresh acoustic scores, keeping subsampling (3) intact.
+            if (!adjusted.contains("--frames-per-chunk=")) adjusted += "\n--frames-per-chunk=12\n";
             Path settings = tuned.resolve("conf/model.conf");
             byte[] data = adjusted.getBytes(StandardCharsets.UTF_8);
             if (!Files.exists(settings) ||

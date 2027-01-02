@@ -76,11 +76,13 @@ public final class TideReleaseTest {
         try (FileInputStream input = new FileInputStream(System.getenv("TIDE_CERT"))) {
             key = CertificateFactory.getInstance("X.509").generateCertificate(input).getPublicKey();
         }
-        TidePackage target = TidePackage.parse(envelope, build - 1, build, key);
+        int source = Integer.parseInt(System.getenv().getOrDefault("E900_SOURCE_BUILD", Integer.toString(build - 1)));
+        TidePackage target = TidePackage.parse(envelope, source, build, key);
         assertEquals(build, target.build);
         assertEquals(zip.length(), target.size);
         assertFalse(target.notes.trim().isEmpty());
         target.inspect(zip);
+        assertThrows(Exception.class, () -> TidePackage.parse(envelope, 40, build, key));
         assertThrows(Exception.class, () -> TidePackage.parse(envelope, build, build, key));
         assertThrows(Exception.class, () -> TidePackage.parse(envelope, build - 1, build + 1, key));
         JSONObject changed = new JSONObject(envelope);

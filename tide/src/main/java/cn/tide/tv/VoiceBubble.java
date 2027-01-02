@@ -129,8 +129,9 @@ final class VoiceBubble implements AssistantSession.Surface {
     }
 
     boolean handle(int code) {
+        if (orb == null) return false;
         if (!showing()) {
-            if (orb != null) dismiss();
+            dismiss();
             return false;
         }
         switch (code) {
@@ -156,6 +157,8 @@ final class VoiceBubble implements AssistantSession.Surface {
             case KeyEvent.KEYCODE_HOME:
             case KeyEvent.KEYCODE_POWER:
             case KeyEvent.KEYCODE_SLEEP:
+            case KeyEvent.KEYCODE_MENU:
+            case KeyEvent.KEYCODE_SETTINGS:
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
             case KeyEvent.KEYCODE_DPAD_UP:

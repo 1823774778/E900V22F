@@ -47,7 +47,8 @@ final class Shortcuts {
             boolean carrier = RemoteKeys.mobile(name);
             boolean remote = physical && (carrier || knownRemote(source) || (source.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC
                     && !source.supportsSource(InputDevice.SOURCE_JOYSTICK)));
-            boolean television = RemoteKeys.television(code, scan, physical, carrier || (physical && knownRemote(source)));
+            boolean television = RemoteKeys.television(code, scan, physical,
+                    carrier || (physical && knownRemote(source)), remote);
             boolean mic = code == KeyEvent.KEYCODE_VOICE_ASSIST || code == KeyEvent.KEYCODE_ASSIST
                     || (carrier && physical && scan == 63 && (code == KeyEvent.KEYCODE_F5
                     || code == KeyEvent.KEYCODE_F12 || code == KeyEvent.KEYCODE_STEM_3 || code == KeyEvent.KEYCODE_UNKNOWN))
@@ -110,6 +111,12 @@ final class Shortcuts {
             if (key >= KeyEvent.KEYCODE_F1 && key <= KeyEvent.KEYCODE_F12) return true;
             switch (key) {
                 case KeyEvent.KEYCODE_TV_INPUT:
+                case KeyEvent.KEYCODE_TV_CONTENTS_MENU:
+                case KeyEvent.KEYCODE_TV_MEDIA_CONTEXT_MENU:
+                case KeyEvent.KEYCODE_TV_DATA_SERVICE:
+                case KeyEvent.KEYCODE_TV_RADIO_SERVICE:
+                case KeyEvent.KEYCODE_TV_NETWORK:
+                case KeyEvent.KEYCODE_STB_INPUT:
                 case KeyEvent.KEYCODE_GUIDE:
                 case KeyEvent.KEYCODE_DVR:
                 case KeyEvent.KEYCODE_BOOKMARK:

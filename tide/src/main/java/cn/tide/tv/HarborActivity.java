@@ -85,6 +85,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     private Shortcuts shortcuts;
     private boolean started;
     private boolean scanMode, detectOnly, pickAfterCapture, compareTv, sawDirection, noTvEvent;
+    private Shortcuts.Stroke tvCandidate;
     private String calibration;
     private TextView keyTitle, keyDetail, keyHint;
     private final Runnable silence = () -> {
@@ -479,6 +480,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         confirmSheet = null;
         pickAfterCapture = false;
         compareTv = sawDirection = noTvEvent = false;
+        tvCandidate = null;
         scanMode = true;
         detectOnly = diagnostics;
         fresh(0);
@@ -494,6 +496,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
 
     private void clearCapture() {
         scanMode = false;
+        tvCandidate = null;
         calibration = null;
         page.removeCallbacks(silence);
         keyTitle = keyDetail = keyHint = null;
@@ -506,6 +509,11 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     @Override public void inspect(Shortcuts.Stroke stroke) {
         if (!scanMode) return;
         page.removeCallbacks(silence);
+        if (compareTv && tvCandidate != null && stroke.confirm) {
+            offerAlias(Shortcuts.TV, tvCandidate);
+            return;
+        }
+        tvCandidate = null;
         if (noTvEvent && stroke.confirm) {
             clearCapture();
             redraw();
@@ -522,10 +530,13 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
                 keyHint.setText("已收到方向键，等待下一次按键…");
                 page.postDelayed(silence, 7000);
             } else if (Shortcuts.TV.equals(shortcuts.resolve(stroke.id))) {
-                keyHint.setText("已识别为 TV 键 · 退出检测后可绑定应用");
+                keyHint.setText("已识别为 TV 键 · " + shortcuts.describe(shortcuts.target(Shortcuts.TV)));
+            } else if (stroke.bindable && !Shortcuts.MIC.equals(stroke.id)
+                    && !Shortcuts.HOME.equals(shortcuts.resolve(stroke.id))) {
+                tvCandidate = stroke;
+                keyHint.setText("若按的是 TV，按确定校准此键 · 返回取消");
             } else {
-                keyHint.setText(stroke.bindable && !Shortcuts.MIC.equals(stroke.id)
-                        ? "若按的是 TV，请返回选择「校准 TV 键」" : "此键已保留，请尝试其他专用按键");
+                keyHint.setText("此键已保留，请尝试其他专用按键");
             }
             return;
         }
@@ -540,12 +551,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
                 keyHint.setText("此键已保留，请尝试其他专用键");
                 return;
             }
-            clearCapture();
-            redraw();
-            confirm("校准" + title, stroke.description + "\n此键将优先执行" + title + "的功能。", "保存", () -> {
-                shortcuts.alias(action, stroke.id);
-                tip("已保存" + title);
-            });
+            offerAlias(action, stroke);
             return;
         }
         if (Shortcuts.HOME.equals(stroke.id)) {
@@ -566,5 +572,15 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         String title = Shortcuts.TV.equals(logical) ? "TV 键" : stroke.title;
         if (pickAfterCapture) bindings.pickApp(logical, title, stroke.description);
         else bindings.options(logical, title, stroke.description);
+    }
+
+    private void offerAlias(String action, Shortcuts.Stroke stroke) {
+        String title = Shortcuts.TV.equals(action) ? "TV 键" : "主页键";
+        clearCapture();
+        redraw();
+        confirm("校准" + title, stroke.description + "\n此键将优先执行" + title + "的功能。", "保存", () -> {
+            shortcuts.alias(action, stroke.id);
+            tip("已保存" + title);
+        });
     }
 }

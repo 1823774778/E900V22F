@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Prepare the seven public USB artifacts after the final partition read-back."""
+"""Prepare the seven USB assets and notes for each enabled release channel."""
 import argparse
 import json
 from pathlib import Path
 import re
 import zipfile
 
-from build_8188 import USB, VERSION, changelog
+from build_8188 import USB, VERSION, TIDE_OTA, changelog
 from fh8188 import contract, media, recovery, remote
 from fh8188.panel import require
 
@@ -27,7 +27,7 @@ def verify(dist, number, commit):
     require(all(report.get(k) == v for k, v in expected.items()), 'mismatched USB, apps or report')
     require(report.get('partitions', {}).get('recovery') == recovery.south_ota_hash(), 'wrong South Recovery')
     # Old clients check online_ota and expect their original manifest format.
-    require(report.get('online_ota') is False and report.get('tide_ota') is False,
+    require(report.get('online_ota') is False and report.get('tide_ota') is TIDE_OTA,
             'unexpected client update protocol')
     require(re.fullmatch('[a-f0-9]{64}', report.get('tide_sha256', '')), 'missing Tide APK hash')
     require('suite_sha256' not in report and 'htv_sha256' not in report, 'retired APK in image report')
@@ -62,6 +62,22 @@ def publish(dist, number, commit, notes_path, halotv):
 
 ## 系统更新与数据
 
+'''
+    if TIDE_OTA:
+        summary += f'''- 匹配的构建 41 及以上华南签名适配版（含构建 46）可在「设备与系统 → 系统更新」检查更高版本。构建 40 及更早版本不能直接升级。
+- OTA 只写入 `vendor` 和 `system`。单槽设备没有自动回滚，历史版本曾有升级后反复进入 Recovery 的反馈。请先备份并准备恢复方案，全程保持供电。实机保留数据启动和遥控器仍待验证。[升级与数据说明](https://github.com/{REPO}/blob/{commit}/OTA-DATA.md)
+'''
+        ota_notes = summary + f'''
+## 安装方式
+
+使用潮汐系统更新下载，校验通过后由用户确认重启。此页包含 `E900V22F-Suite-OTA.zip`、签名清单 `tide.json` 和 `SHA256SUMS.txt`。[同版 USB 镜像](https://github.com/{REPO}/releases/tag/suite-build-{number})
+
+源码提交 `{commit}`
+'''
+        notes_path.with_name('ota-notes.md').write_text(ota_notes, encoding='utf8')
+        summary += f'- [同版 OTA 整包与签名清单](https://github.com/{REPO}/releases/tag/tide-ota-{number})\n'
+    else:
+        summary += f'''\
 - 本版只提供 USB 线刷，不生成或发布 OTA 包、在线更新清单。沿用华南签名适配版的 Recovery，线刷可能清空数据，请先备份。
 - 固件启动、权限修改和实体遥控器仍需实机验证。[历史升级与数据说明](https://github.com/{REPO}/blob/{commit}/OTA-DATA.md)
 '''

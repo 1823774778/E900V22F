@@ -17,6 +17,7 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.view.InputDevice;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -48,6 +49,9 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
     private HidLink connection;
     private BluetoothGattCharacteristic command;
     private volatile BluetoothGattCharacteristic stream;
+    private BluetoothGattDescriptor audioCcc;
+    private boolean localNotifications, restoreAudio;
+    private int inputId = -1;
     private volatile boolean receiving, disconnected, commandPending;
     private boolean requested, recording, priorityRaised;
     private volatile long lastPacket;
@@ -92,6 +96,7 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
         if (adapter == null || !adapter.isEnabled() || manager == null) return null;
         InputDevice input = cmccDevice();
         if (input == null) return null;
+        inputId = input.getId();
         List<BluetoothDevice> connected = manager.getConnectedDevices(BluetoothProfile.GATT);
         BluetoothDevice active = null, only = null;
         int paired = 0;
@@ -109,6 +114,7 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
     }
 
     public String label() { return "遥控器麦克风"; }
+    int inputId() { return inputId; }
 
     public boolean open() {
         if (!supported(context)) { problem = "当前系统未授权蓝牙语音直连"; return false; }
@@ -134,10 +140,7 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
         if (!selectReports(hid)) return false;
         if (cancelled.getAsBoolean() || !allowed()) return false;
         problem = "无法订阅遥控器语音";
-        if (!connection.notifyAudio(stream, true)) return false;
-        BluetoothGattDescriptor ccc = stream.getDescriptor(CCC);
-        if (ccc == null || !ccc.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
-                || !connection.subscribe(ccc) || !await(SUBSCRIBE, ccc, 800)) return false;
+        if (!subscribeAudio()) return false;
         // Android handles AppOps for AudioRecord. This transport must do the same itself.
         if (cancelled.getAsBoolean() || !allowed()) return false;
         if (ops == null || ops.startOpNoThrow(AppOpsManager.OPSTR_RECORD_AUDIO, Process.myUid(), context.getPackageName())
@@ -147,11 +150,66 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
         receiver.start();
         receiving = true;
         problem = "遥控器未响应开麦指令";
-        if (!writeCommand(true)) return false;
+        // An exception after the write reached the stack still needs mic-off.
         requested = true;
+        if (!writeCommand(true)) { requested = false; return false; }
         if (!await(COMMAND, command, 850)) return false;
         problem = "遥控器已连接，未收到语音帧";
         return true;
+    }
+
+    private boolean subscribeAudio() {
+        // The peripheral's CCCD survives closing an Android GATT client. Snapshot
+        // only FC (audio), and never change a subscription owned by the HID host.
+        audioCcc = stream.getDescriptor(CCC);
+        if (audioCcc == null || !connection.read(audioCcc) || !await(READ, audioCcc, 650)) return false;
+        boolean enabled = Arrays.equals(audioCcc.getValue(), BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+        if (!enabled && !Arrays.equals(audioCcc.getValue(), BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE))
+            return false;
+        if (cancelled.getAsBoolean() || !connection.notifyAudio(stream, true)) return false;
+        localNotifications = true;
+        if (enabled) return true;
+        if (!audioCcc.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)) return false;
+        restoreAudio = true;
+        if (!connection.subscribe(audioCcc)) { restoreAudio = false; return false; }
+        // Once submitted, complete the write even if Back arrives in this interval.
+        return settle(SUBSCRIBE, 800);
+    }
+
+    private boolean settle(int type, int millis) {
+        long until = SystemClock.elapsedRealtime() + millis;
+        while (!disconnected && SystemClock.elapsedRealtime() < until) {
+            try {
+                Reply reply = responses.poll(20, TimeUnit.MILLISECONDS);
+                if (reply != null && reply.type == type && reply.attribute == audioCcc)
+                    return reply.status == OK;
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private boolean restoreSubscription() {
+        if (!restoreAudio) return true;
+        boolean interrupted = Thread.interrupted();
+        try {
+            for (int attempt = 0; attempt < 2 && !disconnected; attempt++) {
+                responses.clear();
+                if (audioCcc.setValue(BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE)
+                        && connection.subscribe(audioCcc) && settle(SUBSCRIBE, 350)
+                        && connection.read(audioCcc) && settle(READ, 350)
+                        && Arrays.equals(audioCcc.getValue(), BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE))
+                    return true;
+                SystemClock.sleep(30);
+            }
+            return false;
+        } catch (RuntimeException unavailable) {
+            return false;
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
     }
 
     private boolean allowed() {
@@ -258,64 +316,79 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
         return receiver.damaged() ? "语音帧不完整或格式不匹配" : problem;
     }
 
+    private boolean stopRemote() {
+        return RemoteMicStop.release(new RemoteMicStop.Link() {
+            @Override public boolean connected() { return !disconnected; }
+
+            @Override public boolean idle() {
+                // A cancelled start or a late retry may still own the write callback.
+                long end = SystemClock.elapsedRealtime() + 320;
+                while (commandPending && !disconnected && SystemClock.elapsedRealtime() < end)
+                    SystemClock.sleep(10);
+                if (commandPending || disconnected) return false;
+                responses.clear();
+                return true;
+            }
+
+            @Override public boolean sendOff() {
+                if (writeCommand(false)) return true;
+                SystemClock.sleep(40);
+                return false;
+            }
+
+            @Override public boolean acknowledged() throws InterruptedException {
+                Reply result = responses.poll(320, TimeUnit.MILLISECONDS);
+                return result != null && result.type == COMMAND && result.attribute == command && result.status == OK;
+            }
+
+            @Override public boolean quiet() {
+                // A no-response write callback can mean only "queued". Allow the final
+                // packets to drain and retry if audio is still flowing.
+                long start = SystemClock.elapsedRealtime();
+                do {
+                    SystemClock.sleep(20);
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - Math.max(start, lastPacket) >= 120) return true;
+                } while (!disconnected && SystemClock.elapsedRealtime() - start < 320);
+                return false;
+            }
+        });
+    }
+
     @Override public void close() {
         receiving = false;
-        if (connection != null) {
-            if (requested) {
-                requested = false;
-                stopFailed = !RemoteMicStop.release(new RemoteMicStop.Link() {
-                    @Override public boolean connected() { return !disconnected; }
-
-                    @Override public boolean idle() {
-                        // A cancelled start or a late retry may still own the write callback.
-                        long end = SystemClock.elapsedRealtime() + 320;
-                        while (commandPending && !disconnected && SystemClock.elapsedRealtime() < end)
-                            SystemClock.sleep(10);
-                        if (commandPending || disconnected) return false;
-                        responses.clear();
-                        return true;
-                    }
-
-                    @Override public boolean sendOff() {
-                        if (writeCommand(false)) return true;
-                        SystemClock.sleep(40);
-                        return false;
-                    }
-
-                    @Override public boolean acknowledged() throws InterruptedException {
-                        Reply result = responses.poll(320, TimeUnit.MILLISECONDS);
-                        return result != null && result.type == COMMAND && result.attribute == command && result.status == OK;
-                    }
-
-                    @Override public boolean quiet() {
-                        // A no-response write callback can mean only "queued". Allow the final
-                        // packets to drain and retry if audio is still flowing.
-                        SystemClock.sleep(110);
-                        return SystemClock.elapsedRealtime() - lastPacket >= 60;
-                    }
-                });
-                if (stopFailed) {
-                    if (context.getSharedPreferences(Device.PREFS, 0).getString("source", "").isEmpty())
-                        Microphone.systemOnly(context);
-                    android.util.Log.w("TideVoice", "Remote stop not confirmed; switched to system audio");
+        try {
+            if (connection == null) return;
+            try {
+                boolean stopped = !requested || stopRemote();
+                boolean restored = restoreSubscription();
+                stopFailed = !stopped || !restored;
+            } finally {
+                if (localNotifications) {
+                    try { connection.notifyAudio(stream, false); }
+                    catch (RuntimeException ignored) { }
                 }
+                if (priorityRaised && !disconnected) {
+                    try { connection.priority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED); }
+                    catch (RuntimeException ignored) { }
+                }
+                // Only unregister this client. The HID keyboard stays connected.
+                try { connection.close(); } catch (RuntimeException ignored) { }
+                connection = null;
             }
-            // Do not disable the shared HID host's CCCD or disconnect the user's keyboard.
-            try { if (stream != null) connection.notifyAudio(stream, false); }
-            catch (RuntimeException ignored) { }
-            if (priorityRaised && !disconnected) {
-                try { connection.priority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED); }
+            if (stopFailed) {
+                if (context.getSharedPreferences(Device.PREFS, 0).getString("source", "").isEmpty())
+                    Microphone.systemOnly(context);
+                android.util.Log.w("TideVoice", "Remote mic or audio subscription did not return to idle");
+            }
+        } finally {
+            if (recording) {
+                recording = false;
+                try { ops.finishOp(AppOpsManager.OPSTR_RECORD_AUDIO, Process.myUid(), context.getPackageName()); }
                 catch (RuntimeException ignored) { }
             }
-            try { connection.close(); } catch (RuntimeException ignored) { }
-            connection = null;
+            receiver.close();
         }
-        if (recording) {
-            recording = false;
-            try { ops.finishOp(AppOpsManager.OPSTR_RECORD_AUDIO, Process.myUid(), context.getPackageName()); }
-            catch (RuntimeException ignored) { }
-        }
-        receiver.close();
     }
 
     private static final class Reply {

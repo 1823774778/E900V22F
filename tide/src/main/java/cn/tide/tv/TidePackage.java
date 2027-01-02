@@ -116,7 +116,7 @@ final class TidePackage {
     }
 
     static TidePackage parse(String ticket, int installed, int expected, PublicKey authority) throws Exception {
-        require(installed > 0 && ticket.length() <= 16384);
+        require(installed >= 41 && ticket.length() <= 16384);
         JSONObject outer = new JSONObject(ticket);
         byte[] body = Base64.getDecoder().decode(outer.getString("payload"));
         verify(authority, body, Base64.getDecoder().decode(outer.getString("signature")));

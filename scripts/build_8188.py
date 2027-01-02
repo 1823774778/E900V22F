@@ -15,7 +15,9 @@ from fh8188.panel import require
 
 ROOT = Path(__file__).resolve().parents[1]
 USB = 'E900V22F-Suite-USB.img'
-VERSION = '1.22.0'
+VERSION = '1.23.0'
+# Publish the signed Tide update alongside the USB release.
+TIDE_OTA = True
 XIAOBAI_CERT = '6e4cead8b3b709913b83a18563cfb9437903626a3acae4ffd092005a09610c0d'
 REMOVED = ['/priv-app/FHStartHome', '/app/Launcher', '/preinstall', '/app/FHMediaCenter', '/app/ExtServiced.apk',
            '/app/SystemXiri_release-2.0.4',
@@ -231,7 +233,7 @@ def assemble(args, work, output):
                   xiaobai_sha256=media.sha256(contract.XIAOBAI_APK),
                   panel_board=panel.BOARD[:-1].decode(),
                   partitions={items[i].sub: media.sha256(path) for i, path in parts.items()},
-                  remote_layouts=remote.REMOTES, image_checks=handoff, online_ota=False, tide_ota=False, hardware_tested=False)
+                  remote_layouts=remote.REMOTES, image_checks=handoff, online_ota=False, tide_ota=TIDE_OTA, hardware_tested=False)
     candidate.replace(output / USB)
     for src, dest in [(contract.XIAOBAI_APK, 'Xiaobai.apk'), (args.halotv, 'HaloTV.apk')]:
         if src.resolve() != (output / dest).resolve():

@@ -23,7 +23,8 @@ CMCC_IDC = '/usr/idc/CMCC_Voice_Remote.idc'
 CMCC_MIC = b'audio.mic = 1\n'
 # Android looks up Vendor_XXXX_Product_YYYY first, then the sanitized device
 # name. These aliases cover otherwise unlisted revisions without changing Generic.
-NAMED_REMOTES = ('CMCC_Voice_Remote', 'SK-RM9300', 'SK_RM9300', 'SKRM9300')
+NAMED_REMOTES = ('CMCC_Voice_Remote', 'CMCC-Voice-Remote', 'CMCCVoiceRemote',
+                 'SK-RM9300', 'SK_RM9300', 'SKRM9300')
 # Do not change Generic.kl, MUTE, VOLUME_MUTE, the M key, or normal keyboard F5.
 REMOTES = (
     '1d5a_c081', '1d5a_c082', '7045_1820', '7545_0180', '005d_0001',
@@ -73,13 +74,16 @@ def layout(pair, old):
     for code, action in before.items():
         if code in (194, 217, 582) and action in ('ASSIST', 'VOICE_ASSIST'):
             changes[code] = 'SEARCH'
-    # Linux KEY_TV / KEY_TV2 and their HID Consumer usages.
+    # Linux KEY_TV / KEY_TV2 and their HID Consumer usages. Android checks
+    # usage before scan. Keep input, power and navigation overrides intact.
+    spare = {None, 'TV', 'GUIDE', 'DVR', 'INFO', 'TV_CONTENTS_MENU',
+             'PROG_RED', 'PROG_GREEN', 'PROG_YELLOW', 'PROG_BLUE', 'STEM_2',
+             *(f'F{n}' for n in range(1, 13))}
     for code, usage in ((377, 0x0c0089), (378, 0x0c0097)):
-        # Use a spare application key so the vendor TV policy cannot consume it before Tide.
-        if before.get(code) in (None, 'TV'):
+        if before.get(code) in spare:
             changes[code] = 'STEM_2'
-        if before.get(code, 'TV') == 'TV' and before.get(('usage', usage)) in (None, 'TV'):
-            changes[('usage', usage)] = 'STEM_2'
+            if before.get(('usage', usage)) in spare:
+                changes[('usage', usage)] = 'STEM_2'
 
     def replace(match):
         tokens = match[1].decode().split()
