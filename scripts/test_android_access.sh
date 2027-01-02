@@ -64,9 +64,14 @@ done
 for action in APPLICATION_DETAILS_SETTINGS action.MANAGE_OVERLAY_PERMISSION action.MANAGE_WRITE_SETTINGS; do
     adb shell cmd package resolve-activity --brief -a "android.settings.$action" -d "package:$pkg" -p cn.tide.tv | grep -F 'HarborActivity'
 done
+# Exercise the same classpath launcher, result pipe and settings writer used on the box.
+sed -n '/^tide_access() {$/,/^}$/p' rootfs/e900-preinstall.sh | \
+    sed "s|/system/priv-app/Tide/Tide.apk|$apk|" >work/fixture/access.sh
+echo 'tide_access "$@"' >>work/fixture/access.sh
+adb push work/fixture/access.sh /data/local/tmp/access.sh
 access() {
     echo "Testing $1 $2"
-    adb shell "CLASSPATH=$apk /system/bin/app_process /system/bin --nice-name=tide-access cn.tide.tv.SystemAccess $uid $pkg $1 $2 00000000-0000-0000-0000-000000000001"
+    adb shell sh /data/local/tmp/access.sh "$uid" "$pkg" "$1" "$2" 00000000-0000-0000-0000-000000000001
 }
 access INSPECT allow
 adb shell settings get global tide_access_snapshot | jq -e '.notifications == true and .fixed == []'

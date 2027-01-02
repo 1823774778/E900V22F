@@ -2,6 +2,7 @@ package cn.tide.tv;
 
 import android.app.AppOpsManager;
 import android.content.ComponentName;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -49,12 +50,12 @@ final class WriteAccess {
                     if (access == Special.LISTENER && !Alerts.available(host)) break;
                     for (ServiceInfo service : info.services) {
                         if (!access.accepts(service)) continue;
-                        String key = access == Special.LISTENER ? "enabled_notification_listeners"
-                                : Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES;
                         ComponentName component = new ComponentName(pkg, service.name);
                         String title = access.title + " · " + service.loadLabel(pm);
                         if (Device.HOME.equals(pkg) && service.name.endsWith(".HomeGuardService")) title = "桌面守护";
-                        row(host, rows, app, title, access.name() + "/" + service.name, listed(host, component, key));
+                        boolean enabled = access == Special.LISTENER ? listed(host, component, "enabled_notification_listeners")
+                                : Shortcuts.serviceEnabled(host, component);
+                        row(host, rows, app, title, access.name() + "/" + service.name, enabled);
                     }
                     break;
                 case BATTERY:
@@ -152,7 +153,34 @@ final class WriteAccess {
         String name = app.loadLabel(host.getPackageManager()).toString();
         rows.add(new Entry(R.drawable.ic_tune, title, enabled ? "已允许" : "未允许", enabled, () ->
                 host.confirm(title, name + "（" + app.packageName + "）\n" + warning(op, enabled), enabled ? "禁止" : "允许",
-                        () -> host.access.request(app.packageName, app.uid, op, !enabled))));
+                        () -> {
+                            if (!op.startsWith("ACCESSIBILITY/")) {
+                                host.access.request(app.packageName, app.uid, op, !enabled);
+                                return;
+                            }
+                            ComponentName service = new ComponentName(app.packageName, op.substring("ACCESSIBILITY/".length()));
+                            boolean changed = accessibility(host, app, service, !enabled);
+                            host.tip(changed ? "无障碍服务设置已生效" : "未能变更无障碍服务");
+                            host.redraw();
+                        })));
+    }
+
+    private static boolean accessibility(HarborActivity host, ApplicationInfo app, ComponentName service, boolean on) {
+        try {
+            PackageManager pm = host.getPackageManager();
+            PackageInfo current = pm.getPackageInfo(app.packageName, 0);
+            android.os.UserManager users = host.getSystemService(android.os.UserManager.class);
+            if (!Device.unlocked(host) || android.os.Process.myUid() >= 100000 || current.applicationInfo.uid != app.uid
+                    || !AccessPolicy.target(app.uid, current.sharedUserId) || users == null
+                    || users.hasUserRestriction(android.os.UserManager.DISALLOW_APPS_CONTROL)) return false;
+            Intent intent = new Intent("android.accessibilityservice.AccessibilityService").setPackage(app.packageName);
+            for (android.content.pm.ResolveInfo item : pm.queryIntentServices(intent, 0)) {
+                if (item.serviceInfo != null && service.getClassName().equals(item.serviceInfo.name)
+                        && Special.ACCESSIBILITY.accepts(item.serviceInfo))
+                    return Shortcuts.configureService(host, service, on);
+            }
+        } catch (PackageManager.NameNotFoundException | SecurityException unavailable) { return false; }
+        return false;
     }
 
     private WriteAccess() { }

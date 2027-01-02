@@ -223,9 +223,12 @@ final class Shortcuts {
     }
 
     boolean enabled() {
+        return serviceEnabled(context, new ComponentName(context, KeyRelay.class));
+    }
+
+    static boolean serviceEnabled(Context context, ComponentName own) {
         String enabled = Settings.Secure.getString(context.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         if (enabled == null) return false;
-        ComponentName own = new ComponentName(context, KeyRelay.class);
         for (String component : enabled.split(":")) {
             if (own.equals(ComponentName.unflattenFromString(component))) return true;
         }
@@ -239,9 +242,12 @@ final class Shortcuts {
     }
 
     boolean configure(boolean on) {
+        return configureService(context, new ComponentName(context, KeyRelay.class), on);
+    }
+
+    static boolean configureService(Context context, ComponentName own, boolean on) {
         String field = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES;
         String before = Settings.Secure.getString(context.getContentResolver(), field);
-        ComponentName own = new ComponentName(context, KeyRelay.class);
         List<String> active = new ArrayList<>();
         if (before != null) {
             for (String name : before.split(":")) {
@@ -257,7 +263,7 @@ final class Shortcuts {
                 Settings.Secure.putString(context.getContentResolver(), field, before);
                 return false;
             }
-            return enabled() == on;
+            return serviceEnabled(context, own) == on;
         } catch (SecurityException denied) {
             return false;
         }

@@ -8,7 +8,7 @@ apply_access() {
     [ "$(am get-current-user)" = 0 ] || return 1
     cmd package list packages -U --user 0 "$pkg" | grep -Fxq "package:$pkg uid:$uid" || return 1
     case "$op" in
-        INSPECT|NOTIFICATIONS|POLICY|PERMISSION/*|LEGACY/*|ACCESSIBILITY/*|LISTENER/*|BATTERY|\
+        INSPECT|NOTIFICATIONS|POLICY|PERMISSION/*|LEGACY/*|LISTENER/*|BATTERY|\
         WRITE_SETTINGS|SYSTEM_ALERT_WINDOW|GET_USAGE_STATS|REQUEST_INSTALL_PACKAGES|PICTURE_IN_PICTURE|RUN_ANY_IN_BACKGROUND)
             tide_access "$uid" "$pkg" "$op" "$choice" "$token" ;;
         *) return 1 ;;
@@ -18,8 +18,12 @@ apply_access() {
 # Always load the image copy. No application-controlled classpath, shell
 # fragments or component names are used to start the system helper.
 tide_access() {
-    CLASSPATH=/system/priv-app/Tide/Tide.apk /system/bin/app_process /system/bin \
-        --nice-name=tide-access cn.tide.tv.SystemAccess "$@"
+    snapshot=$(CLASSPATH=/system/priv-app/Tide/Tide.apk /system/bin/app_process /system/bin \
+        --nice-name=tide-access cn.tide.tv.SystemAccess "$@") || return 1
+    if [ -n "$snapshot" ]; then
+        settings put global tide_access_snapshot "$snapshot" || return 1
+    fi
+    return 0
 }
 
 permission_worker() {
@@ -47,8 +51,11 @@ permission_worker() {
 }
 
 if [ "$1" = permissions ]; then
-    tide_access provision ||
+    if tide_access provision; then
+        am broadcast --user 0 -a cn.tide.tv.action.SYSTEM_READY -n cn.tide.tv/.FirstBoot
+    else
         log -p e -t TideAccess "System settings provisioning failed; check TideAccess logs"
+    fi
     permission_worker
     exit 0
 fi

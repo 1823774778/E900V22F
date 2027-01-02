@@ -12,18 +12,14 @@ import android.content.pm.ResolveInfo;
 import android.os.IBinder;
 import android.os.Process;
 import android.os.UserHandle;
-import android.provider.Settings;
-import android.text.TextUtils;
 
 import org.json.JSONObject;
-import java.util.ArrayList;
 import cn.tide.tv.AccessPolicy.Special;
 import java.util.List;
 
 /** Invoked only by the immutable root provisioning service, never an exported component. */
 public final class SystemAccess {
     static final String SNAPSHOT = "tide_access_snapshot";
-    static final String READY = "cn.tide.tv.action.SYSTEM_READY";
     private static final String PACKAGE = "cn.tide.tv";
 
     public static void main(String[] args) {
@@ -95,8 +91,8 @@ public final class SystemAccess {
             runtime(c, app, op, allow);
             return;
         }
-        if (op.startsWith("LISTENER/") || op.startsWith("ACCESSIBILITY/")) {
-            service(c, app, op, allow);
+        if (op.startsWith("LISTENER/")) {
+            listener(c, app, op, allow);
             return;
         }
         Special special = Special.valueOf(op);
@@ -170,40 +166,20 @@ public final class SystemAccess {
                 int.class, int.class, UserHandle.class).invoke(pm, permission, pkg, allow ? 3 : 1, 1, Process.myUserHandle());
     }
 
-    private static void service(Context c, PackageInfo app, String op, boolean allow) throws Exception {
-        boolean listener = op.startsWith("LISTENER/");
-        ComponentName component = new ComponentName(app.packageName, op.substring(op.indexOf('/') + 1));
-        String action = listener ? "android.service.notification.NotificationListenerService"
-                : "android.accessibilityservice.AccessibilityService";
-        Special special = listener ? Special.LISTENER : Special.ACCESSIBILITY;
+    private static void listener(Context c, PackageInfo app, String op, boolean allow) throws Exception {
+        ComponentName component = new ComponentName(app.packageName, op.substring("LISTENER/".length()));
+        Intent action = new Intent("android.service.notification.NotificationListenerService").setPackage(app.packageName);
         boolean found = false;
-        for (ResolveInfo item : c.getPackageManager().queryIntentServices(new Intent(action).setPackage(app.packageName), 0)) {
+        for (ResolveInfo item : c.getPackageManager().queryIntentServices(action, 0)) {
             if (item.serviceInfo != null && component.getClassName().equals(item.serviceInfo.name)
-                    && special.accepts(item.serviceInfo)) found = true;
+                    && Special.LISTENER.accepts(item.serviceInfo)) found = true;
         }
-        if (!found) throw new SecurityException("Unrecognized service");
-        if (listener) {
-            notifyCall("setNotificationListenerAccessGrantedForUser",
-                    new Class<?>[]{ComponentName.class, int.class, boolean.class}, component, 0, allow);
-            if ((Boolean) notifyCall("isNotificationListenerAccessGrantedForUser",
-                    new Class<?>[]{ComponentName.class, int.class}, component, 0) != allow)
-                throw new IllegalStateException("Listener unchanged");
-            return;
-        }
-        String key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES;
-        String raw = Settings.Secure.getString(c.getContentResolver(), key);
-        List<String> active = new ArrayList<>();
-        if (raw != null) for (String part : raw.split(":"))
-            if (!part.isEmpty() && !component.equals(ComponentName.unflattenFromString(part))) active.add(part);
-        if (allow) active.add(component.flattenToString());
-        String value = TextUtils.join(":", active);
-        if (!Settings.Secure.putString(c.getContentResolver(), key, value)
-                || !value.equals(Settings.Secure.getString(c.getContentResolver(), key)))
-            throw new IllegalStateException("Service unchanged");
-        if (allow && !Settings.Secure.putInt(c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 1)) {
-            Settings.Secure.putString(c.getContentResolver(), key, raw);
-            throw new IllegalStateException("Accessibility disabled");
-        }
+        if (!found) throw new SecurityException("Unrecognized notification listener");
+        notifyCall("setNotificationListenerAccessGrantedForUser",
+                new Class<?>[]{ComponentName.class, int.class, boolean.class}, component, 0, allow);
+        if ((Boolean) notifyCall("isNotificationListenerAccessGrantedForUser",
+                new Class<?>[]{ComponentName.class, int.class}, component, 0) != allow)
+            throw new IllegalStateException("Listener unchanged");
     }
 
     // Never put package names, permission names or notification content into global settings.
@@ -225,8 +201,10 @@ public final class SystemAccess {
             if (AccessPolicy.permission(info.protectionLevel) && fixed(pm, permission, app.packageName)) locked.put(i);
         }
         value.put("fixed", locked);
-        if (!Settings.Global.putString(c.getContentResolver(), SNAPSHOT, value.toString()))
-            throw new IllegalStateException("Snapshot not saved");
+        // This command has no application record. Only the stock settings CLI can use
+        // the settings provider here. Hand it the result via the worker's private pipe.
+        System.out.println(value);
+        System.out.flush();
     }
 
     private static void provision(Context c) throws Exception {
@@ -255,7 +233,6 @@ public final class SystemAccess {
         }
         for (String action : SettingsRoutes.GENERAL) preferred(pm, action, false);
         for (String action : SettingsRoutes.APPLICATION) preferred(pm, action, true);
-        c.sendBroadcast(new Intent(READY).setComponent(new ComponentName(PACKAGE, PACKAGE + ".FirstBoot")));
     }
 
     private static void preferred(PackageManager pm, String action, boolean data) {
