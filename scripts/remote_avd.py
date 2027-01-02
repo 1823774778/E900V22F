@@ -1,5 +1,6 @@
 """Drive the Android 9 accessibility filter through two virtual HID devices."""
 import json
+import re
 import subprocess
 import time
 
@@ -23,6 +24,20 @@ def wait_for(condition, message):
 
 def bubble():
     return '小潮语音浮窗' in shell('dumpsys', 'window', 'windows')
+
+
+def screen(pattern, absent=None):
+    path = '/data/local/tmp/tide-after-voice.xml'
+    for _ in range(5):
+        try:
+            shell('uiautomator', 'dump', path)
+            xml = shell('cat', path)
+            if re.search(pattern, xml) and (absent is None or not re.search(absent, xml)):
+                return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            pass
+        time.sleep(.5)
+    raise AssertionError('missing settings screen ' + pattern)
 
 
 def run(device):
@@ -56,9 +71,20 @@ def run(device):
                    for line in shell('dumpsys', 'window', 'windows').splitlines()), 'overlay took focus'
         press(key)
         wait_for(lambda: not bubble(), 'overlay did not release the remote')
-    press(0x28)  # The first Enter must open Ethernet details. Checked by the caller.
+    press(0x28)  # The first Enter must open Ethernet details.
     assert not bubble(), 'late callback reopened voice'
+    # Read the result after dispatch, with the same HID devices still present.
+    # Removing the last keyboard can recreate the Activity and reset its page.
+    time.sleep(.5)
+    screen('网络接口|未连接网线')
+    press(0x29)
+    screen('有线网络', '网络接口|未连接网线')
+    shell('input', 'keyevent', 'KEYCODE_HOME')
+    wait_for(lambda: any('mCurrentFocus=' in line and 'HarborActivity' not in line and 'null' not in line
+             for line in shell('dumpsys', 'window', 'windows').splitlines()),
+             'Home did not leave settings')
     print('Verified desktop F5 isolation, two HID wake-ups, exit by Escape and D-pad, and underlying focus.')
+    print('Verified the first Enter, Back and Home after voice, before removing the virtual keyboards.')
 
 
 if __name__ == '__main__':

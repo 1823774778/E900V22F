@@ -167,11 +167,4 @@ timeout 120 adb shell am instrument -w -r cn.tide.tv.test/cn.tide.tv.RemoteTest 
 grep -F 'key releases, CMCC audio rollback and Vosk passed' work/instrumentation.txt
 grep -F 'INSTRUMENTATION_CODE: -1' work/instrumentation.txt
 python3 scripts/remote_avd.py
-check_screen '网络接口|未连接网线'
-adb shell input keyevent KEYCODE_BACK
-check_screen '有线网络'
-if grep -Eq '网络接口|未连接网线' work/network.xml; then exit 1; fi
-adb shell input keyevent KEYCODE_HOME
-sleep 1
-if adb shell dumpsys window windows | grep 'mCurrentFocus=' | grep -Fq HarborActivity; then exit 1; fi
 echo 'Verified D-pad, OK, Back and Home after repeated voice overlay sessions.'
