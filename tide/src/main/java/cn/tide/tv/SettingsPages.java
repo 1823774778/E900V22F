@@ -182,6 +182,10 @@ final class SettingsPages {
                 Microphone.select(host, null);
                 host.onBackPressed();
             }));
+            list.add(new Entry(R.drawable.ic_mic, Microphone.SYSTEM_LABEL, "使用 Android 音频输入", () -> {
+                Microphone.systemOnly(host);
+                host.onBackPressed();
+            }));
             for (android.media.AudioDeviceInfo input : Microphone.devices(host)) {
                 list.add(new Entry(R.drawable.ic_mic, Microphone.name(input), "选择此设备", () -> {
                     Microphone.select(host, input);

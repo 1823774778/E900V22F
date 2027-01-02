@@ -40,7 +40,10 @@ final class VoiceBubble implements AssistantSession.Surface {
         windows = service.getSystemService(WindowManager.class);
     }
 
-    boolean showing() { return orb != null; }
+    boolean showing() {
+        return orb != null && orb.isAttachedToWindow() && orb.isShown()
+                && orb.getWindowVisibility() == android.view.View.VISIBLE;
+    }
 
     private boolean available() {
         return Device.unlocked(service) && service.getSystemService(PowerManager.class).isInteractive();
@@ -105,6 +108,12 @@ final class VoiceBubble implements AssistantSession.Surface {
                     .setOngoing(true).setOnlyAlertOnce(true).build();
             service.startForeground(NOTICE, note);
             orb = new GlassOrb(service);
+            orb.addOnAttachStateChangeListener(new android.view.View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(android.view.View view) { }
+                @Override public void onViewDetachedFromWindow(android.view.View view) {
+                    if (orb == view) main.post(() -> { if (orb == view) dismiss(); });
+                }
+            });
             windows.addView(orb, params);
             conversation = new AssistantSession(service, this, buttons);
             return true;
@@ -115,8 +124,15 @@ final class VoiceBubble implements AssistantSession.Surface {
         }
     }
 
+    static boolean consumesConfirm(boolean visible, boolean listening, boolean confirmation) {
+        return visible && (listening || confirmation);
+    }
+
     boolean handle(int code) {
-        if (!showing()) return false;
+        if (!showing()) {
+            if (orb != null) dismiss();
+            return false;
+        }
         switch (code) {
             case KeyEvent.KEYCODE_BACK:
             case KeyEvent.KEYCODE_ESCAPE:
@@ -126,6 +142,11 @@ final class VoiceBubble implements AssistantSession.Surface {
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
                 Runnable action = confirm;
+                // Once capture ends, OK belongs to the foreground application again.
+                if (!consumesConfirm(showing(), conversation.listening(), action != null)) {
+                    dismiss();
+                    return false;
+                }
                 if (action == null) press();
                 else if (available()) {
                     confirm = null;
@@ -154,7 +175,7 @@ final class VoiceBubble implements AssistantSession.Surface {
     @Override public void display(String prompt, String text, String credit, String action) {
         confirm = null;
         orb.present("小潮   ·   " + prompt, text, credit + "     返回关闭");
-        expire(conversation.busy() ? 45000 : Math.max(10000, text.length() * 300L));
+        expire(conversation.busy() ? 45000 : Math.max(20000, text.length() * 300L));
     }
 
     @Override public void listening(String device) {
@@ -165,6 +186,7 @@ final class VoiceBubble implements AssistantSession.Surface {
 
     @Override public void partial(String text, float intensity) {
         orb.sound(text, intensity);
+        if (!text.isEmpty()) expire(25000);
     }
 
     @Override public void answerText(String text) {
@@ -185,13 +207,18 @@ final class VoiceBubble implements AssistantSession.Surface {
         main.removeCallbacks(timeout);
         waiting = null;
         confirm = null;
-        if (conversation != null) conversation.close();
-        conversation = null;
+        AssistantSession active = conversation;
         GlassOrb previous = orb;
+        conversation = null;
         orb = null;
         try {
+            if (active != null) active.close();
+        } catch (RuntimeException unavailable) {
+            android.util.Log.w("TideVoice", "Assistant cleanup interrupted");
+        }
+        try {
             if (previous != null) windows.removeViewImmediate(previous);
-        } catch (IllegalArgumentException detached) {
+        } catch (RuntimeException detached) {
             // The display or accessibility token was already removed by the system.
         } finally {
             service.stopForeground(Service.STOP_FOREGROUND_REMOVE);

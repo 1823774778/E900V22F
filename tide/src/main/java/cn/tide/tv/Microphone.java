@@ -30,6 +30,8 @@ final class Microphone {
         void finished(String words, String error, boolean interrupted);
     }
 
+    static final String SYSTEM = "system-audio";
+    static final String SYSTEM_LABEL = "系统收音 · 跳过遥控器直连";
     private static final int MAX_MS = SpeechBuffer.SECONDS * 1000;
     private static final ExecutorService CAPTURE = Executors.newSingleThreadExecutor();
     private static final ExecutorService RECOGNITION = Executors.newSingleThreadExecutor();
@@ -42,7 +44,13 @@ final class Microphone {
         if (standby != null) return;
         if (model == null) {
             if (!SpeechFiles.SPEECH.ready(app)) throw new IllegalStateException("speech model missing");
-            model = new Model(SpeechFiles.SPEECH.file(app).getAbsolutePath());
+            java.io.File source = SpeechFiles.SPEECH.file(app);
+            java.io.File folder = SpeechFiles.decoderFolder(source);
+            try { model = new Model(folder.getAbsolutePath()); }
+            catch (java.io.IOException failed) {
+                if (folder.equals(source)) throw failed;
+                model = new Model(source.getAbsolutePath());
+            }
         }
         Recognizer next = new Recognizer(model, RATE);
         try {
@@ -75,6 +83,8 @@ final class Microphone {
     private volatile boolean cancelled, interrupted;
     private volatile float intensity;
     private long nextMeter;
+    private volatile boolean remoteStopFailed;
+    private final java.util.concurrent.CountDownLatch released = new java.util.concurrent.CountDownLatch(1);
 
     Microphone(Context context, Listener listener) {
         this.app = context.getApplicationContext();
@@ -107,15 +117,23 @@ final class Microphone {
         context.getSharedPreferences(Device.PREFS, 0).edit().putString("source", d == null ? "" : name(d)).apply();
     }
 
+    static void systemOnly(Context context) {
+        context.getSharedPreferences(Device.PREFS, 0).edit().putString("source", SYSTEM).apply();
+    }
+
     static String label(Context context) {
         String value = context.getSharedPreferences(Device.PREFS, 0).getString("source", "");
+        if (SYSTEM.equals(value)) return SYSTEM_LABEL;
         if (value.isEmpty()) return CmccMicrophone.cmccDevice() == null ? "系统自动选择" : "自动 · 优先移动遥控器";
         for (AudioDeviceInfo d : devices(context)) if (value.equals(name(d))) return value;
         return "所选设备已断开";
     }
 
     void begin() {
-        CAPTURE.execute(this::capture);
+        CAPTURE.execute(() -> {
+            try { capture(); }
+            finally { released.countDown(); }
+        });
         RECOGNITION.execute(this::recognize);
     }
 
@@ -157,6 +175,21 @@ final class Microphone {
         } finally {
             buffer.discard();
         }
+        if (cancelled) return;
+        // Do not launch an application or start a heavy local answer while the handset
+        // may still be in microphone mode. No waiting takes place on the UI thread.
+        if (!words.isEmpty()) {
+            String recognized = words;
+            post(() -> listener.partial(recognized, 0));
+        }
+        try {
+            if (!released.await(2500, java.util.concurrent.TimeUnit.MILLISECONDS))
+                error = "收音设备未能及时释放，请检查遥控器连接";
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            error = "收音已中断，请重试";
+        }
+        if (remoteStopFailed) error = "未确认遥控器关麦，已切到系统收音。请检查遥控器连接。";
         String result = words;
         String problem = error;
         post(() -> {
@@ -168,7 +201,7 @@ final class Microphone {
     }
 
     private String transcribe(Recognizer recognizer) throws Exception {
-        short[] batch = new short[RATE / 10];
+        short[] batch = new short[RATE / 5];
         SpeechEndpoint endpoint = new SpeechEndpoint();
         String previous = "";
         long nextPreview = 0;
@@ -178,16 +211,18 @@ final class Microphone {
                 int count = buffer.read(batch);
                 if (count == 0 || cancelled) break;
                 samples += count;
+                endpoint.audio(batch, count);
                 if (recognizer.acceptWaveForm(batch, count)) {
+                    if (!previous.isEmpty() || samples >= RATE * 5) buffer.finish();
                     String words = text(recognizer.getResult(), "text");
-                    if (!words.isEmpty() || samples >= RATE * 5) return words;
-                    endpoint.update("", samples);
+                    if (!words.isEmpty() || samples >= RATE * 5 || !previous.isEmpty()) return words;
+                    endpoint = new SpeechEndpoint();
                     recognizer.setEndpointerDelays(5.5f, SpeechEndpoint.NORMAL, SpeechBuffer.SECONDS);
                     continue;
                 }
                 long now = SystemClock.elapsedRealtime();
-                if (now < nextPreview || samples < RATE / 5) continue;
-                nextPreview = now + 80;
+                if (now < nextPreview || samples < RATE / 10) continue;
+                nextPreview = now + (previous.isEmpty() ? 50 : 70);
                 String partial = text(recognizer.getPartialResult(), "partial");
                 if (endpoint.update(partial, samples)) {
                     recognizer.setEndpointerDelays(5.5f, endpoint.delay(), SpeechBuffer.SECONDS);
@@ -197,8 +232,13 @@ final class Microphone {
                     previous = partial;
                     post(() -> listener.partial(partial, intensity));
                 }
+                if (endpoint.canFinalize() && buffer.caughtUp()) {
+                    // Drain the tail and ask Vosk for a final result. Never run partial text.
+                    buffer.finish();
+                }
             }
-            return cancelled || samples == 0 ? "" : text(recognizer.getFinalResult(), "text");
+            if (cancelled || samples == 0) return "";
+            return text(recognizer.getFinalResult(), "text");
         } finally {
             Arrays.fill(batch, (short) 0);
         }
@@ -214,7 +254,7 @@ final class Microphone {
         try {
             String selected = app.getSharedPreferences(Device.PREFS, 0).getString("source", "");
             if (selected.isEmpty() && CmccMicrophone.supported(app) && remote(pcm)) return;
-            if (!buffer.ended()) record(pcm, selected);
+            if (!buffer.ended() && !remoteStopFailed) record(pcm, SYSTEM.equals(selected) ? "" : selected);
         } catch (RuntimeException | LinkageError unavailable) {
             buffer.fail("无法收音，请检查麦克风和录音权限");
         } finally {
@@ -237,7 +277,8 @@ final class Microphone {
 
     private boolean remote(short[] pcm) {
         boolean received = false;
-        try (CmccMicrophone mic = new CmccMicrophone(app, buffer::ended)) {
+        CmccMicrophone remote = new CmccMicrophone(app, buffer::ended);
+        try (CmccMicrophone mic = remote) {
             if (!mic.open()) return false;
             long start = SystemClock.elapsedRealtime();
             long last = start;
@@ -263,6 +304,9 @@ final class Microphone {
             throw denied;
         } catch (RuntimeException | LinkageError unavailable) {
             if (received) throw unavailable;
+        } finally {
+            remoteStopFailed = remote.stopFailed();
+            timing("remote-released");
         }
         return received;
     }

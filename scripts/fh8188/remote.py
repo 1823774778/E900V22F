@@ -23,7 +23,7 @@ CMCC_IDC = '/usr/idc/CMCC_Voice_Remote.idc'
 CMCC_MIC = b'audio.mic = 1\n'
 # Android looks up Vendor_XXXX_Product_YYYY first, then the sanitized device
 # name. These aliases cover otherwise unlisted revisions without changing Generic.
-NAMED_REMOTES = ('CMCC_Voice_Remote', 'SK-RM9300')
+NAMED_REMOTES = ('CMCC_Voice_Remote', 'SK-RM9300', 'SK_RM9300', 'SKRM9300')
 # Do not change Generic.kl, MUTE, VOLUME_MUTE, the M key, or normal keyboard F5.
 REMOTES = (
     '1d5a_c081', '1d5a_c082', '7045_1820', '7545_0180', '005d_0001',

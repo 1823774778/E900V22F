@@ -81,7 +81,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     private Bindings bindings;
     private Shortcuts shortcuts;
     private boolean started;
-    private boolean scanMode, detectOnly, pickAfterCapture, compareTv, sawDirection;
+    private boolean scanMode, detectOnly, pickAfterCapture, compareTv, sawDirection, noTvEvent;
     private String calibration;
     private TextView keyTitle, keyDetail, keyHint;
     private final Runnable silence = () -> {
@@ -89,7 +89,9 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         keyTitle.setText(sawDirection ? "方向键已收到，未收到新按键" : "还没有收到按键");
         keyDetail.setText(sawDirection ? "如果刚才按过 TV，它可能只发出红外码。请查看 SK-RM9300 学习方法。"
                 : "先按方向键，检查遥控器是否正常连接，再短按 TV 键。");
-        keyHint.setText("可以继续检测，或按返回查看 TV 键与遥控器检测");
+        noTvEvent = compareTv && sawDirection;
+        keyHint.setText(noTvEvent ? "确定查看「双击语音键代替 TV」  ·  返回查看红外学习方法"
+                : "可以继续检测，或按返回查看 TV 键与遥控器检测");
     };
 
     @Override protected void onCreate(Bundle saved) {
@@ -330,7 +332,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
                         else select(id, false);
                     });
             navigation.add(row);
-            badge(row, id == 0 && Device.wifiConnected(this) ? R.drawable.ic_network : SYMBOLS[id], 18, 15, 46);
+            badge(row, SYMBOLS[id], 18, 15, 46);
             label(row, TITLES[id], 27, TEXT, 85, 0, 254, 76, LEFT, true).setTag(TEXT);
             icon(row, R.drawable.ic_chevron, MUTED, 346, 24, 28).setTag(MUTED);
             row.setBackground(id == tile ? shape(HaloSettingsMaterial.railCurrent, 0, 26) : null);
@@ -392,9 +394,14 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
             });
             focusables.add(row);
             boolean slider = i == 0 && tile == 1 && path.size() == 1 && sheet.tab == 0 && entry.symbol == R.drawable.ic_audio;
-            TextView title = label(row, entry.title, 25, TEXT, 26, 0, slider ? 292 : 440, 70, LEFT, true);
-            TextView value = label(row, slider ? "" : entry.note, 23, MUTED, 475, 0,
-                    entry.checked == null ? 435 : 386, 70, RIGHT, false);
+            boolean pair = tile == 0 && entry.note != null && entry.note.contains("\nIPv6");
+            TextView title = label(row, entry.title, 25, TEXT, 26, 0, pair ? 210 : slider ? 292 : 440, 70, LEFT, true);
+            TextView value = label(row, slider ? "" : entry.note, pair ? 22 : 23, MUTED, pair ? 240 : 475, 0,
+                    pair ? 664 : entry.checked == null ? 435 : 386, 70, pair ? LEFT : RIGHT, false);
+            if (pair) {
+                value.setMaxLines(2);
+                value.setAutoSizeTextTypeUniformWithConfiguration(16, 22, 1, android.util.TypedValue.COMPLEX_UNIT_PX);
+            }
             if (slider) volume = put(row, new VolumeStrip(this, false), 350, 6, 593, 58);
             else if (entry.checked == null) icon(row, R.drawable.ic_chevron, MUTED, 922, 23, 24).setTag(MUTED);
             else {
@@ -411,8 +418,9 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
                 group.invalidate();
                 if (!focused) return;
                 sheet.selected = index;
-                hint.setText(slider ? "左右调节媒体音量，确定切换静音，返回分类" :
-                        entry.title + (android.text.TextUtils.isEmpty(entry.note) ? "" : "  ·  " + entry.note));
+                if (pair) hint.setText(path.size() == 1 ? "确定查看有线网络详情" : "确定查看完整地址");
+                else if (slider) hint.setText("左右调节媒体音量，确定切换静音，返回分类");
+                else hint.setText(entry.title + (android.text.TextUtils.isEmpty(entry.note) ? "" : "  ·  " + entry.note));
             });
         }
     }
@@ -438,7 +446,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
 
     void capture(boolean diagnostics) {
         pickAfterCapture = false;
-        compareTv = sawDirection = false;
+        compareTv = sawDirection = noTvEvent = false;
         scanMode = true;
         detectOnly = diagnostics;
         fresh(0);
@@ -466,6 +474,13 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     @Override public void inspect(Shortcuts.Stroke stroke) {
         if (!scanMode) return;
         page.removeCallbacks(silence);
+        if (noTvEvent && stroke.confirm) {
+            clearCapture();
+            redraw();
+            RemoteHelp.backup(this, shortcuts).click.run();
+            return;
+        }
+        noTvEvent = false;
         keyTitle.setText(stroke.title);
         keyDetail.setText(stroke.description);
         if (compareTv) {

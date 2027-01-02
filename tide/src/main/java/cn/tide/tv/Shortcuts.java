@@ -33,7 +33,7 @@ final class Shortcuts {
 
     static final class Stroke {
         final String id, title, description;
-        final boolean bindable, direction;
+        final boolean bindable, direction, confirm;
 
         Stroke(KeyEvent event) {
             InputDevice source = event.getDevice();
@@ -41,6 +41,8 @@ final class Shortcuts {
             int code = event.getKeyCode();
             int scan = event.getScanCode();
             String name = source == null ? "系统转发" : source.getName();
+            confirm = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
+                    || code == KeyEvent.KEYCODE_NUMPAD_ENTER;
             direction = code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT;
             boolean carrier = RemoteKeys.mobile(name);
             boolean remote = physical && (carrier || knownRemote(source) || (source.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC
@@ -221,6 +223,10 @@ final class Shortcuts {
         }
         if (!ok) SeaActivity.notice(context, "目标不可用，请重新选择按键功能");
     }
+
+    boolean doubleVoice() { return prefs.getBoolean("double-voice-tv", false); }
+
+    void doubleVoice(boolean enabled) { prefs.edit().putBoolean("double-voice-tv", enabled).apply(); }
 
     boolean enabled() {
         return serviceEnabled(context, new ComponentName(context, KeyRelay.class));

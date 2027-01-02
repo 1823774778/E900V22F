@@ -15,6 +15,11 @@ final class RemoteKeys {
         if (!physical) return false;
         // Consumer usage mappings can arrive without the Linux KEY_TV scan code.
         if (matched && key == KeyEvent.KEYCODE_STEM_2) return true;
+        // Linux KEY_TV / KEY_TV2 can arrive as an application function key on
+        // carrier layouts. Do not repurpose normal F-keys, TV power or navigation.
+        if (matched && (scan == 377 || scan == 378)
+                && ((key >= KeyEvent.KEYCODE_F1 && key <= KeyEvent.KEYCODE_F12)
+                || key == KeyEvent.KEYCODE_GUIDE || key == KeyEvent.KEYCODE_DVR)) return true;
         return (scan == 377 || scan == 378) && (key == KeyEvent.KEYCODE_UNKNOWN
                 || key == KeyEvent.KEYCODE_TV_INPUT || key == KeyEvent.KEYCODE_STEM_2);
     }

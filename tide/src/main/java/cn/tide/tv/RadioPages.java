@@ -10,9 +10,7 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.LinkProperties;
 import android.net.NetworkCapabilities;
-import android.net.wifi.ScanResult;
-import android.net.wifi.WifiConfiguration;
-import android.net.wifi.WifiManager;
+import android.net.NetworkRequest;
 import android.provider.Settings;
 
 import java.util.ArrayList;
@@ -26,6 +24,17 @@ final class RadioPages {
     private final HarborActivity host;
     private final Map<String, BluetoothDevice> discovered = new LinkedHashMap<>();
     private boolean scanning;
+    private ConnectivityManager watching;
+    private final ConnectivityManager.NetworkCallback ethernetChanges = new ConnectivityManager.NetworkCallback() {
+        @Override public void onLinkPropertiesChanged(Network network, LinkProperties properties) { refreshNetwork(); }
+        @Override public void onLost(Network network) { refreshNetwork(); }
+    };
+
+    private void refreshNetwork() {
+        host.page.post(() -> {
+            if (watching != null && (host.showing("网络连接") || host.showing("有线网络"))) host.refreshSoon();
+        });
+    }
     private final Runnable leaveUnavailable = this::leaveIfMissing;
 
     RadioPages(HarborActivity host) {
@@ -48,184 +57,92 @@ final class RadioPages {
         filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
         filter.addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
         filter.addAction(BluetoothDevice.ACTION_FOUND);
-        filter.addAction(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION);
         filter.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
-        filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
         filter.addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED);
         filter.addAction(android.hardware.usb.UsbManager.ACTION_USB_DEVICE_DETACHED);
         host.registerReceiver(changes, filter);
+        ConnectivityManager manager = host.getSystemService(ConnectivityManager.class);
+        if (manager != null) try {
+            manager.registerNetworkCallback(new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build(), ethernetChanges);
+            watching = manager;
+        } catch (RuntimeException unavailable) {
+            // The connectivity broadcast and manual refresh still work on vendor builds.
+        }
     }
 
     void pause() {
         host.page.removeCallbacks(leaveUnavailable);
         stopScan();
         host.unregisterReceiver(changes);
+        if (watching != null) {
+            try { watching.unregisterNetworkCallback(ethernetChanges); }
+            catch (RuntimeException ignored) { }
+            watching = null;
+        }
     }
 
     private void leaveIfMissing() {
         if (Device.bluetooth(host) == null && host.showing("蓝牙与配件")) host.onBackPressed();
     }
 
+    private List<WiredNetwork> interfaces() {
+        List<WiredNetwork> result = new ArrayList<>();
+        ConnectivityManager manager = host.getSystemService(ConnectivityManager.class);
+        if (manager == null) return result;
+        for (Network network : manager.getAllNetworks()) {
+            NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+            if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                    || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+            LinkProperties links = manager.getLinkProperties(network);
+            if (links == null) continue;
+            WiredNetwork wired = new WiredNetwork(links.getInterfaceName());
+            for (android.net.LinkAddress item : links.getLinkAddresses())
+                wired.addresses.add(item.getAddress(), item.getPrefixLength());
+            for (android.net.RouteInfo route : links.getRoutes())
+                if (route.isDefaultRoute()) wired.gateways.add(route.getGateway(), -1);
+            for (java.net.InetAddress server : links.getDnsServers()) wired.dns.add(server, -1);
+            result.add(wired);
+        }
+        return result;
+    }
+
     void network() {
         host.menu("潮汐设置", "网络连接", () -> {
             List<Entry> result = new ArrayList<>();
-            result.add(new Entry(R.drawable.ic_signal, Device.connection(host), Device.address(host), host::redraw));
-            WifiManager wifi = Device.wifi(host);
-            if (wifi != null) {
-                boolean enabled;
-                try {
-                    enabled = wifi.isWifiEnabled();
-                } catch (RuntimeException lost) {
-                    return wiredEntries(result);
-                }
-                result.add(new Entry(R.drawable.ic_network, "无线网络", enabled ? "已开启" : "已关闭", enabled, () -> {
-                    WifiManager current = Device.wifi(host);
-                    if (current == null) { host.redraw(); return; }
-                    try {
-                        if (current.setWifiEnabled(!enabled)) return;
-                    } catch (RuntimeException unavailable) {
-                        // Newer systems manage this from the system panel.
-                    }
-                    if (Device.wifi(host) == null) host.redraw();
-                    else host.tip("无线网络开关不可用");
-                }));
-                result.add(new Entry(R.drawable.ic_tune, "选择无线网络", "连接或管理已保存的网络",
-                        () -> {
-                            if (Device.wifi(host) != null) scanWifi();
-                            else host.redraw();
-                        }));
+            List<WiredNetwork> networks = interfaces();
+            if (networks.isEmpty()) {
+                result.add(new Entry(R.drawable.ic_lan, "有线网络", "未连接 · 查看详情", this::ethernet));
             }
-            return wiredEntries(result);
+            for (WiredNetwork wired : networks) {
+                String title = networks.size() == 1 ? "有线网络" : "有线网络 · " + wired.name;
+                result.add(new Entry(R.drawable.ic_lan, title, wired.addresses.text(0), this::ethernet));
+            }
+            return result;
         });
-    }
-
-    private List<Entry> wiredEntries(List<Entry> result) {
-        if (host.getSystemService(ConnectivityManager.class) != null
-                && (host.getPackageManager().hasSystemFeature("android.hardware.ethernet")
-                || Device.hasTransport(host, NetworkCapabilities.TRANSPORT_ETHERNET)
-                || new java.io.File("/sys/class/net/eth0").exists()))
-            result.add(new Entry(R.drawable.ic_lan, "有线网络", "IP 地址、网关与 DNS", this::ethernet));
-        android.location.LocationManager locations = host.getSystemService(android.location.LocationManager.class);
-        if (locations != null && (Device.wifi(host) != null || Device.bluetooth(host) != null)) {
-            boolean location = locations.isLocationEnabled();
-            result.add(new Entry(R.drawable.ic_globe, "位置服务", "搜索附近无线设备", location, () ->
-                    host.confirm("位置服务", location ? "关闭后可能无法扫描无线设备。" : "允许系统定位以便扫描无线设备。",
-                            location ? "关闭" : "开启", () -> {
-                                try {
-                                    Settings.Secure.putInt(host.getContentResolver(), "location_mode", location ? 0 : 3);
-                                    host.refreshSoon();
-                                } catch (SecurityException denied) { host.tip("无法修改位置服务"); }
-                            })));
-        }
-        return result;
     }
 
     private void ethernet() {
         host.menu("网络连接", "有线网络", () -> {
             List<Entry> rows = new ArrayList<>();
-            ConnectivityManager manager = host.getSystemService(ConnectivityManager.class);
-            for (Network network : manager.getAllNetworks()) {
-                NetworkCapabilities caps = manager.getNetworkCapabilities(network);
-                if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) continue;
-                LinkProperties links = manager.getLinkProperties(network);
-                if (links == null) continue;
-                rows.add(new Entry(R.drawable.ic_lan, "网络接口", links.getInterfaceName(), host::redraw));
-                for (android.net.LinkAddress address : links.getLinkAddresses())
-                    rows.add(new Entry(R.drawable.ic_dot, "IP 地址", address.toString(), host::redraw));
-                for (android.net.RouteInfo route : links.getRoutes())
-                    if (route.isDefaultRoute() && route.getGateway() != null)
-                        rows.add(new Entry(R.drawable.ic_dot, "网关", route.getGateway().getHostAddress(), host::redraw));
-                for (java.net.InetAddress server : links.getDnsServers())
-                    rows.add(new Entry(R.drawable.ic_globe, "DNS", server.getHostAddress(), host::redraw));
+            for (WiredNetwork wired : interfaces()) {
+                rows.add(new Entry(R.drawable.ic_lan, "网络接口", wired.name + " · 确定刷新", host::redraw));
+                addPairs(rows, "IP 地址", wired.addresses);
+                addPairs(rows, "网关", wired.gateways);
+                addPairs(rows, "DNS", wired.dns);
             }
             if (rows.isEmpty()) rows.add(new Entry(R.drawable.ic_lan, "未连接网线", "重新检查", host::redraw));
             return rows;
         });
     }
 
-    private void scanWifi() {
-        WifiManager wifi = Device.wifi(host);
-        if (wifi == null || !wifi.isWifiEnabled()) { host.tip("请先开启无线网络"); return; }
-        host.permission(android.Manifest.permission.ACCESS_FINE_LOCATION, () -> {
-            if (!host.showing("选择无线网络")) host.menu("网络连接", "选择无线网络", this::networks);
-            try {
-                if (!wifi.startScan()) host.tip("暂时无法扫描，显示已有结果");
-            } catch (RuntimeException failed) { host.tip("请检查位置服务和无线网络"); }
-        });
-    }
-
-    private List<Entry> networks() {
-        List<Entry> rows = new ArrayList<>();
-        rows.add(new Entry(R.drawable.ic_network, "重新扫描", "搜索附近的无线网络", this::scanWifi));
-        WifiManager wifi = Device.wifi(host);
-        if (wifi == null) return rows;
-        try {
-            List<WifiConfiguration> known = wifi.getConfiguredNetworks();
-            java.util.Set<String> saved = new java.util.HashSet<>();
-            int current = wifi.getConnectionInfo().getNetworkId();
-            if (known != null) for (WifiConfiguration profile : known) {
-                if (profile.SSID == null) continue;
-                saved.add(profile.SSID);
-                String label = profile.SSID.replaceAll("^\"|\"$", "");
-                rows.add(new Entry(R.drawable.ic_network, label, profile.networkId == current ? "已连接" : "已保存",
-                        () -> host.menu("无线网络", label, () -> {
-                            List<Entry> choices = new ArrayList<>();
-                            choices.add(new Entry(R.drawable.ic_network, "连接", label, () -> connect(wifi, profile.networkId)));
-                            choices.add(new Entry(R.drawable.ic_remove, "忘记网络", label, () ->
-                                    host.confirm("忘记网络", label, "移除", () -> {
-                                        try {
-                                            if (wifi.removeNetwork(profile.networkId)) host.onBackPressed();
-                                            else host.tip("无法移除此网络");
-                                        } catch (RuntimeException unavailable) { host.tip("无线网络不可用"); }
-                                    })));
-                            return choices;
-                        })));
-            }
-            for (ScanResult ap : wifi.getScanResults()) {
-                if (ap.SSID.isEmpty() || !saved.add(quote(ap.SSID))) continue;
-                boolean personal = ap.capabilities.contains("PSK");
-                boolean unsupported = !personal && ap.capabilities.matches(".*(WEP|EAP|SAE|OWE|WAPI|RSN|WPA).*");
-                rows.add(new Entry(R.drawable.ic_network, ap.SSID, ap.level + " dBm", () -> {
-                    if (unsupported) host.tip("此网络的认证方式暂不支持");
-                    else if (personal) host.password("连接 " + ap.SSID, pass -> join(wifi, ap.SSID, pass));
-                    else host.confirm("开放网络", "连接 " + ap.SSID + "？", "连接", () -> join(wifi, ap.SSID, null));
-                }));
-            }
-        } catch (RuntimeException unavailable) { host.tip("无法读取无线网络，请检查位置服务"); }
-        return rows;
-    }
-
-    private static String quote(String value) {
-        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
-    }
-
-    private void join(WifiManager wifi, String name, String password) {
-        WifiConfiguration profile = new WifiConfiguration();
-        profile.SSID = quote(name);
-        if (password == null) profile.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE);
-        else {
-            boolean raw = password.matches("[0-9a-fA-F]{64}");
-            if (!raw && (password.length() < 8 || password.length() > 63)) {
-                host.tip("无线密码长度不正确");
-                return;
-            }
-            profile.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK);
-            profile.preSharedKey = raw ? password : quote(password);
+    private void addPairs(List<Entry> rows, String name, WiredNetwork.Pair values) {
+        for (int i = 0; i < values.rows(); i++) {
+            String title = values.rows() > 1 ? name + " " + (i + 1) : name;
+            String text = values.text(i);
+            rows.add(new Entry(R.drawable.ic_dot, title, text,
+                    () -> host.confirm(title, text, "知道了", () -> { })));
         }
-        try { connect(wifi, wifi.addNetwork(profile)); }
-        catch (RuntimeException failed) { host.tip("保存网络失败"); }
-    }
-
-    private void connect(WifiManager wifi, int id) {
-        try {
-            host.tip(id >= 0 && wifi.enableNetwork(id, true) ? "正在连接" : "连接请求失败");
-            host.refreshSoon();
-        } catch (RuntimeException unavailable) { host.tip("无线网络不可用"); }
-    }
-
-    String buttonSummary() {
-        if (Device.bluetooth(host) == null) return "遥控器   ·   按键绑定";
-        return (Device.bluetoothOn(host) ? "蓝牙已开启" : "蓝牙已关闭") + "   ·   按键绑定";
     }
 
     void bluetooth() {
@@ -245,6 +162,18 @@ final class RadioPages {
             }));
 
             if (on) {
+                android.location.LocationManager locations = host.getSystemService(android.location.LocationManager.class);
+                if (locations != null) {
+                    boolean location = locations.isLocationEnabled();
+                    entries.add(new Entry(R.drawable.ic_globe, "位置服务", "搜索附近蓝牙设备", location, () ->
+                            host.confirm("位置服务", location ? "关闭后可能无法搜索蓝牙设备。" : "允许系统定位以便搜索蓝牙设备。",
+                                    location ? "关闭" : "开启", () -> {
+                                        try {
+                                            Settings.Secure.putInt(host.getContentResolver(), "location_mode", location ? 0 : 3);
+                                            host.refreshSoon();
+                                        } catch (SecurityException denied) { host.tip("无法修改位置服务"); }
+                                    })));
+                }
                 entries.add(new Entry(R.drawable.ic_plus, "添加设备", scanning ? "正在搜索…" : "搜索附近的设备", this::pairing));
                 try {
                     for (BluetoothDevice nearby : discovered.values()) {

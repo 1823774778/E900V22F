@@ -50,6 +50,9 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
     private volatile BluetoothGattCharacteristic stream;
     private volatile boolean receiving, disconnected, commandPending;
     private boolean requested, recording, priorityRaised;
+    private volatile long lastPacket;
+    private boolean stopFailed;
+
     private long deadline, nextPermissionCheck;
     private String problem = "蓝牙语音连接未建立";
 
@@ -144,7 +147,6 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
         receiver.start();
         receiving = true;
         problem = "遥控器未响应开麦指令";
-        commandPending = true;
         if (!writeCommand(true)) return false;
         requested = true;
         if (!await(COMMAND, command, 850)) return false;
@@ -211,9 +213,18 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
     }
 
     private boolean writeCommand(boolean on) {
-        command.setWriteType((command.getProperties() & WRITE_FAST) != 0 ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
-                : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
-        return command.setValue(new byte[]{(byte) (on ? 1 : 0)}) && connection.write(command);
+        // Prefer a write with response when available, especially for the last mic-off.
+        command.setWriteType((command.getProperties() & WRITE) != 0 ? BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                : BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE);
+        if (!command.setValue(new byte[]{(byte) (on ? 1 : 0)})) return false;
+        commandPending = true;
+        boolean sent = false;
+        try {
+            sent = connection.write(command);
+            return sent;
+        } finally {
+            if (!sent) commandPending = false;
+        }
     }
 
     private boolean await(int type, Object attribute, int maxMillis) {
@@ -239,6 +250,7 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
     }
 
     public boolean damaged() { return receiver.damaged() || disconnected; }
+    boolean stopFailed() { return stopFailed; }
     boolean hasFrames() { return receiver.received() > 0; }
     String status() {
         if (hasFrames()) return "已解码 " + receiver.received() + " 帧" + (damaged() ? "，传输有中断" : "");
@@ -249,22 +261,44 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
     @Override public void close() {
         receiving = false;
         if (connection != null) {
-            if (requested && !disconnected) {
-                // A cancel can race the start acknowledgement. Finish only our own command
-                // and allow a bounded period for the mic-off transaction before unregistering.
-                long end = SystemClock.elapsedRealtime() + 400;
-                try {
-                    while (commandPending && !disconnected && SystemClock.elapsedRealtime() < end) SystemClock.sleep(10);
-                    responses.clear();
-                    while (!disconnected && SystemClock.elapsedRealtime() < end + 80) {
-                        if (writeCommand(false)) {
-                            responses.poll(200, TimeUnit.MILLISECONDS);
-                            break;
-                        }
-                        SystemClock.sleep(16);
+            if (requested) {
+                requested = false;
+                stopFailed = !RemoteMicStop.release(new RemoteMicStop.Link() {
+                    @Override public boolean connected() { return !disconnected; }
+
+                    @Override public boolean idle() {
+                        // A cancelled start or a late retry may still own the write callback.
+                        long end = SystemClock.elapsedRealtime() + 320;
+                        while (commandPending && !disconnected && SystemClock.elapsedRealtime() < end)
+                            SystemClock.sleep(10);
+                        if (commandPending || disconnected) return false;
+                        responses.clear();
+                        return true;
                     }
-                } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-                catch (RuntimeException ignored) { }
+
+                    @Override public boolean sendOff() {
+                        if (writeCommand(false)) return true;
+                        SystemClock.sleep(40);
+                        return false;
+                    }
+
+                    @Override public boolean acknowledged() throws InterruptedException {
+                        Reply result = responses.poll(320, TimeUnit.MILLISECONDS);
+                        return result != null && result.type == COMMAND && result.attribute == command && result.status == OK;
+                    }
+
+                    @Override public boolean quiet() {
+                        // A no-response write callback can mean only "queued". Allow the final
+                        // packets to drain and retry if audio is still flowing.
+                        SystemClock.sleep(110);
+                        return SystemClock.elapsedRealtime() - lastPacket >= 60;
+                    }
+                });
+                if (stopFailed) {
+                    if (context.getSharedPreferences(Device.PREFS, 0).getString("source", "").isEmpty())
+                        Microphone.systemOnly(context);
+                    android.util.Log.w("TideVoice", "Remote stop not confirmed; switched to system audio");
+                }
             }
             // Do not disable the shared HID host's CCCD or disconnect the user's keyboard.
             try { if (stream != null) connection.notifyAudio(stream, false); }
@@ -306,11 +340,14 @@ final class CmccMicrophone extends BluetoothGattCallback implements AutoCloseabl
         responses.offer(new Reply(SUBSCRIBE, d, status));
     }
     @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
-        responses.offer(new Reply(COMMAND, c, status));
-        commandPending = false;
+        if (c == command) {
+            responses.offer(new Reply(COMMAND, c, status));
+            commandPending = false;
+        }
     }
     @Override public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
-        if (!receiving || c != stream) return;
-        receiver.offer(c.getValue());
+        if (c != stream) return;
+        lastPacket = SystemClock.elapsedRealtime();
+        if (receiving) receiver.offer(c.getValue());
     }
 }

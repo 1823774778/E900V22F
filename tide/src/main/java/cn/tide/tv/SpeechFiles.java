@@ -10,6 +10,9 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
@@ -48,12 +51,51 @@ enum SpeechFiles {
         this.detail = detail;
     }
 
+    static String[] inventory() { return INVENTORY.clone(); }
+
     static boolean downloading() { return SPEECH.busy || QWEN.busy; }
 
     File file(Context context) { return new File(context.getNoBackupFilesDir(), folder); }
     boolean ready(Context context) {
         File target = file(context);
         return this == SPEECH ? target.isDirectory() : target.length() == 428730208L;
+    }
+
+    /**
+     * Use a narrower decoder search on the 32-bit box. Only the small runtime
+     * config differs. Keep the verified download intact and share the model data
+     * rather than copying another 65 MiB. Fall back on filesystems without links.
+     */
+    static File decoderFolder(File source) {
+        Path original = source.toPath();
+        Path tuned = original.resolveSibling(source.getName() + "-tv");
+        try {
+            for (String entry : INVENTORY) {
+                String name = entry.split(" ", 2)[0];
+                if (name.equals("README") || name.equals("conf/model.conf")) continue;
+                Path input = original.resolve(name);
+                Path target = tuned.resolve(name);
+                Files.createDirectories(target.getParent());
+                if (!Files.exists(target)) Files.createLink(target, input);
+                if (!Files.isSameFile(input, target)) return source;
+            }
+            String config = new String(Files.readAllBytes(original.resolve("conf/model.conf")),
+                    StandardCharsets.UTF_8);
+            String adjusted = config.replace("--max-active=5000", "--max-active=3000")
+                    .replace("--beam=12.0", "--beam=10.5");
+            if (adjusted.equals(config)) return source;
+            Path settings = tuned.resolve("conf/model.conf");
+            byte[] data = adjusted.getBytes(StandardCharsets.UTF_8);
+            if (!Files.exists(settings) ||
+                    !java.util.Arrays.equals(data, Files.readAllBytes(settings))) {
+                Path temp = settings.resolveSibling("model.conf.tmp");
+                Files.write(temp, data);
+                Files.move(temp, settings, StandardCopyOption.ATOMIC_MOVE);
+            }
+            return tuned.toFile();
+        } catch (IOException | RuntimeException unsupported) {
+            return source;
+        }
     }
 
     HarborActivity.Entry row(HarborActivity host, int icon) {

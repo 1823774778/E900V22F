@@ -13,7 +13,6 @@ import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.NetworkCapabilities;
-import android.net.wifi.WifiManager;
 import android.os.Environment;
 import android.os.UserManager;
 import android.provider.Settings;
@@ -53,7 +52,6 @@ final class Device {
 
     static String connection(Context c) {
         if (hasTransport(c, NetworkCapabilities.TRANSPORT_ETHERNET)) return "有线网络已连接";
-        if (wifiConnected(c)) return "无线网络已连接";
         ConnectivityManager manager = c.getSystemService(ConnectivityManager.class);
         return manager != null && manager.getActiveNetwork() != null ? "网络已连接" : "网络未连接";
     }
@@ -67,24 +65,6 @@ final class Device {
             }
         }
         return "暂未获取 IPv4 地址";
-    }
-
-    // The vendor may register a manager on every SKU, including Ethernet-only boxes.
-    // OFF is still an available radio. UNKNOWN is an unresponsive service.
-    static WifiManager wifi(Context c) {
-        try {
-            boolean declared = c.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI);
-            if (!declared && !hasTransport(c, NetworkCapabilities.TRANSPORT_WIFI)) return null;
-            WifiManager manager = c.getApplicationContext().getSystemService(WifiManager.class);
-            if (manager == null || manager.getWifiState() == WifiManager.WIFI_STATE_UNKNOWN) return null;
-            return manager;
-        } catch (RuntimeException unavailable) {
-            return null;
-        }
-    }
-
-    static boolean wifiConnected(Context c) {
-        return hasTransport(c, NetworkCapabilities.TRANSPORT_WIFI) && wifi(c) != null;
     }
 
     static BluetoothAdapter bluetooth(Context c) {

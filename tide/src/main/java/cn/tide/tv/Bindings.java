@@ -46,7 +46,7 @@ final class Bindings {
             entries.add(new Entry(R.drawable.ic_pad, "主页键", "返回默认桌面 · 点按测试", () -> store.perform(Shortcuts.HOME)));
             entries.add(new Entry(R.drawable.ic_plus, "学习新按键", "按一次遥控器专用键", () -> host.capture(false)));
             entries.add(new Entry(R.drawable.ic_signal, "按键检测", "查看键值、扫描码和设备", () -> host.capture(true)));
-            entries.add(new Entry(R.drawable.ic_pad, "TV 键与遥控器检测", "电视学习键说明和输入设备识别", () -> RemoteHelp.show(host)));
+            entries.add(new Entry(R.drawable.ic_pad, "TV 键与遥控器检测", "电视学习键说明和输入设备识别", () -> RemoteHelp.show(host, store)));
             entries.add(new Entry(R.drawable.ic_tune, "校准 TV 和主页键", "专用键上报错误时使用", this::calibration));
             entries.add(new Entry(R.drawable.ic_globe, "全局按键服务", status(), store.enabled(), this::toggle));
             for (String id : store.learned()) entries.add(shortcut(id, R.drawable.ic_pad));

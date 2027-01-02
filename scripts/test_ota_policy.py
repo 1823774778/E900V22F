@@ -113,7 +113,7 @@ class FirmwareTest(unittest.TestCase):
 
     def test_remote_name_fallback_keeps_microphone_and_protected_keys(self):
         source = b'key 63 F5\nkey 377 TV\nkey 378 TV\nkey 116 POWER\nkey 50 M\nkey 500 MOBILE_M\n'
-        for name in ('SK-RM9300', 'CMCC_Voice_Remote'):
+        for name in ('SK-RM9300', 'SK_RM9300', 'SKRM9300', 'CMCC_Voice_Remote'):
             self.assertIn(name, remote.NAMED_REMOTES)
             keys = remote.mappings(remote.layout(name, source))
             self.assertEqual([keys[k] for k in (377, 378, ('usage', 0x0c0089), ('usage', 0x0c0097))],

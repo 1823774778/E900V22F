@@ -23,9 +23,11 @@ final class SpeechBuffer {
         notifyAll();
     }
 
-    // Ordinarily feed 40 ms at a time. Catch up in larger blocks after a cold start.
+    synchronized boolean caughtUp() { return written - consumed < FRAME * 2; }
+
+    // Ordinarily feed 20 ms at a time. Catch up in larger blocks after a cold start.
     synchronized int read(short[] output) throws InterruptedException {
-        while (!ended && written - consumed < FRAME * 2) wait();
+        while (!ended && written - consumed < FRAME) wait();
         int count = Math.min(output.length, written - consumed);
         System.arraycopy(audio, consumed, output, 0, count);
         Arrays.fill(audio, consumed, consumed + count, (short) 0);

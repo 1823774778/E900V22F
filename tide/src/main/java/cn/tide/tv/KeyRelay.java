@@ -28,8 +28,34 @@ public final class KeyRelay extends AccessibilityService {
     private VoiceBubble bubble;
     private VolumeStrip volume;
     private String foregroundPackage = "";
+    private final VoiceTap taps = new VoiceTap();
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable singleTap = () -> {
+        taps.clear();
+        Window window = current.get();
+        if ((window == null || !window.observing()) && bubble != null && !bubble.showing() && commands != null
+                && Shortcuts.TALK.equals(commands.target(Shortcuts.MIC))) bubble.press();
+    };
+
+    private void cancelTap() {
+        taps.clear();
+        main.removeCallbacks(singleTap);
+    }
+
+    private void voiceTap(KeyEvent event) {
+        String target = commands.target(Shortcuts.TV);
+        if (!commands.doubleVoice() || target.isEmpty() || bubble.showing()) {
+            cancelTap();
+            bubble.press();
+            return;
+        }
+        main.removeCallbacks(singleTap);
+        if (taps.tap(event.getDeviceId(), event.getEventTime())) commands.perform(target);
+        else main.postDelayed(singleTap, VoiceTap.WINDOW_MS);
+    }
     private final BroadcastReceiver screenOff = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
+            cancelTap();
             if (bubble != null) bubble.dismiss();
             volume.dismiss();
         }
@@ -54,6 +80,7 @@ public final class KeyRelay extends AccessibilityService {
     }
 
     private void change(boolean state) {
+        cancelTap();
         if (!state && bubble != null) {
             bubble.dismiss();
             bubble = null;
@@ -87,12 +114,15 @@ public final class KeyRelay extends AccessibilityService {
             if (type == null || !type.toString().endsWith("Activity") || VoiceGrantActivity.class.getName().contentEquals(type))
                 return;
         }
+        if (!event.isFullScreen()) return;
+        if (!name.equals(foregroundPackage)) cancelTap();
         if (bubble != null && bubble.showing() && !foregroundPackage.isEmpty() && !name.equals(foregroundPackage))
             bubble.dismiss();
         foregroundPackage = name;
     }
 
     @Override public void onInterrupt() {
+        cancelTap();
         volume.dismiss();
         presses.clear();
         if (bubble != null) bubble.dismiss();
@@ -106,10 +136,16 @@ public final class KeyRelay extends AccessibilityService {
         int key = event.getKeyCode();
         long token = ((long) event.getDeviceId() << 32) | ((long) key << 16) | (event.getScanCode() & 0xffff);
         boolean released = event.getAction() == KeyEvent.ACTION_UP;
+        if (event.isCanceled()) {
+            boolean handled = presses.remove(token);
+            if (context instanceof KeyRelay) ((KeyRelay) context).cancelTap();
+            return handled;
+        }
         if (released && presses.remove(token)) return true;
-        if (event.isCanceled()) return false;
         Window window = current.get();
         boolean inspect = window != null && window.observing();
+        if (context instanceof KeyRelay && ((KeyRelay) context).taps.pending() && !released && event.getRepeatCount() == 0
+                && (inspect || !Shortcuts.MIC.equals(new Shortcuts.Stroke(event).id))) ((KeyRelay) context).cancelTap();
         if (!inspect && VolumeStrip.key(key) && event.getAction() == KeyEvent.ACTION_DOWN
                 && Device.unlocked(context)) {
             if (event.getRepeatCount() > 0 && key == KeyEvent.KEYCODE_VOLUME_MUTE) return presses.contains(token);
@@ -123,7 +159,7 @@ public final class KeyRelay extends AccessibilityService {
         if (event.getRepeatCount() != 0) return presses.contains(token);
         if (!released && event.getAction() != KeyEvent.ACTION_DOWN) return false;
         VoiceBubble overlay = context instanceof KeyRelay ? ((KeyRelay) context).bubble : null;
-        if (!released && overlay != null && overlay.handle(key)) {
+        if (!released && !inspect && overlay != null && overlay.handle(key)) {
             presses.add(token);
             return true;
         }
@@ -147,7 +183,8 @@ public final class KeyRelay extends AccessibilityService {
             window.inspect(stroke);
         } else if (Shortcuts.TALK.equals(target)) {
             if (window != null && window.microphone()) return true;
-            if (overlay != null) overlay.press();
+            if (overlay != null && Shortcuts.MIC.equals(id)) ((KeyRelay) context).voiceTap(event);
+            else if (overlay != null) overlay.press();
             else commands.perform(target);
         } else {
             if (overlay != null && overlay.showing()) overlay.dismiss();

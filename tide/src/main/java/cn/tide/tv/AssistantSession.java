@@ -3,7 +3,6 @@ package cn.tide.tv;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
-import android.speech.tts.TextToSpeech;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -35,19 +34,20 @@ final class AssistantSession implements Microphone.Listener {
     private Microphone mic;
     private Forecast task;
     private LocalAnswer answer;
-    private TextToSpeech speaker;
-    private boolean voiceReady, speechChecked, preparing, closed, resolving;
+    private final SpeechOutput speaker;
+    private boolean preparing, closed, resolving;
     private int turn;
     private String transcript = "";
     private String previousCity = "";
-    private String pendingSpeech;
 
     AssistantSession(Context context, Surface view, Shortcuts buttons) {
         this.context = context;
         this.view = view;
         this.buttons = buttons;
+        speaker = new SpeechOutput(context.getApplicationContext());
     }
 
+    boolean listening() { return mic != null; }
     boolean busy() { return mic != null || task != null || answer != null || resolving; }
 
     void stopWork() {
@@ -55,8 +55,7 @@ final class AssistantSession implements Microphone.Listener {
         resolving = false;
         preparing = false;
         transcript = "";
-        pendingSpeech = null;
-        if (speaker != null) speaker.stop();
+        speaker.stop();
         if (mic != null) mic.cancel();
         if (task != null) task.stop();
         if (answer != null) answer.cancel();
@@ -72,8 +71,7 @@ final class AssistantSession implements Microphone.Listener {
         main.removeCallbacksAndMessages(null);
         requests.shutdownNow();
         applications.shutdownNow();
-        if (speaker != null) speaker.shutdown();
-        speaker = null;
+        speaker.close();
     }
 
     void downloadPrompt() {
@@ -125,30 +123,14 @@ final class AssistantSession implements Microphone.Listener {
         respond(words, interrupted);
     }
 
-    private void speak(String text) {
-        if (closed || !AssistantPrefs.spoken(context)) return;
-        if (speaker == null) {
-            pendingSpeech = text;
-            speaker = new TextToSpeech(context.getApplicationContext(), code -> main.post(() -> {
-                if (closed || speaker == null) return;
-                speechChecked = true;
-                voiceReady = code == TextToSpeech.SUCCESS && speaker.setLanguage(Locale.CHINA) >= 0;
-                if (pendingSpeech != null) speak(pendingSpeech);
-            }));
-            return;
-        }
-        if (!speechChecked) {
-            pendingSpeech = text;
-            return;
-        }
-        pendingSpeech = null;
-        if (!voiceReady || speaker.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tide") == TextToSpeech.ERROR)
-            view.missingVoice();
-    }
-
     private void reply(String prompt, String text, String credit) {
         view.display(prompt, text, credit, "继续提问");
-        speak(text);
+        if (!closed && AssistantPrefs.spoken(context)) {
+            int request = turn;
+            speaker.say(text, () -> main.post(() -> {
+                if (!closed && turn == request) view.missingVoice();
+            }));
+        }
     }
 
     void respond(String prompt) {
@@ -210,7 +192,7 @@ final class AssistantSession implements Microphone.Listener {
     private void localAnswer(String prompt, String query) {
         LocalAnswer request = new LocalAnswer();
         answer = request;
-        view.display(prompt, "···", "Qwen2.5 0.5B · 本机回答", "重新提问");
+        view.display(prompt, "正在生成回答…", "Qwen2.5 0.5B · 本机回答", "重新提问");
         requests.execute(() -> {
             try {
                 String text = request.run(context, query, part -> main.post(() -> {
@@ -289,7 +271,7 @@ final class AssistantSession implements Microphone.Listener {
     private void lookup(String prompt, String query, String city) {
         if (!AssistantPrefs.online(context)) {
             view.display(prompt, "需要联网查询", "可在语音与模型中管理联网权限", "继续提问");
-            view.confirmAction("开启联网问答", AssistantPrefs.ONLINE_NOTICE, "开启", () -> {
+            view.confirmAction("「" + prompt + "」 · 开启联网问答", AssistantPrefs.ONLINE_NOTICE, "开启", () -> {
                 AssistantPrefs.online(context, true);
                 lookup(prompt, query, city);
             });

@@ -3,6 +3,9 @@ package cn.tide.tv;
 import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.io.InputStreamReader;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
@@ -33,6 +36,68 @@ public final class SpeechStreamTest {
         assertTrue(endpoint.delay() < SpeechEndpoint.NORMAL);
         assertTrue(endpoint.update("", 36000));
         assertEquals(SpeechEndpoint.NORMAL, endpoint.delay(), 0f);
+    }
+
+    @org.junit.Rule public org.junit.rules.TemporaryFolder files = new org.junit.rules.TemporaryFolder();
+
+    @Test public void decoderUsesTunedSearchWithoutOverwritingTheDownloadedModel() throws Exception {
+        File source = files.newFolder("speech");
+        assertEquals(source, SpeechFiles.decoderFolder(source));
+        Path config = source.toPath().resolve("conf/model.conf");
+        String baseline = "--max-active=5000\n--beam=12.0\n--lattice-beam=4.0\n";
+        for (String item : SpeechFiles.inventory()) {
+            Path path = source.toPath().resolve(item.split(" ")[0]);
+            Files.createDirectories(path.getParent());
+            Files.write(path, (path.equals(config) ? baseline : "fixture").getBytes(StandardCharsets.UTF_8));
+        }
+        File folder = SpeechFiles.decoderFolder(source);
+        assertNotEquals(source, folder);
+        assertEquals(folder, SpeechFiles.decoderFolder(source));
+        assertEquals(baseline, new String(Files.readAllBytes(config), StandardCharsets.UTF_8));
+        String profile = new String(Files.readAllBytes(folder.toPath().resolve("conf/model.conf")), StandardCharsets.UTF_8);
+        assertTrue(profile.contains("--max-active=3000"));
+        assertTrue(profile.contains("--beam=10.5"));
+        assertTrue(profile.contains("--lattice-beam=4.0"));
+        assertTrue(Files.isSameFile(source.toPath().resolve("am/final.mdl"), folder.toPath().resolve("am/final.mdl")));
+    }
+
+    @Test public void firstFrameDoesNotWaitForAnotherPacket() throws Exception {
+        SpeechBuffer buffer = new SpeechBuffer();
+        short[] frame = new short[SpeechBuffer.FRAME];
+        frame[0] = 123;
+        buffer.append(frame, frame.length);
+        FutureTask<Integer> pending = new FutureTask<>(() -> buffer.read(frame));
+        new Thread(pending).start();
+        try {
+            assertEquals(frame.length, pending.get(2, TimeUnit.SECONDS).intValue());
+            assertEquals(123, frame[0]);
+            assertTrue(buffer.caughtUp());
+            buffer.append(new short[640], 640);
+            assertFalse(buffer.caughtUp());
+        } finally { buffer.discard(); }
+    }
+
+    @Test public void onlyStableCommandsWithRealTrailingSilenceMayFinishEarly() {
+        SpeechEndpoint endpoint = new SpeechEndpoint();
+        short[] quiet = new short[SpeechBuffer.RATE * 360 / 1000];
+        endpoint.audio(new short[]{Short.MIN_VALUE}, 1);
+        endpoint.update("打开", 8000);
+        endpoint.audio(quiet, quiet.length);
+        endpoint.update("打开", 14000);
+        assertFalse(endpoint.canFinalize());
+        endpoint.audio(new short[]{1800}, 1);
+        endpoint.update("打开小白", 18000);
+        endpoint.update("打开小白", 22000);
+        assertFalse(endpoint.canFinalize());
+        endpoint.audio(quiet, quiet.length - 1);
+        assertFalse(endpoint.canFinalize());
+        endpoint.audio(quiet, 1);
+        assertTrue(endpoint.canFinalize());
+        endpoint.audio(new short[]{-900}, 1);
+        assertFalse(endpoint.canFinalize());
+        endpoint.update("不要打开小白", 30000);
+        endpoint.audio(quiet, quiet.length);
+        assertFalse(endpoint.canFinalize());
     }
 
     @Test public void delayedRecognitionKeepsTheFirstFrameAndDrainsTheTailOnStop() throws Exception {

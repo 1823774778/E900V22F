@@ -140,10 +140,9 @@ abstract class SeaActivity extends Activity {
         if (symbol == R.drawable.ic_back) icon(page, symbol, ACCENT, 88, 47, 49);
         else badge(page, symbol, 88, 46, 50);
         label(page, title, 32, symbol == R.drawable.ic_back ? ACCENT : TEXT, 151, 42, 890, 58, LEFT, true);
-        boolean wifi = Device.wifiConnected(this);
         boolean bluetooth = Device.bluetoothOn(this);
-        if (wifi || Device.hasTransport(this, android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) {
-            icon(page, wifi ? R.drawable.ic_network : R.drawable.ic_lan, TEXT, bluetooth ? 1260 : 1312, 54, 34);
+        if (Device.hasTransport(this, android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) {
+            icon(page, R.drawable.ic_lan, TEXT, bluetooth ? 1260 : 1312, 54, 34);
         }
         if (bluetooth) icon(page, R.drawable.ic_bt, TEXT, 1312, 54, 34);
         put(page, new View(this), 1370, 57, 2, 28).setBackgroundColor(0x55ffffff);
@@ -228,18 +227,9 @@ abstract class SeaActivity extends Activity {
     }
 
     void textEntry(String title, String initial, Consumer<String> done) {
-        input(title, initial, false, done);
-    }
-
-    void password(String title, Consumer<String> done) {
-        input(title, "", true, done);
-    }
-
-    private void input(String title, String initial, boolean secret, Consumer<String> done) {
         EditText field = new EditText(this);
         field.setSingleLine();
-        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                | (secret ? InputType.TYPE_TEXT_VARIATION_PASSWORD : 0));
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         field.setText(initial);
         field.setSelection(field.length());

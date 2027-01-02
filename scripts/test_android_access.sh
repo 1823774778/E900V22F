@@ -90,3 +90,58 @@ if access PERMISSION/android.permission.WRITE_SECURE_SETTINGS allow; then exit 1
 if access PERMISSION/android.permission.CAMERA allow; then exit 1; fi
 if access WRITE_SETTINGS allow; then exit 1; fi
 echo 'Verified Android 9 routes, notification, overlay and runtime controls and rejected protected/undeclared grants.'
+
+# Exercise the visible Android 9 screen, including a legacy wireless shortcut.
+# AVDs with no Ethernet interface should still open the disconnected details.
+check_screen() {
+    local expect="$1" dump=/data/local/tmp/tide-network.xml
+    for attempt in 1 2 3; do
+        adb shell rm -f "$dump"
+        if timeout 15 adb shell uiautomator dump "$dump" >/dev/null &&
+                adb exec-out cat "$dump" >work/network.xml && grep -Eq "$expect" work/network.xml; then
+            if [[ "$expect" == '有线网络' ]] && grep -Eq '无线网络|选择无线|重新扫描|位置服务|Wi-Fi' work/network.xml; then
+                echo 'Unexpected wireless network option' >&2
+                return 1
+            fi
+            return 0
+        fi
+        sleep 1
+    done
+    echo "Missing settings screen: $expect" >&2
+    return 1
+}
+adb shell am start -W -a android.settings.WIFI_SETTINGS -n cn.tide.tv/.HarborActivity
+check_screen '有线网络'
+adb shell input keyevent KEYCODE_DPAD_CENTER
+check_screen '网络接口|未连接网线'
+if grep -Fq '网络接口' work/network.xml; then
+    for label in IPv4 IPv6 'IP 地址' '网关' DNS; do grep -Fq "$label" work/network.xml; done
+fi
+adb shell input keyevent KEYCODE_BACK
+check_screen '有线网络'
+if grep -Eq '网络接口|未连接网线' work/network.xml; then exit 1; fi
+adb shell input keyevent KEYCODE_DPAD_LEFT
+adb shell input keyevent KEYCODE_DPAD_DOWN
+check_screen '媒体音量'
+echo 'Verified wired-only network settings, Ethernet details and remote navigation on Android 9.'
+
+# Reach the TV comparison page using only remote keys. Test the no-event path,
+# cancel the offer, and make sure navigation returns to the original list.
+adb shell input keyevent KEYCODE_DPAD_DOWN KEYCODE_DPAD_DOWN
+check_screen '自定义按键'
+adb shell input keyevent KEYCODE_DPAD_RIGHT KEYCODE_DPAD_CENTER
+check_screen 'TV 键与遥控器检测'
+for i in {1..7}; do adb shell input keyevent KEYCODE_DPAD_DOWN; done
+adb shell input keyevent KEYCODE_DPAD_CENTER
+check_screen '检测实体 TV 键'
+adb shell input keyevent KEYCODE_DPAD_CENTER KEYCODE_DPAD_UP
+check_screen '对准盒子短按 TV 键'
+sleep 7
+check_screen '方向键已收到，未收到新按键'
+adb shell input keyevent KEYCODE_DPAD_CENTER
+check_screen '快速按两次语音键'
+adb shell input keyevent KEYCODE_BACK
+check_screen '检测实体 TV 键'
+adb shell input keyevent KEYCODE_BACK
+check_screen '按键绑定应用'
+echo 'Verified TV-key timeout, optional fallback prompt, cancellation and remote navigation.'

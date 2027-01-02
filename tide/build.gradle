@@ -16,7 +16,7 @@ android {
         minSdk 28
         targetSdk 33
         versionCode providers.environmentVariable('SUITE_BUILD').orElse('41').get().toInteger()
-        versionName '1.21.0'
+        versionName '1.22.0'
     }
 
     buildTypes {
