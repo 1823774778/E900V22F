@@ -108,12 +108,18 @@ check_screen() {
         sleep 1
     done
     echo "Missing settings screen: $expect" >&2
+    adb shell dumpsys window windows | grep -E 'mCurrentFocus=' | grep -oE 'HarborActivity|SystemUI|Launcher|ImmersiveModeConfirmation|StatusBar|Keyguard' || true
+    grep -oE '确定查看有线网络详情|上下切换分类|返回上一级|确定查看完整地址|确定刷新|查看详情|IPv4|IPv6|媒体音量|已连接|未连接|搜索附近蓝牙设备' work/network.xml | sort -u || true
     # Log only known screen labels, never device addresses or installed applications.
     grep -oE '网络连接|有线网络|网络接口|未连接网线|媒体音量|全部应用|自定义按键|按键绑定应用|校准 TV 键|检测实体 TV 键|第一步|第二步|方向键已收到|双击语音键代替 TV|系统设置权限|当前页面|重新检查' work/network.xml | sort -u || true
     return 1
 }
+# Suppress the AOSP first-use immersive tutorial on this disposable AVD.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell am start -W -a android.settings.WIFI_SETTINGS -n cn.tide.tv/.HarborActivity
 check_screen '有线网络'
+# Leave emulator touch mode and explicitly enter the right pane from the rail.
+adb shell input keyevent KEYCODE_DPAD_RIGHT
 adb shell input keyevent KEYCODE_DPAD_CENTER
 check_screen '网络接口|未连接网线'
 if grep -Fq '网络接口' work/network.xml; then
