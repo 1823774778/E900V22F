@@ -62,6 +62,25 @@ public final class SpeechStreamTest {
         assertTrue(Files.isSameFile(source.toPath().resolve("am/final.mdl"), folder.toPath().resolve("am/final.mdl")));
     }
 
+    @Test public void decoderAcceptsLinksToVerifiedDataAndRejectsAnUnrelatedFile() throws Exception {
+        File source = files.newFolder("linked-speech");
+        for (String item : SpeechFiles.inventory()) {
+            Path input = source.toPath().resolve(item.split(" ")[0]);
+            Files.createDirectories(input.getParent());
+            String value = item.startsWith("conf/model.conf ") ? "--max-active=5000\n--beam=12.0\n" : "data";
+            Files.write(input, value.getBytes(StandardCharsets.UTF_8));
+        }
+        Path runtime = source.toPath().resolveSibling(source.getName() + "-tv");
+        Path linked = runtime.resolve("am/final.mdl");
+        Files.createDirectories(linked.getParent());
+        Files.createSymbolicLink(linked, source.toPath().resolve("am/final.mdl"));
+        assertEquals(runtime.toFile(), SpeechFiles.tunedDecoderFolder(source));
+        Files.delete(linked);
+        Files.write(linked, "unrelated".getBytes(StandardCharsets.UTF_8));
+        assertEquals(source, SpeechFiles.decoderFolder(source));
+        assertEquals("unrelated", new String(Files.readAllBytes(linked), StandardCharsets.UTF_8));
+    }
+
     @Test public void onlyANewKeyFromTheReleasedRemoteCountsAsRecovery() {
         VoiceTrace first = new VoiceTrace(100);
         first.audio(210, true);

@@ -63,8 +63,8 @@ enum SpeechFiles {
 
     /**
      * Use a narrower decoder search on the 32-bit box. Only the small runtime
-     * config differs. Keep the verified download intact and share the model data
-     * rather than copying another 65 MiB. Fall back on filesystems without links.
+     * config differs. Keep the verified download intact and link the model data.
+     * Android 9 may deny hard links for apps, so also support symbolic links.
      */
     static File decoderFolder(File source) {
         try {
@@ -83,7 +83,18 @@ enum SpeechFiles {
             Path input = original.resolve(name);
             Path target = tuned.resolve(name);
             Files.createDirectories(target.getParent());
-            if (!Files.exists(target)) Files.createLink(target, input);
+            if (!Files.exists(target)) {
+                try {
+                    Files.createLink(target, input);
+                } catch (IOException | UnsupportedOperationException denied) {
+                    try {
+                        Files.createSymbolicLink(target, input.toAbsolutePath());
+                    } catch (IOException | RuntimeException unavailable) {
+                        unavailable.addSuppressed(denied);
+                        throw unavailable;
+                    }
+                }
+            }
             if (!Files.isSameFile(input, target)) throw new IOException("Decoder link differs at " + name);
         }
         String config = new String(Files.readAllBytes(original.resolve("conf/model.conf")),

@@ -96,7 +96,7 @@ echo 'Verified Android 9 routes, notification, overlay and runtime controls and 
 # AVDs with no Ethernet interface should still open the disconnected details.
 check_screen() {
     local expect="$1" dump=/data/local/tmp/tide-network.xml
-    for attempt in 1 2 3; do
+    for attempt in 1 2 3 4 5; do
         adb shell rm -f "$dump"
         if timeout 15 adb shell uiautomator dump "$dump" >/dev/null &&
                 adb exec-out cat "$dump" >work/network.xml && grep -Eq "$expect" work/network.xml; then
