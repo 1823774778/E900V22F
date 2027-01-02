@@ -26,13 +26,28 @@ def bubble():
     return '小潮语音浮窗' in shell('dumpsys', 'window', 'windows')
 
 
+def enable_filter():
+    shell('settings', 'put', 'secure', 'enabled_accessibility_services', PACKAGE + '/.KeyRelay')
+    shell('settings', 'put', 'secure', 'accessibility_enabled', '1')
+    wait_for(lambda: 'KeyRelay' in shell('dumpsys', 'activity', 'services', PACKAGE), 'key service missing')
+    time.sleep(1)
+
+
 def screen(pattern, absent=None):
+    # UIAutomator and a bound key filter compete for the AVD's accessibility
+    # connection. Dispatch with KeyRelay enabled, then unbind only to read the
+    # resulting page. The HID devices remain connected throughout.
+    assert not bubble(), 'voice still visible before inspecting the page'
+    shell('settings', 'delete', 'secure', 'enabled_accessibility_services')
+    shell('settings', 'put', 'secure', 'accessibility_enabled', '0')
+    time.sleep(.5)
     path = '/data/local/tmp/tide-after-voice.xml'
     for _ in range(5):
         try:
             shell('uiautomator', 'dump', path)
             xml = shell('cat', path)
             if re.search(pattern, xml) and (absent is None or not re.search(absent, xml)):
+                enable_filter()
                 return
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             pass
@@ -58,10 +73,7 @@ def run(device):
     # UIAutomator suspends accessibility filters during a hierarchy dump. Only
     # examine window titles and focus while testing the bound service.
     shell('am', 'start', '-W', '-n', PACKAGE + '/.HarborActivity')
-    shell('settings', 'put', 'secure', 'enabled_accessibility_services', PACKAGE + '/.KeyRelay')
-    shell('settings', 'put', 'secure', 'accessibility_enabled', '1')
-    wait_for(lambda: 'KeyRelay' in shell('dumpsys', 'activity', 'services', PACKAGE), 'key service missing')
-    time.sleep(1)
+    enable_filter()
     press(0x3e, 2)  # A desktop F5 must not wake the assistant.
     assert not bubble(), 'keyboard started voice'
     for key in (0x29, 0x4f):  # Escape cancels. Right dismisses and enters the list.
