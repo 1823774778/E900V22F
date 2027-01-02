@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">潮汐设置</string>
+    <string name="app_name">系统设置</string>
     <string name="binding_service">潮汐遥控快捷键</string>
     <string name="binding_intro">在桌面和应用中响应指定的遥控器按键。语音浮窗仅在点按后收音，按返回关闭。</string>
     <style name="VoiceConsent" parent="android:style/Theme.Material.NoActionBar">

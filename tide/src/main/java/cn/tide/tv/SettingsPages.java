@@ -93,6 +93,7 @@ final class SettingsPages {
     private List<Entry> applications() {
         List<Entry> list = new ArrayList<>();
         list.add(new Entry(R.drawable.ic_tune, "默认桌面", "主页键与桌面应用", controls::home));
+        list.add(new Entry(R.drawable.ic_system, "系统设置权限", "潮汐系统集成与授权状态", controls::systemAccess));
         list.add(new Entry(R.drawable.ic_system, "HaloTV 权限", "桌面守护、通知和特殊权限", controls::halo));
         list.add(new Entry(R.drawable.ic_apps, "全部应用", "应用信息和权限", this::allApps));
         list.add(new Entry(R.drawable.ic_tune, "隐私与权限", "按权限查看当前授权", controls::privacy));
@@ -103,7 +104,7 @@ final class SettingsPages {
         return list;
     }
 
-    private void allApps() {
+    void allApps() {
         host.menu("应用管理", "全部应用", () -> {
             List<Entry> entries = new ArrayList<>();
             android.content.pm.PackageManager pm = host.getPackageManager();
@@ -125,7 +126,7 @@ final class SettingsPages {
                 if (!Device.open(host, app.packageName)) host.tip("应用不可用，请检查安装状态");
             }));
             Uri uri = Uri.fromParts("package", app.packageName, null);
-            list.add(new Entry(R.drawable.ic_dot, "应用信息", "版本和权限",
+            list.add(new Entry(R.drawable.ic_dot, "应用信息与权限", "通知、权限与特殊访问",
                     () -> controls.details(app.packageName, app.name)));
             if (!app.system) list.add(new Entry(R.drawable.ic_remove, "卸载应用", "进入系统确认页", () -> {
                 if (Device.start(host, new Intent(Intent.ACTION_DELETE, uri))) host.onBackPressed();
@@ -244,7 +245,7 @@ final class SettingsPages {
         }
     }
 
-    private void clock() {
+    void clock() {
         host.menu("设备与系统", "日期与时间", () -> {
             List<Entry> result = new ArrayList<>();
             boolean automatic = Settings.Global.getInt(host.getContentResolver(), Settings.Global.AUTO_TIME, 1) == 1;

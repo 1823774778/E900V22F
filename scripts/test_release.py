@@ -41,7 +41,7 @@ class UsbReleaseTest(unittest.TestCase):
             self.addCleanup(env.stop)
         self.report = dict(build=41, version=release.VERSION, channel=recovery.SOUTH_OTA, base_sha256=media.BASE_SHA256,
                            recovery_sha256=recovery.south_ota_hash(), partitions=dict(recovery=recovery.south_ota_hash()),
-                           online_ota=False, tide_ota=True, tide_sha256='a' * 64,
+                           online_ota=False, tide_ota=False, tide_sha256='a' * 64,
                            image_checks=dict(readable_ota_identity=contract.MARKER, identity_matches_build_prop=True,
                                              default_home='app.halotv.launcher/app.orchard.tv.MainActivity',
                                              settings='cn.tide.tv/cn.tide.tv.HarborActivity',
@@ -72,7 +72,8 @@ class UsbReleaseTest(unittest.TestCase):
         page = self.notes.read_text(encoding='utf8')
         self.assertIn(release.changelog()[1], page)
         self.assertIn('华南签名适配版', page)
-        self.assertIn(release.changelog()[1], (self.root/'ota-notes.md').read_text(encoding='utf8'))
+        self.assertFalse((self.root/'ota-notes.md').exists())
+        self.assertIn('不生成或发布 OTA 包、在线更新清单', page)
         with self.assertRaisesRegex(ValueError, 'USB-only'):
             tide_ota.signed_body(40, self.root / tide_ota.PACKAGE)
         target = self.root / 'recovery.img'
@@ -104,7 +105,7 @@ class UsbReleaseTest(unittest.TestCase):
                 (self.dist/filename).unlink()
 
     def test_block_mismatched_or_ambiguous_image(self):
-        for fields in ({'tide_ota': False}, {'partitions': {}}, {'channel': recovery.CHANNEL},
+        for fields in ({'tide_ota': True}, {'partitions': {}}, {'channel': recovery.CHANNEL},
                        {'tide_sha256': ''}, {'online_ota': True}, {'online_ota': 0},
                        {'build': 19}, {'suite_sha256': '0'*64},
                        {'htv_sha256': '1'*64}, {'xiaobai_sha256': '0'*64}, {'halotv_sha256': '0'*64},
@@ -165,11 +166,10 @@ am() { echo 0; }
 cmd() {
     case "$*" in
         'package list packages -U --user 0 app.example') echo 'package:app.example uid:10044' ;;
-        'appops set '*) echo "$*" >> calls ;;
-        'appops get '*) echo 'WRITE_SETTINGS: allow' ;;
     esac
 }
-dumpsys() { echo android.permission.WRITE_SETTINGS; }
+token=abc-123
+tide_access() { echo "$*" >> calls; }
 apply_access() {
 """ + body + """
 }
@@ -181,10 +181,23 @@ uid=10044 op=WRITE_SECURE_SETTINGS
 if apply_access; then exit 1; fi
 op=WRITE_SETTINGS pkg='app.example;other'
 if apply_access; then exit 1; fi
+pkg=app.example op=NOTIFICATIONS choice=ignore
+apply_access || exit 1
+op=SYSTEM_ALERT_WINDOW choice=allow
+apply_access || exit 1
+op=PERMISSION/android.permission.CAMERA
+apply_access || exit 1
+choice='allow grant'
+if apply_access; then exit 1; fi
+choice=allow op=UNKNOWN
+if apply_access; then exit 1; fi
 """
         subprocess.run(['sh', '-s'], input=fixture, text=True, cwd=self.root, check=True)
         self.assertEqual((self.root/'calls').read_text().splitlines(),
-                         ['appops set --user 0 app.example WRITE_SETTINGS allow'])
+                         ['10044 app.example WRITE_SETTINGS allow abc-123',
+                          '10044 app.example NOTIFICATIONS ignore abc-123',
+                          '10044 app.example SYSTEM_ALERT_WINDOW allow abc-123',
+                          '10044 app.example PERMISSION/android.permission.CAMERA allow abc-123'])
 
     def test_one_boot_adb_rechecks_auth_and_network(self):
         script = (release.ROOT/'rootfs/e900-preinstall.sh').read_text(encoding='utf8')

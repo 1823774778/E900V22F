@@ -25,6 +25,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 import cn.tide.tv.HarborActivity.Entry;
+import cn.tide.tv.AccessPolicy.Special;
 
 final class SystemPages {
     private final HarborActivity host;
@@ -292,66 +293,143 @@ final class SystemPages {
         });
     }
 
+    private boolean manageable(PackageInfo app) {
+        return !Device.stock(app.packageName) && !host.getPackageName().equals(app.packageName)
+                && AccessPolicy.target(app.applicationInfo.uid, app.sharedUserId);
+    }
+
     void privacy() {
         host.menu("应用管理", "隐私与权限", () -> {
             List<Entry> rows = new ArrayList<>();
+            for (Special access : Special.values()) {
+                if (access == Special.LISTENER && !Alerts.available(host)) continue;
+                if (access == Special.PICTURE_IN_PICTURE && !pm.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) continue;
+                rows.add(new Entry(R.drawable.ic_tune, access.title, "按应用管理", () -> special(access)));
+            }
             List<PackageInfo> packages = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS);
-            permissionGroup(rows, packages, "麦克风", android.Manifest.permission.RECORD_AUDIO);
-            if (Device.wifi(host) != null || Device.bluetooth(host) != null || pm.hasSystemFeature(PackageManager.FEATURE_LOCATION))
-                permissionGroup(rows, packages, "位置", android.Manifest.permission.ACCESS_COARSE_LOCATION,
-                        android.Manifest.permission.ACCESS_FINE_LOCATION);
-            if (pm.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
-                permissionGroup(rows, packages, "相机", android.Manifest.permission.CAMERA);
-            permissionGroup(rows, packages, "文件与存储", android.Manifest.permission.READ_EXTERNAL_STORAGE,
-                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            java.util.Map<String, java.util.Set<String>> groups = new java.util.TreeMap<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (PackageInfo app : packages) {
+                if (!manageable(app) || app.requestedPermissions == null) continue;
+                for (String permission : app.requestedPermissions) try {
+                    if (!seen.add(permission)) continue;
+                    android.content.pm.PermissionInfo info = pm.getPermissionInfo(permission, 0);
+                    if (!AccessPolicy.permission(info.protectionLevel)) continue;
+                    String title = info.loadLabel(pm).toString();
+                    if (info.group != null) try { title = pm.getPermissionGroupInfo(info.group, 0).loadLabel(pm).toString(); }
+                    catch (PackageManager.NameNotFoundException ignored) { }
+                    groups.computeIfAbsent(title, ignored -> new java.util.LinkedHashSet<>()).add(permission);
+                } catch (PackageManager.NameNotFoundException ignored) { }
+            }
+            for (java.util.Map.Entry<String, java.util.Set<String>> group : groups.entrySet())
+                permissionGroup(rows, packages, group.getKey(), group.getValue().toArray(new String[0]));
+            return rows;
+        });
+    }
+
+    void special(Special access) {
+        host.menu("隐私与权限", access.title, () -> {
+            List<Entry> apps = new ArrayList<>();
+            int flags = PackageManager.GET_PERMISSIONS;
+            if (access == Special.LISTENER || access == Special.ACCESSIBILITY) flags |= PackageManager.GET_SERVICES;
+            if (access == Special.PICTURE_IN_PICTURE) flags |= PackageManager.GET_ACTIVITIES;
+            for (PackageInfo item : pm.getInstalledPackages(flags)) {
+                if (!manageable(item) || !access.applies(item, pm)) continue;
+                if (access == Special.LISTENER && !Alerts.available(host)) continue;
+                String name = item.applicationInfo.loadLabel(pm).toString();
+                Boolean state = access.appOp == null ? null : WriteAccess.allowed(host, item.applicationInfo,
+                        access.appOp, access.permission, access);
+                apps.add(new Entry(R.drawable.ic_apps, name, state == null ? item.packageName : state ? "已允许" : "未允许",
+                        () -> details(item.packageName, name, access)));
+            }
+            apps.sort((a, b) -> a.title.compareToIgnoreCase(b.title));
+            if (access == Special.LISTENER && Alerts.available(host))
+                apps.add(0, new Entry(R.drawable.ic_tune, "潮汐通知使用权", "在通知管理中设置",
+                        () -> host.menu("通知管理", "潮汐通知管理", () -> Alerts.rows(host))));
+            if (access == Special.ACCESSIBILITY)
+                apps.add(0, new Entry(R.drawable.ic_pad, "潮汐全局按键服务", KeyRelay.connected ? "已连接" : "未连接",
+                        () -> new Bindings(host, new Shortcuts(host)).show()));
+            if (apps.isEmpty()) apps.add(info("没有适用的应用", "应用须声明对应权限或服务"));
+            return apps;
+        });
+    }
+
+    void systemAccess() {
+        host.menu("应用管理", "系统设置权限", () -> {
+            List<Entry> rows = new ArrayList<>();
+            ResolveInfo target = pm.resolveActivity(new Intent(Settings.ACTION_SETTINGS), PackageManager.MATCH_DEFAULT_ONLY);
+            boolean primary = target != null && host.getPackageName().equals(target.activityInfo.packageName);
+            rows.add(info("默认系统设置", primary ? "潮汐设置" : "尚未接管"));
+            rows.add(info("安装位置", host.getApplicationInfo().sourceDir.startsWith("/system/priv-app/Tide/")
+                    ? "系统特权应用" : host.getApplicationInfo().sourceDir));
+            for (String[] item : new String[][]{{"写入安全设置", "WRITE_SECURE_SETTINGS"},
+                    {"读取应用操作", "GET_APP_OPS_STATS"}, {"系统时间", "SET_TIME"}, {"系统时区", "SET_TIME_ZONE"}})
+                rows.add(info(item[0], host.checkSelfPermission("android.permission." + item[1]) == 0 ? "已授权" : "未授权"));
+            rows.add(info("修改系统设置", Settings.System.canWrite(host) ? "已允许" : "未允许"));
+            rows.add(info("悬浮窗", Settings.canDrawOverlays(host) ? "已允许" : "未允许"));
+            Boolean usage = WriteAccess.allowed(host, host.getApplicationInfo(), Special.GET_USAGE_STATS.appOp,
+                    Special.GET_USAGE_STATS.permission, Special.GET_USAGE_STATS);
+            rows.add(info("使用情况访问", usage == null ? "无法读取" : usage ? "已允许" : "未允许"));
+            rows.add(info("全局按键服务", KeyRelay.connected ? "已连接" : "未连接"));
             return rows;
         });
     }
 
     private void permissionGroup(List<Entry> rows, List<PackageInfo> packages, String title, String... permissions) {
-        List<Entry> apps = new ArrayList<>();
+        List<Entry> apps = permissionApps(packages, permissions);
         int count = 0;
+        for (Entry app : apps) if ("已授权".equals(app.note)) count++;
+        if (!apps.isEmpty()) rows.add(new Entry(R.drawable.ic_tune, title,
+                count + " / " + apps.size() + " 个应用已授权", () -> host.menu("隐私与权限", title,
+                () -> permissionApps(pm.getInstalledPackages(PackageManager.GET_PERMISSIONS), permissions))));
+    }
+
+    private List<Entry> permissionApps(List<PackageInfo> packages, String[] permissions) {
+        List<Entry> apps = new ArrayList<>();
         for (PackageInfo info : packages) {
-            if (info.requestedPermissions == null || Device.stock(info.packageName)) continue;
+            if (info.requestedPermissions == null || !manageable(info)) continue;
             boolean requested = false, allowed = false;
             for (String permission : permissions) {
                 if (!Arrays.asList(info.requestedPermissions).contains(permission)) continue;
                 requested = true;
-                allowed |= pm.checkPermission(permission, info.packageName) == PackageManager.PERMISSION_GRANTED;
+                String legacy = info.applicationInfo.targetSdkVersion < 23 ? android.app.AppOpsManager.permissionToOp(permission) : null;
+                allowed |= legacy == null ? pm.checkPermission(permission, info.packageName) == PackageManager.PERMISSION_GRANTED
+                        : Boolean.TRUE.equals(WriteAccess.allowed(host, info.applicationInfo, legacy, permission, null));
             }
             if (!requested) continue;
-            if (allowed) count++;
             String label = info.applicationInfo.loadLabel(pm).toString();
             apps.add(new Entry(R.drawable.ic_apps, label, allowed ? "已授权" : "未授权",
                     () -> details(info.packageName, label)));
         }
         apps.sort((a, b) -> a.title.compareToIgnoreCase(b.title));
-        if (!apps.isEmpty()) rows.add(new Entry(R.drawable.ic_tune, title,
-                count + " / " + apps.size() + " 个应用已授权", () ->
-                        host.menu("隐私与权限", title, () -> apps)));
+        return apps;
     }
 
-    void details(String pkg, String name) {
+    void details(String pkg, String name) { details(pkg, name, null); }
+
+    void details(String pkg, String name, Special first) {
+        host.access.invalidate();
         host.menu("应用管理", name, () -> {
             List<Entry> list = new ArrayList<>();
             try {
-                PackageInfo app = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS);
+                PackageInfo app = pm.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS | PackageManager.GET_SERVICES
+                        | (pm.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) ? PackageManager.GET_ACTIVITIES : 0));
                 list.add(info("应用包名", pkg));
                 list.add(info("版本", String.valueOf(app.versionName)));
                 list.add(info("安装包大小", Formatter.formatFileSize(host, new File(app.applicationInfo.sourceDir).length())));
-                WriteAccess.add(host, list, app.applicationInfo);
+                java.util.Set<String> managed = WriteAccess.add(host, list, app, first);
+                if (pkg.equals(host.getPackageName())) list.add(new Entry(R.drawable.ic_system, "系统设置权限", "查看当前授权", this::systemAccess));
                 if (Device.HOME.equals(pkg)) list.add(new Entry(R.drawable.ic_tune, "HaloTV 权限", "管理", this::halo));
                 if (Alerts.available(host) && (app.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0)
                     list.add(Alerts.filter(host, pkg, name));
                 if (app.requestedPermissions != null) for (int i = 0; i < app.requestedPermissions.length; i++) {
                     String permission = app.requestedPermissions[i];
-                    if (app.sharedUserId == null && app.applicationInfo.uid >= 10000 && app.applicationInfo.targetSdkVersion >= 23
-                            && !pkg.equals(host.getPackageName()) && WriteAccess.managed(permission)) continue;
+                    if (managed.contains(permission)) continue;
                     boolean allowed = (app.requestedPermissionsFlags[i] & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0;
                     String label;
                     try { label = pm.getPermissionInfo(permission, 0).loadLabel(pm).toString(); }
                     catch (PackageManager.NameNotFoundException missing) { label = permission; }
-                    list.add(info(label, allowed ? "已授予" : "未授予"));
+                    list.add(info(label, (allowed ? "已授予" : "未授予") + " · 只读"));
                 }
             } catch (PackageManager.NameNotFoundException removed) { list.add(info("应用已移除", pkg)); }
             return list;

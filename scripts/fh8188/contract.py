@@ -68,6 +68,7 @@ def verify_settings(system, vendor):
                 'android.permission.SET_TIME_ZONE',
                 'android.permission.CHANGE_CONFIGURATION',
                 'android.permission.GET_APP_OPS_STATS',
+                'android.permission.PACKAGE_USAGE_STATS',
                 'android.permission.BLUETOOTH_PRIVILEGED',
                 'android.permission.REBOOT', 'android.permission.RECOVERY', 'android.permission.ACCESS_CACHE_FILESYSTEM'},
             'unexpected Tide permissions')
@@ -197,6 +198,10 @@ def verify(base, items, work, build):
         apps = verify_preloads(system, vendor, boot_files)
         settings = verify_settings(system, vendor)
         require(vendor.file(remote.CMCC_IDC) == remote.CMCC_MIC, 'missing CMCC microphone capability')
+        generic = vendor.file('/usr/keylayout/Generic.kl')
+        for name in remote.NAMED_REMOTES:
+            require(vendor.file(remote.named_layout(name)) == remote.layout(name, generic),
+                    'incorrect fallback key layout for ' + name)
         home = verify_home(system, vendor)
         verify_identity(system, build)
         expected_id = b'ro.expect.recovery_id=0x' + image[576:608].hex().encode()

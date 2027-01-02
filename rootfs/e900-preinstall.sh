@@ -4,40 +4,22 @@
 apply_access() {
     case "$uid" in [1-9][0-9][0-9][0-9][0-9]) ;; *) return 1 ;; esac
     case "$pkg" in ''|*[!a-zA-Z0-9_.]*|.*) return 1 ;; esac
-    case "$choice" in allow) verb=grant ;; ignore) verb=revoke ;; *) return 1 ;; esac
+    case "$choice" in allow|ignore) ;; *) return 1 ;; esac
     [ "$(am get-current-user)" = 0 ] || return 1
     cmd package list packages -U --user 0 "$pkg" | grep -Fxq "package:$pkg uid:$uid" || return 1
     case "$op" in
-        WRITE_SETTINGS|SYSTEM_ALERT_WINDOW|GET_USAGE_STATS|REQUEST_INSTALL_PACKAGES)
-            case "$op" in GET_USAGE_STATS) perm=PACKAGE_USAGE_STATS ;; *) perm=$op ;; esac
-            dumpsys package "$pkg" | grep -Fq "android.permission.$perm" || return 1
-            cmd appops set --user 0 "$pkg" "$op" "$choice" &&
-                cmd appops get --user 0 "$pkg" "$op" | grep -Fq "$op: $choice" ;;
-        RECORD_AUDIO|CAMERA|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_CONTACTS|WRITE_CONTACTS|READ_CALENDAR|WRITE_CALENDAR|BODY_SENSORS)
-            pm "$verb" --user 0 "$pkg" "android.permission.$op" || return 1
-            case "$choice" in allow) expected=true ;; *) expected=false ;; esac
-            dumpsys package "$pkg" | grep -Fq "android.permission.$op: granted=$expected" ;;
-        LISTENER/*)
-            cls=$(echo "$op" | cut -d/ -f2)
-            case "$cls" in ''|*[!a-zA-Z0-9_.]*) return 1 ;; esac
-            component="$pkg/$cls"
-            if [ "$choice" = allow ]; then
-                cmd notification allow_listener "$component" 0 &&
-                    settings get secure enabled_notification_listeners | tr ':' '\n' | grep -Fxq "$component"
-            else
-                cmd notification disallow_listener "$component" 0 || return 1
-                ! settings get secure enabled_notification_listeners | tr ':' '\n' | grep -Fxq "$component"
-            fi ;;
-        BATTERY)
-            if [ "$choice" = allow ]; then
-                dumpsys deviceidle whitelist "+$pkg" &&
-                    dumpsys deviceidle whitelist | grep -Fq ",$pkg,"
-            else
-                dumpsys deviceidle whitelist "-$pkg" || return 1
-                ! dumpsys deviceidle whitelist | grep -Fq ",$pkg,"
-            fi ;;
+        INSPECT|NOTIFICATIONS|POLICY|PERMISSION/*|LEGACY/*|ACCESSIBILITY/*|LISTENER/*|BATTERY|\
+        WRITE_SETTINGS|SYSTEM_ALERT_WINDOW|GET_USAGE_STATS|REQUEST_INSTALL_PACKAGES|PICTURE_IN_PICTURE|RUN_ANY_IN_BACKGROUND)
+            tide_access "$uid" "$pkg" "$op" "$choice" "$token" ;;
         *) return 1 ;;
     esac
+}
+
+# Always load the image copy. No application-controlled classpath, shell
+# fragments or component names are used to start the system helper.
+tide_access() {
+    CLASSPATH=/system/priv-app/Tide/Tide.apk /system/bin/app_process /system/bin \
+        --nice-name=tide-access cn.tide.tv.SystemAccess "$@"
 }
 
 permission_worker() {
@@ -52,6 +34,7 @@ permission_worker() {
         last=$token
         owner=$(stat -c %u "$request") || continue
         [ "$owner" = "$(stat -c %u /data/user/0/cn.tide.tv)" ] || continue
+        cmd package list packages -U --user 0 cn.tide.tv | grep -Fxq "package:cn.tide.tv uid:$owner" || continue
         modified=$(stat -c %Y "$request") || continue
         age=$(( $(date +%s) - modified ))
         [ "$age" -ge 0 ] && [ "$age" -lt 12 ] || continue
@@ -64,6 +47,8 @@ permission_worker() {
 }
 
 if [ "$1" = permissions ]; then
+    tide_access provision ||
+        log -p e -t TideAccess "System settings provisioning failed; check TideAccess logs"
     permission_worker
     exit 0
 fi

@@ -11,5 +11,6 @@
         <permission name="android.permission.SET_TIME_ZONE" />
         <permission name="android.permission.CHANGE_CONFIGURATION" />
         <permission name="android.permission.GET_APP_OPS_STATS" />
+        <permission name="android.permission.PACKAGE_USAGE_STATS" />
     </privapp-permissions>
 </permissions>

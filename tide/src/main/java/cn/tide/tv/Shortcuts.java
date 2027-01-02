@@ -33,7 +33,7 @@ final class Shortcuts {
 
     static final class Stroke {
         final String id, title, description;
-        final boolean bindable;
+        final boolean bindable, direction;
 
         Stroke(KeyEvent event) {
             InputDevice source = event.getDevice();
@@ -41,12 +41,11 @@ final class Shortcuts {
             int code = event.getKeyCode();
             int scan = event.getScanCode();
             String name = source == null ? "系统转发" : source.getName();
-            boolean carrier = CmccMicrophone.cmcc(name);
+            direction = code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT;
+            boolean carrier = RemoteKeys.mobile(name);
             boolean remote = physical && (carrier || knownRemote(source) || (source.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC
                     && !source.supportsSource(InputDevice.SOURCE_JOYSTICK)));
-            boolean television = code == KeyEvent.KEYCODE_TV || (physical && knownRemote(source) && code == KeyEvent.KEYCODE_STEM_2 && scan == 0) || (physical && (scan == 377 || scan == 378)
-                    && (code == KeyEvent.KEYCODE_UNKNOWN || code == KeyEvent.KEYCODE_TV_INPUT
-                    || code == KeyEvent.KEYCODE_STEM_2));
+            boolean television = RemoteKeys.television(code, scan, physical, carrier || (physical && knownRemote(source)));
             boolean mic = code == KeyEvent.KEYCODE_VOICE_ASSIST || code == KeyEvent.KEYCODE_ASSIST
                     || (carrier && physical && scan == 63 && (code == KeyEvent.KEYCODE_F5
                     || code == KeyEvent.KEYCODE_F12 || code == KeyEvent.KEYCODE_STEM_3 || code == KeyEvent.KEYCODE_UNKNOWN))
@@ -68,6 +67,8 @@ final class Shortcuts {
             }
             bindable = !HOME.equals(id) && (television || mic || (remote && dedicated(code, scan)));
             description = "键值 " + code + "   ·   扫描码 " + scan + "   ·   " + name
+                    + (physical ? String.format(java.util.Locale.ROOT, "\nVID %04x · PID %04x · sources 0x%x",
+                            source.getVendorId(), source.getProductId(), event.getSource()) : "")
                     + (event.getAction() == KeyEvent.ACTION_UP ? "   ·   松开" : "   ·   按下");
         }
 

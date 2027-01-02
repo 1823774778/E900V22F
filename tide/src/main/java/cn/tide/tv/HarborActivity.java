@@ -53,6 +53,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     }
 
     private final ArrayDeque<Sheet> path = new ArrayDeque<>();
+    final PermissionRequest access = new PermissionRequest(this);
     private final List<View> focusables = new ArrayList<>();
     private final Runnable update = this::redraw;
     private int tile, itemCount;
@@ -80,14 +81,15 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
     private Bindings bindings;
     private Shortcuts shortcuts;
     private boolean started;
-    private boolean scanMode, detectOnly, pickAfterCapture;
+    private boolean scanMode, detectOnly, pickAfterCapture, compareTv, sawDirection;
     private String calibration;
     private TextView keyTitle, keyDetail, keyHint;
     private final Runnable silence = () -> {
         if (!scanMode) return;
-        keyTitle.setText("还没有收到按键");
-        keyDetail.setText("请按方向键对照。如果只有 TV 键无响应，请检查连接方式或换一个专用键。");
-        keyHint.setText("请对准盒子重试。若仅 TV 无信号，可在按键校准中用 M 键代替。");
+        keyTitle.setText(sawDirection ? "方向键已收到，未收到新按键" : "还没有收到按键");
+        keyDetail.setText(sawDirection ? "如果刚才按过 TV，它可能只发出红外码。请查看 SK-RM9300 学习方法。"
+                : "先按方向键，检查遥控器是否正常连接，再短按 TV 键。");
+        keyHint.setText("可以继续检测，或按返回查看 TV 键与遥控器检测");
     };
 
     @Override protected void onCreate(Bundle saved) {
@@ -108,8 +110,12 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         String action = intent.getAction();
         boolean models = (ROUTE + "models").equals(action);
         boolean audio = (ROUTE + Shortcuts.AUDIO).equals(action);
-        select(models ? 4 : audio ? 1 : 0, !models && !audio && !(ROUTE + Shortcuts.NETWORK).equals(action));
+        int standard = SettingsRoutes.category(action);
+        if (standard >= 0 && !categories.contains(standard)) standard = 2;
+        select(standard >= 0 ? standard : models ? 4 : audio ? 1 : 0,
+                standard < 0 && !models && !audio && !(ROUTE + Shortcuts.NETWORK).equals(action));
         if (models) { path.peek().tab = 1; menus.models(); }
+        SettingsRoutes.open(this, intent, menus, radios);
     }
 
     private void select(int index, boolean sidebar) {
@@ -131,6 +137,7 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
 
     @Override protected void onResume() {
         super.onResume();
+        access.invalidate();
         started = true;
         KeyRelay.attach(this);
         radios.resume();
@@ -422,15 +429,24 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         pickAfterCapture = true;
     }
 
+    void compareTv() {
+        capture(true);
+        compareTv = true;
+        keyTitle.setText("第一步 · 按一次方向键");
+        keyDetail.setText("检测遥控器与盒子的连接，再对比 TV 键");
+    }
+
     void capture(boolean diagnostics) {
         pickAfterCapture = false;
+        compareTv = sawDirection = false;
         scanMode = true;
         detectOnly = diagnostics;
         fresh(0);
         masthead("自定义按键", R.drawable.ic_back);
         icon(page, R.drawable.ic_pad, ACCENT, 733, 194, 134);
         keyTitle = centered(diagnostics ? "按下要检测的按键" : "按一下要绑定的按键", 51, 372, 83, TEXT, true);
-        keyDetail = centered("试试 TV 键、彩色键或遥控器上的其他专用键", 29, 472, 64, MUTED, false);
+        keyDetail = centered("试试 TV 键、彩色键或遥控器上的其他专用键", 28, 465, 105, MUTED, false);
+        keyDetail.setMaxLines(3);
         keyHint = centered("方向、确认、电源、音量和返回等系统按键已保留", 25, 608, 53, ACCENT, false);
         hints("返回   结束" + (diagnostics ? "检测" : "学习"), KeyRelay.connected ? "全局按键服务已连接" : "仅检测当前页面");
         page.postDelayed(silence, 6000);
@@ -452,6 +468,20 @@ public final class HarborActivity extends SeaActivity implements KeyRelay.Window
         page.removeCallbacks(silence);
         keyTitle.setText(stroke.title);
         keyDetail.setText(stroke.description);
+        if (compareTv) {
+            if (stroke.direction) {
+                sawDirection = true;
+                keyTitle.setText("第二步 · 对准盒子短按 TV 键");
+                keyHint.setText("已收到方向键，等待下一次按键…");
+                page.postDelayed(silence, 7000);
+            } else if (Shortcuts.TV.equals(shortcuts.resolve(stroke.id))) {
+                keyHint.setText("已识别为 TV 键 · 退出检测后可绑定应用");
+            } else {
+                keyHint.setText(stroke.bindable && !Shortcuts.MIC.equals(stroke.id)
+                        ? "若按的是 TV，请返回选择「校准 TV 键」" : "此键已保留，请尝试其他专用按键");
+            }
+            return;
+        }
         if (calibration != null) {
             String action = calibration;
             String title = Shortcuts.TV.equals(action) ? "TV 键" : "主页键";

@@ -63,7 +63,7 @@ public final class Alerts extends NotificationListenerService {
         if (host.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED) {
             rows.add(new Entry(R.drawable.ic_tune, "潮汐通知使用权", status, () ->
                     host.confirm("通知使用权", "允许潮汐读取和清除通知，仅在本机处理，不保存通知正文。",
-                            active ? "关闭" : "允许", () -> WriteAccess.request(host, host.getPackageName(),
+                            active ? "关闭" : "允许", () -> host.access.request(host.getPackageName(),
                                     android.os.Process.myUid(), "LISTENER/cn.tide.tv.Alerts", !active))));
         }
         if (active && current != null)

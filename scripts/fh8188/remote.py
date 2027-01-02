@@ -21,6 +21,9 @@ STB_PROPS = ('default_stb.prop', 'default_stb_lc.prop', 'default_stb_lcs.prop')
 # Android's device-name fallback applies only when a more specific IDC is absent.
 CMCC_IDC = '/usr/idc/CMCC_Voice_Remote.idc'
 CMCC_MIC = b'audio.mic = 1\n'
+# Android looks up Vendor_XXXX_Product_YYYY first, then the sanitized device
+# name. These aliases cover otherwise unlisted revisions without changing Generic.
+NAMED_REMOTES = ('CMCC_Voice_Remote', 'SK-RM9300')
 # Do not change Generic.kl, MUTE, VOLUME_MUTE, the M key, or normal keyboard F5.
 REMOTES = (
     '1d5a_c081', '1d5a_c082', '7045_1820', '7545_0180', '005d_0001',
@@ -39,6 +42,10 @@ def filename(pair):
     return f'/usr/keylayout/Vendor_{vendor}_Product_{product}.kl'
 
 
+def named_layout(name):
+    return f'/usr/keylayout/{name}.kl'
+
+
 def mappings(data):
     result = {}
     for match in KEY.finditer(data):
@@ -54,7 +61,7 @@ def layout(pair, old):
     before = mappings(old)
     # For a missing layout the input is a copy of Generic.kl. Give the remote
     # its navigation keys, leaving desktop keyboard mappings alone.
-    changes = {k: v for k, v in DPAD.items() if pair in MISSING or k not in before}
+    changes = {k: v for k, v in DPAD.items() if pair in MISSING or pair in NAMED_REMOTES or k not in before}
     # On keyboard-like remotes KEY_HOME may be mapped to the text cursor.
     for code in (102, 172):
         if before.get(code) == 'MOVE_HOME':
